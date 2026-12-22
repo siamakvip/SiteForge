@@ -357,3 +357,150 @@ now take the caller id and enforce (before any DB write):
 - Updater requires a writable work tree + clean git tree (pull is `--ff-only`);
   npm ci needs npm registry access from the server. `next build` on a small VPS can
   be memory-hungry; the build step timeout is 8 min, overall 10 min.
+
+---
+
+# PROD BUGFIX + PLAN-JOB UX (Task 6-c)
+
+## What was built
+
+Production bug: user clicked "Generate my plan" and got `Unexpected token '#', "# Sep — Ca"... is not valid JSON`.
+Root causes fixed: (1) the real-AI path did raw `JSON.parse(result.text)` and on ANY
+parse/sanitize failure silently fell through to the mock; (2) `errorResponse()` leaked
+raw `e.message` internals to users; (3) plan generation was a synchronous blind wait.
+
+### 1. Tolerant LLM JSON extraction (`src/modules/ai-gateway/extract-json.ts`)
+- `extractJson(text): unknown | null` — trims, then tries in order: content of a
+  markdown fence (```json … ``` incl. unterminated trailing fence), the raw text,
+  and the FIRST balanced top-level `{...}` block (`firstBalancedObject`, brace
+  counting that respects strings/escapes). Returns null when nothing parses.
+  Used at ALL five parse sites in `ai-gateway/index.ts` (plan/revision/extend/build
+  real + the mock path of each, for uniformity).
+- `errors.ts` — `AiApiError` (transport/HTTP-level: timeout, 5xx, DNS, non-JSON
+  HTTP envelope) vs `AiOutputInvalidError` (`code = "AI_OUTPUT_INVALID"`,
+  message is user-safe English).
+- **Fallback policy (do not regress)**: real API configured + output not parseable
+  into a valid spec/diff → `AiOutputInvalidError` (502), NEVER a silent mock
+  fallback (users pay for the real model). Mock fallback ONLY for
+  transport/HTTP-level failures (network, 5xx, non-JSON envelope). Quota always
+  propagates. Transport fallback calls `chat({ forceMock: true })` so a dead real
+  API is not hit twice (this was broken before — the old fallback re-called the
+  real API because `chat()` re-read settings).
+- `callRealApi` reads `res.text()` FIRST, tries `JSON.parse`; on failure logs the
+  first ~120 chars to the server console (`[ai-gateway]` prefix, server-only) and
+  throws `AiApiError("AI API returned a non-JSON response (HTTP n)")`.
+- Parse/sanitize failures log `[ai-gateway] <purpose>: …` with the 120-char raw
+  head + which stage failed (no JSON found vs sanitizeSpec/sanitizeDiff rejected).
+- Shared plumbing: `realOutputOrThrow()` in index.ts (one implementation for all
+  four real paths).
+
+### 2. No more technical leaks (`src/lib/api.ts`)
+- `errorResponse()`: QuotaExceededError → 402 (unchanged); errors with a
+  `STATUS_BY_ERROR` code (own `code` prop or `message`) → that status with
+  `{ error, code }`; ANYTHING else → `console.error("[api] …", e)` server-side +
+  HTTP 500 `{ error: "Something went wrong. Please try again." }`.
+- `STATUS_BY_ERROR` additions: `AI_OUTPUT_INVALID: 502`, `PLAN_IN_PROGRESS: 409`,
+  `INVALID_INTAKE: 400`.
+- Client sweep (`res.json()` now always `.catch(() => null)` + friendly inline
+  error state with Retry): `building-progress.tsx` (+ `build.pollError` key),
+  `admin-sites.tsx`, `admin-users.tsx` (list + detail), `admin-settings-form.tsx`
+  (GET), `admin-system-update.tsx` (status load + log snapshot), and
+  `admin-showcase.tsx` (found in the wider sweep). Admin surfaces are English;
+  user-facing ones are bilingual.
+
+### 3. Async plan generation — PLAN job type
+- `src/modules/builder/plan-runner.ts` (sibling of runner.ts; runner.ts untouched):
+  `PLAN_PHASES = analyze / structure / content / finalize` (labels: "Analyzing your
+  requirements", "Designing the site structure", "Drafting content and copy",
+  "Finalizing your plan"). `enqueuePlanJob(siteId, userId)` creates a BuildJob
+  `type: "PLAN"` (schema comment updated to `BUILD | REVISION | PLAN`), sets site
+  → PLANNING, fire-and-forget like build. Phase pacing 0.8–1.2s; the real
+  `gatewayPlan` call happens inside `content` (real AI may take longer — phase
+  just stays RUNNING). Success → spec stored, site stays PLANNING, job DONE
+  (`resultJson = {pages, sections, contentTypes, regenerated, durationMs}`).
+  Failure → job FAILED with `resultJson = {error: QUOTA_EXCEEDED |
+  AI_OUTPUT_INVALID | GENERIC, message}`; site is kept retryable: shells (no
+  specJson) become `status: FAILED` (retry from /planning or the sites list),
+  sites that already had a spec (regenerate) are restored to their previous
+  status — regenerating a READY site never destroys it.
+- Routes: `POST /api/wizard/plan` now pre-checks quota synchronously (402
+  immediately), creates the site shell, enqueues the PLAN job and returns
+  `{ siteId, jobId }` in ms (measured 18ms in mock). `GET /api/sites/[id]/plan-job`
+  = latest PLAN job (status+phases+result, same shape as GET /job). `POST
+  /api/sites/[id]/plan-job` = (re-)enqueue PLAN job for an existing site — used by
+  Retry on /planning AND by "Regenerate plan" on the plan page; quota pre-check →
+  402; BUILDING → 409 BUILD_IN_PROGRESS; active job → 409 PLAN_IN_PROGRESS.
+  Old synchronous `POST /api/sites/[id]/replan` was REMOVED (all callers moved to
+  plan-job POST). GET `/api/sites/[id]/job` (build) untouched.
+- Page `/dashboard/sites/[id]/planning` + `src/components/plan-progress.tsx` —
+  same visual language as building-progress (orb + checklist), polls plan-job
+  every 1.5s, DONE → redirect to /plan (server page also bounces if the latest
+  PLAN job is already DONE), FAILED → friendly bilingual message by
+  `result.error` (QUOTA_EXCEEDED → upgrade card → /dashboard/billing;
+  AI_OUTPUT_INVALID → "The AI service returned an unexpected response. Please try
+  again or switch to mock mode in admin settings."; generic → failedDesc) +
+  Retry / Cancel. Cancel on a shell (no spec) confirms + DELETEs the site →
+  wizard; on a site with a spec it's just "Back to plan" (no delete). Phase labels
+  are bilingual via `planjob.phase.*` dictionary keys (stored labels are English
+  fallbacks). Poll transport errors show a bilingual note and keep polling.
+- Wizard step 5 redirects to `/planning` instead of `/plan`; `plan-actions.tsx`
+  regenerate → plan-job POST → /planning (intake prop removed — runner reads
+  `site.intakeJson`).
+- Sites list (`/dashboard/sites`): PLANNING without spec → link to /planning;
+  FAILED without spec → "Retry planning" → /planning; FAILED with spec →
+  building retry (unchanged).
+- /admin/jobs renders PLAN jobs too (type column already generic).
+
+## i18n keys added (en.ts + fa.ts, mirrored; tsc-enforced)
+`planjob.title, planjob.subtitle, planjob.done, planjob.redirecting,
+planjob.autoRedirect, planjob.failedTitle, planjob.failedDesc,
+planjob.quotaFailed, planjob.aiInvalid, planjob.retry, planjob.cancelShell,
+planjob.cancelShellConfirm, planjob.backToPlan, planjob.shellKeptNote,
+planjob.regenerateNote, planjob.pollError, planjob.phase.analyze,
+planjob.phase.structure, planjob.phase.content, planjob.phase.finalize,
+build.pollError`
+
+## Smoke tooling (scripts-tmp/, temp :3100 server + dummy AI on :3200)
+- `smoke.mts` — updated to the async flow: POST plan <2s w/ jobId, poll plan-job
+  → DONE with exactly `analyze,structure,content,finalize`, site PLANNING w/
+  specJson, plan page 200, build unchanged, regenerate via plan-job POST (409 on
+  concurrent), quota 402 on plan-job POST, coded-error shapes.
+- `smoke-ai.mts` — extractJson unit checks (fenced / prose-wrapped / embedded
+  balanced object w/ tricky strings / unterminated fence / pure prose → null /
+  truncated → null) + full fake-AI e2e: dummy OpenAI-compatible endpoint
+  (node:http) → admin settings → markdown answer → PLAN job FAILED
+  AI_OUTPUT_INVALID with NO mock fallback (specJson null, shell FAILED-retryable)
+  → switch dummy to fenced JSON → POST plan-job retry → DONE, stored spec
+  `brand.name === "Fenced Cafe"` (tolerant extraction proven) → chat while
+  markdown → HTTP 502 `{code:"AI_OUTPUT_INVALID", error:"The AI service returned…"}`.
+- `errcheck.mts` — errorResponse leak check (generic SyntaxError/driver errors →
+  500 generic fallback only; coded/502/402 keep their shapes).
+- `dummy-ai.mts` — standalone dummy endpoint (MODE=markdown|fenced|html) for
+  manual tests.
+- NOTE for verification: run the temp prod server from an ISOLATED copy of the
+  project (this sandbox's `next dev` on :3000 shares `.next` with `next build`;
+  a `next start` against the shared `.next` after file edits can load mixed
+  chunks — happened once and produced phantom old-code behavior). Copy with
+  `cp -al` hardlinks for node_modules + parent dir placement so `@tailwindcss/postcss`
+  resolves from `/home/z/my-project/node_modules`.
+
+## Verification (all pass)
+- `npx tsc --noEmit` → 0 errors. `DATABASE_URL="file:./dev.db" npx prisma db push` ✓.
+- `npm run build` ✓ (49 routes incl. `/api/sites/[id]/plan-job` + planning page; replan gone).
+- smoke-ai: **29/29** (incl. markdown → AI_OUTPUT_INVALID no-mock-fallback; fenced → DONE real spec; 502 friendly; html envelope → mock fallback kept; mock after reset OK).
+- smoke.mts: **42/42** (async wizard flow, 4 plan phases, regenerate, 409s, quota 402s, chat/extend/apply/preview unchanged, admin OK).
+- errorResponse: the EXACT production error string → `500 {"error":"Something went wrong. Please try again."}`; coded errors unchanged.
+- FA: `/planning` renders `<html lang="fa" dir="rtl">`; Persian planjob strings ship in the client bundle.
+
+## Deviations / notes
+- On plan failure the shell site is NOT auto-deleted: it is kept FAILED-retryable
+  so the Retry button can work; Cancel (confirm → DELETE) is the cleanup path, and
+  the sites list surfaces FAILED shells with "Retry planning". Regenerate failures
+  restore the previous site status (READY sites stay READY).
+- `POST /api/wizard/plan` response no longer includes `usage`/`provider`
+  (wizard UI never used them; quota is pre-checked and 402s synchronously).
+- Build jobs and plan jobs share the BuildJob table + the same
+  QUEUED/RUNNING guard — a site can never run a PLAN and a BUILD job at once.
+- `/admin/jobs` will list PLAN rows (existing generic table; phases render as-is).
+- Stale RUNNING plan jobs after a server restart behave like stale build jobs
+  (visible in /admin/jobs); recovery is still a later-phase TODO.

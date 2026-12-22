@@ -1,6 +1,16 @@
 // AI gateway core — single entry point for every AI call in the platform.
 // Falls back to deterministic mock generators when no real API is configured.
 // Every call is quota-checked and written to the AiCall ledger.
+//
+// Failure policy (do not regress):
+// - No real API configured  → mock generator.
+// - Real API fails at network/HTTP level (timeout, 5xx, DNS, non-JSON HTTP
+//   envelope) → mock fallback (same as before).
+// - Real API responds but the output cannot be parsed into a valid spec/diff
+//   → AiOutputInvalidError ("AI_OUTPUT_INVALID", HTTP 502). NEVER a silent
+//   mock fallback — users pay for the real model and must not be charged
+//   mock results.
+// - Quota errors always propagate.
 
 import { db } from "@/lib/db";
 import { getSystemSettings, isRealAiConfigured } from "./config";
@@ -11,8 +21,12 @@ import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEN
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
+import { extractJson } from "./extract-json";
+import { AiApiError, AiOutputInvalidError } from "./errors";
 
 export { QuotaExceededError };
+export { AiApiError, AiOutputInvalidError };
+export { extractJson };
 export { generateSiteSpec, planRevision, planContentType };
 export type { Intake };
 export type { SiteSpec, ChangePlanDiff };
@@ -33,6 +47,12 @@ export type ChatArgs = {
   jsonMode?: boolean;
   /** Structured input consumed by the deterministic mock generator. */
   mockInput?: unknown;
+  /**
+   * Use the deterministic mock generator EVEN when a real API is configured.
+   * Set by the purpose helpers' transport-failure fallback so a dead real API
+   * can never be called twice for the same job.
+   */
+  forceMock?: boolean;
 };
 
 export type ChatResult = {
@@ -56,7 +76,7 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
   const settings = await getSystemSettings();
 
   let result: ChatResult;
-  if (isRealAiConfigured(settings)) {
+  if (!args.forceMock && isRealAiConfigured(settings)) {
     result = await callRealApi(args, settings!);
   } else {
     result = callMock(args);
@@ -67,7 +87,7 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
       userId: args.userId,
       siteId: args.siteId,
       purpose: args.purpose,
-      model: settings?.aiModel ?? "mock",
+      model: result.provider === "mock" ? "mock" : (settings?.aiModel ?? result.provider),
       provider: result.provider === "mock" ? "mock" : result.provider,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
@@ -102,12 +122,25 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new Error(`AI API responded ${res.status}`);
+      throw new AiApiError(`AI API responded ${res.status}`);
     }
-    const data = (await res.json()) as {
+    // Read the body as text first so a non-JSON envelope (HTML error page,
+    // plain text…) can be logged for the server without double-reading.
+    const raw = await res.text();
+    type OpenAiEnvelope = {
       choices?: { message?: { content?: string } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    let data: OpenAiEnvelope;
+    try {
+      data = JSON.parse(raw) as OpenAiEnvelope;
+    } catch {
+      // First ~120 chars of the raw body go to SERVER LOGS ONLY — never to users.
+      console.error(
+        `[ai-gateway] non-JSON response from AI API (HTTP ${res.status}): ${raw.slice(0, 120).replace(/\s+/g, " ")}`
+      );
+      throw new AiApiError(`AI API returned a non-JSON response (HTTP ${res.status})`);
+    }
     const text = data.choices?.[0]?.message?.content ?? "";
     return {
       text,
@@ -165,39 +198,88 @@ function callMock(args: ChatArgs): ChatResult {
   };
 }
 
-// ---------- purpose-level helpers (validate + fallback to mock) ----------
+// ---------- shared real-path plumbing ----------
+
+/**
+ * Run a real-API chat call for a purpose and parse+sanitize its output.
+ * - Network/HTTP failures (AiApiError) → returns null so the caller can use the
+ *   mock fallback (pre-existing behavior for transport-level problems).
+ * - Unparseable/invalid output → throws AiOutputInvalidError (AI_OUTPUT_INVALID,
+ *   502) after logging a raw-text head + failure reason for the server console.
+ * - Quota errors always propagate.
+ */
+async function realOutputOrThrow<T>(
+  purpose: GatewayPurpose,
+  userId: string,
+  siteId: string | undefined,
+  args: { messages: GatewayMessage[]; maxTokens: number; jsonMode?: boolean },
+  sanitize: (parsed: unknown) => T | null
+): Promise<T | null> {
+  let result: ChatResult;
+  try {
+    result = await chat({ userId, siteId, purpose, ...args });
+  } catch (e) {
+    if (e instanceof QuotaExceededError) throw e;
+    if (e instanceof AiOutputInvalidError) throw e;
+    // AiApiError (or unexpected transport failure) → mock fallback downstream.
+    console.error(
+      `[ai-gateway] ${purpose}: real API call failed — using mock fallback:`,
+      e instanceof Error ? e.message : e
+    );
+    return null;
+  }
+
+  const parsed = extractJson(result.text);
+  if (parsed === null) {
+    console.error(
+      `[ai-gateway] ${purpose}: no parsable JSON in real-API output — head: ${result.text.slice(0, 120).replace(/\s+/g, " ")}`
+    );
+    throw new AiOutputInvalidError();
+  }
+  const sanitized = sanitize(parsed);
+  if (!sanitized) {
+    console.error(
+      `[ai-gateway] ${purpose}: JSON extracted but failed ${purpose === "build" || purpose === "plan" ? "sanitizeSpec" : "sanitizeDiff"} validation — head: ${result.text.slice(0, 120).replace(/\s+/g, " ")}`
+    );
+    throw new AiOutputInvalidError();
+  }
+  return sanitized;
+}
+
+// ---------- purpose-level helpers ----------
 
 export async function gatewayPlan(userId: string, siteId: string | undefined, intake: Intake, showcaseSpec?: unknown): Promise<SiteSpec> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    try {
-      const result = await chat({
-        userId,
-        siteId,
-        purpose: "plan",
+    const spec = await realOutputOrThrow(
+      "plan",
+      userId,
+      siteId,
+      {
         jsonMode: true,
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
           { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null) },
         ],
-      });
-      const spec = sanitizeSpec(JSON.parse(result.text));
-      if (spec) return spec;
-    } catch (e) {
-      if (e instanceof QuotaExceededError) throw e;
-      // fall through to mock on any API/validation failure
-    }
+      },
+      (parsed) => sanitizeSpec(parsed)
+    );
+    if (spec) return spec;
+    // null → transport-level failure; mock fallback below.
   }
-  // Mock path (also the fallback)
+  // Mock path (also the transport-failure fallback — forceMock keeps a dead
+  // real API from being called a second time).
   const result = await chat({
     userId,
     siteId,
     purpose: "plan",
     messages: [{ role: "user", content: JSON.stringify(intake) }],
     mockInput: { intake, showcaseSpec },
+    forceMock: true,
   });
-  const spec = sanitizeSpec(JSON.parse(result.text));
+  const parsed = extractJson(result.text);
+  const spec = parsed ? sanitizeSpec(parsed) : null;
   if (!spec) throw new Error("Plan generation produced an invalid spec");
   return spec;
 }
@@ -211,23 +293,21 @@ export async function gatewayRevision(
 ): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    try {
-      const result = await chat({
-        userId,
-        siteId,
-        purpose: "chat",
+    const diff = await realOutputOrThrow(
+      "chat",
+      userId,
+      siteId,
+      {
         jsonMode: true,
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
           { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList) },
         ],
-      });
-      const diff = sanitizeDiff(JSON.parse(result.text));
-      if (diff) return diff;
-    } catch (e) {
-      if (e instanceof QuotaExceededError) throw e;
-    }
+      },
+      (parsed) => sanitizeDiff(parsed)
+    );
+    if (diff) return diff;
   }
   const result = await chat({
     userId,
@@ -235,8 +315,10 @@ export async function gatewayRevision(
     purpose: "chat",
     messages: [{ role: "user", content: userMessage }],
     mockInput: { spec, userMessage, sectionList },
+    forceMock: true,
   });
-  const diff = sanitizeDiff(JSON.parse(result.text));
+  const parsed = extractJson(result.text);
+  const diff = parsed ? sanitizeDiff(parsed) : null;
   if (!diff) throw new Error("Revision planner produced an invalid diff");
   return diff;
 }
@@ -244,23 +326,21 @@ export async function gatewayRevision(
 export async function gatewayExtend(userId: string, siteId: string, spec: SiteSpec, description: string): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    try {
-      const result = await chat({
-        userId,
-        siteId,
-        purpose: "extend",
+    const diff = await realOutputOrThrow(
+      "extend",
+      userId,
+      siteId,
+      {
         jsonMode: true,
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
         messages: [
           { role: "system", content: EXTEND_SYSTEM },
           { role: "user", content: extendUserPrompt(spec, description) },
         ],
-      });
-      const diff = sanitizeDiff(JSON.parse(result.text));
-      if (diff) return diff;
-    } catch (e) {
-      if (e instanceof QuotaExceededError) throw e;
-    }
+      },
+      (parsed) => sanitizeDiff(parsed)
+    );
+    if (diff) return diff;
   }
   const result = await chat({
     userId,
@@ -268,8 +348,10 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
     purpose: "extend",
     messages: [{ role: "user", content: description }],
     mockInput: { spec, description },
+    forceMock: true,
   });
-  const diff = sanitizeDiff(JSON.parse(result.text));
+  const parsed = extractJson(result.text);
+  const diff = parsed ? sanitizeDiff(parsed) : null;
   if (!diff) throw new Error("Content-type planner produced an invalid diff");
   return diff;
 }
@@ -278,23 +360,21 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
 export async function gatewayBuildEnrich(userId: string, siteId: string, spec: SiteSpec): Promise<SiteSpec> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    try {
-      const result = await chat({
-        userId,
-        siteId,
-        purpose: "build",
+    const enriched = await realOutputOrThrow(
+      "build",
+      userId,
+      siteId,
+      {
         jsonMode: true,
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
         messages: [
           { role: "system", content: BUILD_SYSTEM },
           { role: "user", content: JSON.stringify(spec) },
         ],
-      });
-      const enriched = sanitizeSpec(JSON.parse(result.text));
-      if (enriched) return enriched;
-    } catch (e) {
-      if (e instanceof QuotaExceededError) throw e;
-    }
+      },
+      (parsed) => sanitizeSpec(parsed)
+    );
+    if (enriched) return enriched;
   }
   // Mock: light deterministic validation pass (one ledger row for realism).
   await chat({
@@ -303,6 +383,7 @@ export async function gatewayBuildEnrich(userId: string, siteId: string, spec: S
     purpose: "build",
     messages: [{ role: "user", content: "validate site spec" }],
     mockInput: { spec },
+    forceMock: true,
   });
   return spec;
 }

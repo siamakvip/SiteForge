@@ -33,16 +33,25 @@ type UserDetail = {
 
 export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detail, setDetail] = useState<UserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/users");
-    if (res.ok) {
-      const data = (await res.json()) as { users: AdminUserRow[] };
-      setUsers(data.users);
+    setLoadError(false);
+    try {
+      const res = await fetch("/api/admin/users");
+      const data = (await res.json().catch(() => null)) as { users: AdminUserRow[] } | null;
+      if (res.ok && data?.users) {
+        setUsers(data.users);
+      } else {
+        setLoadError(true);
+      }
+    } catch {
+      setLoadError(true);
     }
   }, []);
 
@@ -66,9 +75,17 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
 
   async function openDetail(userId: string) {
     setDetailLoading(true);
+    setDetailError(false);
     try {
       const res = await fetch(`/api/admin/users?id=${userId}`);
-      if (res.ok) setDetail((await res.json()) as UserDetail);
+      const data = (await res.json().catch(() => null)) as UserDetail | null;
+      if (res.ok && data?.user) {
+        setDetail(data);
+      } else {
+        setDetailError(true);
+      }
+    } catch {
+      setDetailError(true);
     } finally {
       setDetailLoading(false);
     }
@@ -96,9 +113,18 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
 
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/60">
         {users === null ? (
-          <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-          </p>
+          loadError ? (
+            <div className="px-5 py-12 text-center">
+              <p className="text-sm text-red-300">Could not load users. Please try again.</p>
+              <Button variant="outline" size="sm" className="mt-4" onClick={() => void load()}>
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </p>
+          )
         ) : (
           <div className="scroll-slim overflow-x-auto">
             <table className="w-full min-w-[760px] text-sm">
@@ -258,6 +284,10 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
       {detailLoading ? (
         <div className="fixed bottom-6 end-6 z-[60]">
           <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+        </div>
+      ) : detailError && !detail ? (
+        <div className="fixed bottom-6 end-6 z-[60] rounded-xl border border-red-500/25 bg-surface px-4 py-3 text-xs text-red-300 shadow-xl">
+          Could not load user details. Please try again.
         </div>
       ) : null}
     </div>

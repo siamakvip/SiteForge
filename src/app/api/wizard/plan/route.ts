@@ -1,10 +1,10 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { createSiteFromIntake, generatePlan } from "@/modules/builder/site-service";
+import { createSiteFromIntake } from "@/modules/builder/site-service";
+import { enqueuePlanJob } from "@/modules/builder/plan-runner";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
-import { getSystemSettings, isRealAiConfigured } from "@/modules/ai-gateway/config";
-import { getUserQuota } from "@/modules/ai-gateway/quota";
+import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
 import { db } from "@/lib/db";
 
 function parseIntake(raw: unknown): Intake | null {
@@ -40,17 +40,13 @@ function parseIntake(raw: unknown): Intake | null {
   };
 }
 
-async function loadShowcaseSpec(showcaseSlug?: string): Promise<unknown> {
-  if (!showcaseSlug) return undefined;
-  const row = await db.showcase.findUnique({ where: { slug: showcaseSlug } });
-  if (!row) return undefined;
-  try {
-    return JSON.parse(row.specJson);
-  } catch {
-    return undefined;
-  }
-}
-
+/**
+ * Creates the site shell (status PLANNING) and enqueues a PLAN job, returning
+ * `{ siteId, jobId }` immediately. The actual plan generation runs fire-and-
+ * forget; clients follow it at GET /api/sites/[id]/plan-job and the
+ * /dashboard/sites/[id]/planning page. Quota is checked synchronously so an
+ * exhausted quota returns 402 right away instead of failing the job later.
+ */
 export async function POST(req: NextRequest) {
   const guard = await requireApiUser();
   if (!guard.ok) return guard.response;
@@ -64,25 +60,22 @@ export async function POST(req: NextRequest) {
       ? (body!.uploadIds as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 10)
       : [];
 
-    const showcaseSpec = await loadShowcaseSpec(intake.showcaseSlug);
+    // Synchronous quota pre-check — 402 QUOTA_EXCEEDED returns immediately.
+    const { used, quota, remaining } = await getUserQuota(guard.user.id);
+    if (remaining <= 0) throw new QuotaExceededError(used, quota);
 
     const site = await createSiteFromIntake(guard.user, intake, uploadIds);
+    let jobId: string;
     try {
-      await generatePlan(site.siteId, guard.user, intake, showcaseSpec);
+      const job = await enqueuePlanJob(site.siteId, guard.user.id);
+      jobId = job.id;
     } catch (e) {
-      // Plan failed (e.g. quota changed between check and call) — remove the shell site.
+      // Enqueue failed (sites limit etc.) — remove the orphan shell.
       await db.site.delete({ where: { id: site.siteId } }).catch(() => undefined);
       throw e;
     }
 
-    const settings = await getSystemSettings();
-    const { used, quota } = await getUserQuota(guard.user.id);
-
-    return ok({
-      siteId: site.siteId,
-      provider: isRealAiConfigured(settings) ? settings!.aiModel : "mock",
-      usage: { used, quota },
-    });
+    return ok({ siteId: site.siteId, jobId });
   } catch (e) {
     return errorResponse(e);
   }

@@ -39,7 +39,8 @@ async function main() {
   const r1 = await req('POST', '/api/auth/register', { email, password: 'Smoke1234!', name: 'Smoke Tester' });
   check('register user', r1.status === 200 || r1.status === 201, `status=${r1.status}`);
 
-  // ---------- 2. wizard plan ----------
+  // ---------- 2. wizard plan (async PLAN job) ----------
+  const t0 = Date.now();
   const r2 = await req('POST', '/api/wizard/plan', {
     intake: {
       siteName: 'Smoke Grill',
@@ -55,9 +56,29 @@ async function main() {
     uploadIds: [],
   });
   const siteId = (r2.json as { siteId?: string }).siteId;
-  check('wizard plan creates site', r2.status === 200 && !!siteId, `status=${r2.status} siteId=${siteId}`);
-  const usage = (r2.json as { usage?: { used: number; quota: number } }).usage;
-  check('plan response includes quota usage', !!usage && typeof usage.used === 'number', JSON.stringify(usage));
+  const planJobId = (r2.json as { jobId?: string }).jobId;
+  const postMs = Date.now() - t0;
+  check('wizard plan returns siteId immediately', r2.status === 200 && !!siteId && !!planJobId, `status=${r2.status} siteId=${siteId} in ${postMs}ms`);
+  check('plan POST is fast (<2s even in mock)', postMs < 2000, `${postMs}ms`);
+
+  // poll the PLAN job to DONE
+  let planJob: { status: string; phases: { key: string; label: string; status: string }[] } | null = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const rj = await req('GET', `/api/sites/${siteId}/plan-job`);
+    planJob = (rj.json as { job: { status: string; phases: { key: string; label: string; status: string }[] } }).job;
+    if (planJob?.status === 'DONE' || planJob?.status === 'FAILED') break;
+  }
+  check('plan job reaches DONE', planJob?.status === 'DONE', `status=${planJob?.status}`);
+  const planPhaseKeys = (planJob?.phases ?? []).map((p) => p.key).join(',');
+  check('4 plan phases', planPhaseKeys === 'analyze,structure,content,finalize', planPhaseKeys);
+  check('all plan phases DONE', (planJob?.phases ?? []).every((p) => p.status === 'DONE'));
+  const shell = await db.site.findUnique({ where: { id: siteId! } });
+  check('site PLANNING with specJson', shell?.status === 'PLANNING' && !!shell?.specJson, shell?.status ?? 'missing');
+  const planPage = await req('GET', `/dashboard/sites/${siteId}/plan`, undefined, true);
+  check('plan page renders 200', planPage.status === 200, `status=${planPage.status}`);
+  const planningPage = await req('GET', `/dashboard/sites/${siteId}/planning`, undefined, true);
+  check('planning page renders 200 (redirects/bounces when DONE)', planningPage.status === 200 || planningPage.status === 307, `status=${planningPage.status}`);
 
   // ---------- 3. confirm → build ----------
   const r3 = await req('POST', `/api/sites/${siteId}/build`);
@@ -74,8 +95,8 @@ async function main() {
   }
   check('job reaches DONE', job?.status === 'DONE', `status=${job?.status}`);
   const phaseKeys = (job?.phases ?? []).map((p) => p.key).join(',');
-  check('4 correct phases', phaseKeys === 'analyze,schema,content,assemble', phaseKeys);
-  check('all phases DONE', (job?.phases ?? []).every((p) => p.status === 'DONE'));
+  check('4 correct build phases', phaseKeys === 'analyze,schema,content,assemble', phaseKeys);
+  check('all build phases DONE', (job?.phases ?? []).every((p) => p.status === 'DONE'));
 
   // ---------- 4. preview page with key ----------
   const site = await db.site.findUnique({ where: { id: siteId! } });
@@ -124,6 +145,35 @@ async function main() {
   const pvExt = await req('GET', `/preview/${site!.ownerId}/${site!.slug}/courses?key=${site!.previewToken}`, undefined, true);
   check('extended page renders 200', pvExt.status === 200, `status=${pvExt.status}`);
 
+  // ---------- 7b. regenerate plan via the same PLAN job flow ----------
+  const rg = await req('POST', `/api/sites/${siteId}/plan-job`);
+  check('regenerate plan enqueues PLAN job', rg.status === 200 && !!(rg.json as { jobId?: string }).jobId, `status=${rg.status}`);
+  const rc409 = await req('POST', `/api/sites/${siteId}/plan-job`);
+  check('second plan job blocked while one runs (409)', rc409.status === 409, `status=${rc409.status}`);
+  let regenJob: { status: string } | null = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const rj = await req('GET', `/api/sites/${siteId}/plan-job`);
+    regenJob = (rj.json as { job: { status: string } | null }).job;
+    if (regenJob && regenJob.status !== 'QUEUED' && regenJob.status !== 'RUNNING') break;
+  }
+  check('regenerated PLAN job DONE', regenJob?.status === 'DONE', `status=${regenJob?.status}`);
+  const afterRegen = await db.site.findUnique({ where: { id: siteId! } });
+  check('site PLANNING after regenerate (spec refreshed)', afterRegen?.status === 'PLANNING' && !!afterRegen?.specJson, afterRegen?.status ?? 'missing');
+  const rgQuota = await req('POST', `/api/sites/${siteId}/plan-job`);
+  // still allowed here (quota not exhausted yet) — this extra job must finish
+  // before the quota section flips the plan; just wait it out.
+  if (rgQuota.status === 200) {
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const rj = await req('GET', `/api/sites/${siteId}/plan-job`);
+      const j = (rj.json as { job: { status: string } | null }).job;
+      if (!j || (j.status !== 'QUEUED' && j.status !== 'RUNNING')) break;
+    }
+  } else {
+    check('plan-job POST while site READY allowed', rgQuota.status === 200, `status=${rgQuota.status}`);
+  }
+
   // ---------- 8. quota enforcement ----------
   // put user on Free plan
   const free = await db.plan.findUnique({ where: { slug: 'free' } });
@@ -134,6 +184,15 @@ async function main() {
   const rq = await req('POST', `/api/sites/${siteId}/chat`, { message: 'make the headline bolder' });
   check('chat returns 402 QUOTA_EXCEEDED', rq.status === 402, `status=${rq.status}`);
   check('402 body has code', (rq.json as { code?: string }).code === 'QUOTA_EXCEEDED', JSON.stringify(rq.json).slice(0, 120));
+  // plan regeneration must also 402 synchronously (no wasted job)
+  const rqPlan = await req('POST', `/api/sites/${siteId}/plan-job`);
+  check('plan-job POST returns 402 when quota exhausted', rqPlan.status === 402, `status=${rqPlan.status}`);
+
+  // ---------- 8b. generic errors never leak internals ----------
+  const rBad = await req('POST', '/api/wizard/plan', { intake: { siteName: 'x' } });
+  check('invalid intake → 400 coded error', rBad.status === 400, `status=${rBad.status} body=${JSON.stringify(rBad.json).slice(0, 80)}`);
+  const rMissing = await req('GET', '/api/sites/does-not-exist/plan-job');
+  check('missing site → 404 SITE_NOT_FOUND', rMissing.status === 404, `status=${rMissing.status}`);
 
   // ---------- 9. admin ----------
   cookie = '';

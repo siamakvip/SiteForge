@@ -27,18 +27,24 @@ export function BuildingProgress({
   const router = useRouter();
   const [job, setJob] = useState<JobState>(null);
   const [loading, setLoading] = useState(true);
+  const [connError, setConnError] = useState(false);
 
   const poll = useCallback(async () => {
     try {
       const res = await fetch(`/api/sites/${siteId}/job`);
-      if (res.ok) {
-        const data = (await res.json()) as { job: JobState };
-        setJob(data.job);
-        if (data.job?.status === "DONE") {
-          // tiny delay so the user sees the final checkmark
-          setTimeout(() => router.push(previewPath), 900);
-        }
+      const data = (await res.json().catch(() => null)) as { job: JobState } | null;
+      if (!res.ok || !data) {
+        setConnError(true);
+        return;
       }
+      setConnError(false);
+      setJob(data.job);
+      if (data.job?.status === "DONE") {
+        // tiny delay so the user sees the final checkmark
+        setTimeout(() => router.push(previewPath), 900);
+      }
+    } catch {
+      setConnError(true);
     } finally {
       setLoading(false);
     }
@@ -107,6 +113,9 @@ export function BuildingProgress({
       <div className="mt-8 space-y-2.5">
         {loading && !job ? (
           <p className="text-center text-sm text-slate-500">{t("common.loading")}</p>
+        ) : null}
+        {connError && !failed ? (
+          <p className="text-center text-xs text-amber-300/90">{t("build.pollError")}</p>
         ) : null}
         {(job?.phases ?? []).map((p) => (
           <div

@@ -95,7 +95,7 @@ model Site {
 model BuildJob {
   id     String @id @default(cuid())
   siteId String
-  // enum: BUILD | REVISION
+  // enum: BUILD | REVISION | PLAN
   type String
   // enum: QUEUED | RUNNING | DONE | FAILED
   status String @default("QUEUED")

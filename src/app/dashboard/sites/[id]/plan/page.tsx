@@ -116,12 +116,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
         </p>
         <p className="mt-1 text-xs text-slate-500">{t("plan.noBuildYet")}</p>
         <div className="mt-5">
-          <PlanActions
-            siteId={site.id}
-            locale={locale}
-            intake={intake ?? undefined}
-            accentReady
-          />
+          <PlanActions siteId={site.id} locale={locale} accentReady />
         </div>
       </div>
     </div>

@@ -34,6 +34,7 @@ export function SystemUpdatePanel() {
   const [job, setJob] = useState<UpdateJob | null>(null);
   const [logLines, setLogLines] = useState<string[]>([]);
   const [checking, setChecking] = useState(false);
+  const [statusError, setStatusError] = useState(false);
   const [starting, setStarting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -43,13 +44,18 @@ export function SystemUpdatePanel() {
 
   const loadStatus = useCallback(async () => {
     setChecking(true);
+    setStatusError(false);
     try {
       const res = await fetch("/api/admin/system/update");
-      if (res.ok) {
-        const data = (await res.json()) as UpdateStatus;
+      const data = (await res.json().catch(() => null)) as UpdateStatus | null;
+      if (res.ok && data) {
         setStatus(data);
         setJob(data.job);
+      } else {
+        setStatusError(true);
       }
+    } catch {
+      setStatusError(true);
     } finally {
       setChecking(false);
     }
@@ -66,8 +72,8 @@ export function SystemUpdatePanel() {
     const tick = async () => {
       try {
         const res = await fetch("/api/admin/system/update/log");
-        if (res.ok && !stop) {
-          const data = (await res.json()) as { job: UpdateJob | null; log: string[] };
+        const data = (await res.json().catch(() => null)) as { job: UpdateJob | null; log: string[] } | null;
+        if (res.ok && data && !stop) {
           setJob(data.job);
           setLogLines(data.log);
         }
@@ -106,8 +112,8 @@ export function SystemUpdatePanel() {
       if (res.ok) {
         setLogLines([]);
         const snap = await fetch("/api/admin/system/update/log");
-        if (snap.ok) {
-          const data = (await snap.json()) as { job: UpdateJob | null; log: string[] };
+        const data = (await snap.json().catch(() => null)) as { job: UpdateJob | null; log: string[] } | null;
+        if (snap.ok && data) {
           setJob(data.job);
           setLogLines(data.log);
         }
@@ -183,6 +189,13 @@ export function SystemUpdatePanel() {
         </div>
         {actionError ? (
           <p className="mt-3 text-sm text-red-300">{actionError}</p>
+        ) : statusError && !status ? (
+          <div className="mt-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-center">
+            <p className="text-sm text-red-300">Could not load the update status. Please try again.</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadStatus()}>
+              Retry
+            </Button>
+          </div>
         ) : null}
       </div>
 
