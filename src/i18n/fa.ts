@@ -334,6 +334,28 @@ export const fa: Record<TranslationKey, string> = {
   "plan.cancel": "انصراف",
   "plan.cancelConfirm": "با این کار پیش‌نویس سایت و برنامه‌اش حذف می‌شود. ادامه می‌دهی؟",
 
+  // ---------- Plan generation job (/planning) ----------
+  "planjob.title": "در حال برنامه‌ریزی سایت شما",
+  "planjob.subtitle": "ایجنت هوش مصنوعی در حال نوشتن طرح شماست — در حالت شبیه‌سازی معمولا زیر یک دقیقه.",
+  "planjob.done": "طرح آماده شد",
+  "planjob.redirecting": "در حال انتقال به طرح شما…",
+  "planjob.autoRedirect": "به‌صورت خودکار منتقل می‌شوید.",
+  "planjob.failedTitle": "برنامه‌ریزی ناموفق بود",
+  "planjob.failedDesc": "هنگام تولید طرح مشکلی پیش آمد.",
+  "planjob.quotaFailed": "سهمیه ماهانه توکن‌های هوش مصنوعی تمام شده — طرح تولید نشد.",
+  "planjob.aiInvalid": "سرویس هوش مصنوعی پاسخ غیرمنتظره‌ای برگرداند. دوباره تلاش کن یا در تنظیمات مدیریت به حالت شبیه‌سازی برگرد.",
+  "planjob.retry": "تلاش دوباره برای برنامه‌ریزی",
+  "planjob.cancelShell": "انصراف و حذف",
+  "planjob.cancelShellConfirm": "این کار سایت پیش‌نویس را حذف می‌کند و به ویزارد برمی‌گردد. ادامه می‌دهی؟",
+  "planjob.backToPlan": "بازگشت به طرح",
+  "planjob.shellKeptNote": "پیش‌نویس نگه داشته شده تا دوباره تلاش کنی — «انصراف و حذف» آن را پاک می‌کند.",
+  "planjob.regenerateNote": "طرح و سایت فعلی‌ات دست‌نخورده مانده — می‌توانی دوباره تلاش کنی یا برگردی.",
+  "planjob.pollError": "اتصال لحظه‌ای قطع شد — همچنان در حال بررسی…",
+  "planjob.phase.analyze": "در حال تحلیل نیازهای شما",
+  "planjob.phase.structure": "در حال طراحی ساختار سایت",
+  "planjob.phase.content": "در حال نوشتن محتوا و متن‌ها",
+  "planjob.phase.finalize": "در حال نهایی‌کردن طرح شما",
+
   // ---------- Building ----------
   "build.title": "در حال ساخت سایت شما",
   "build.subtitle": "چهار مرحله — در حالت شبیه‌سازی معمولا زیر یک دقیقه.",
@@ -344,6 +366,7 @@ export const fa: Record<TranslationKey, string> = {
   "build.retry": "تلاش دوباره",
   "build.starting": "شروع ساخت…",
   "build.autoRedirect": "به‌صورت خودکار منتقل می‌شوید.",
+  "build.pollError": "اتصال لحظه‌ای قطع شد — همچنان در حال بررسی…",
 
   // ---------- Sites table ----------
   "sites.viewPlan": "دیدن برنامه",

@@ -334,6 +334,28 @@ export const en = {
   "plan.cancel": "Cancel",
   "plan.cancelConfirm": "This deletes the draft site and its plan. Continue?",
 
+  // ---------- Plan generation job (/planning) ----------
+  "planjob.title": "Planning your site",
+  "planjob.subtitle": "The AI agent is drafting your plan — usually under a minute in mock mode.",
+  "planjob.done": "Plan ready",
+  "planjob.redirecting": "Taking you to your plan…",
+  "planjob.autoRedirect": "You will be redirected automatically.",
+  "planjob.failedTitle": "Planning failed",
+  "planjob.failedDesc": "Something went wrong while generating your plan.",
+  "planjob.quotaFailed": "You've used your monthly AI tokens — the plan was not generated.",
+  "planjob.aiInvalid": "The AI service returned an unexpected response. Please try again or switch to mock mode in admin settings.",
+  "planjob.retry": "Retry planning",
+  "planjob.cancelShell": "Cancel and delete",
+  "planjob.cancelShellConfirm": "This deletes the draft site and returns you to the wizard. Continue?",
+  "planjob.backToPlan": "Back to plan",
+  "planjob.shellKeptNote": "The draft is kept so you can retry — Cancel and delete removes it.",
+  "planjob.regenerateNote": "Your existing plan and site are untouched — you can retry or go back.",
+  "planjob.pollError": "Connection hiccup while checking progress — still trying…",
+  "planjob.phase.analyze": "Analyzing your requirements",
+  "planjob.phase.structure": "Designing the site structure",
+  "planjob.phase.content": "Drafting content and copy",
+  "planjob.phase.finalize": "Finalizing your plan",
+
   // ---------- Building ----------
   "build.title": "Building your site",
   "build.subtitle": "Four phases — usually under a minute in mock mode.",
@@ -344,6 +366,7 @@ export const en = {
   "build.retry": "Retry build",
   "build.starting": "Starting build…",
   "build.autoRedirect": "You will be redirected automatically.",
+  "build.pollError": "Connection hiccup while checking progress — still trying…",
 
   // ---------- Sites table ----------
   "sites.viewPlan": "View plan",

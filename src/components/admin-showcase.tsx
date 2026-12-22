@@ -33,6 +33,7 @@ const emptyForm: FormState = {
 
 export function AdminShowcasePanel() {
   const [items, setItems] = useState<ShowcaseRow[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState<ShowcaseRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -40,10 +41,17 @@ export function AdminShowcasePanel() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/showcase");
-    if (res.ok) {
-      const data = (await res.json()) as { items: ShowcaseRow[] };
-      setItems(data.items);
+    setLoadError(false);
+    try {
+      const res = await fetch("/api/admin/showcase");
+      const data = (await res.json().catch(() => null)) as { items: ShowcaseRow[] } | null;
+      if (res.ok && data?.items) {
+        setItems(data.items);
+      } else {
+        setLoadError(true);
+      }
+    } catch {
+      setLoadError(true);
     }
   }, []);
 
@@ -121,9 +129,18 @@ export function AdminShowcasePanel() {
 
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/60">
         {items === null ? (
-          <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-          </p>
+          loadError ? (
+            <div className="px-5 py-12 text-center">
+              <p className="text-sm text-red-300">Could not load showcase entries. Please try again.</p>
+              <Button variant="outline" size="sm" className="mt-4" onClick={() => void load()}>
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </p>
+          )
         ) : (
           <ul className="divide-y divide-line/60">
             {items.map((it) => (

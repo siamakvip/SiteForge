@@ -60,6 +60,15 @@ export default async function SitesPage() {
                             {t("sites.viewPlan")}
                           </Link>
                         ) : null}
+                        {s.status === "PLANNING" && !s.specJson ? (
+                          <Link
+                            href={`/dashboard/sites/${s.id}/planning`}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {t("sites.progress")}
+                          </Link>
+                        ) : null}
                         {s.status === "BUILDING" ? (
                           <Link
                             href={`/dashboard/sites/${s.id}/building`}
@@ -88,12 +97,22 @@ export default async function SitesPage() {
                           </>
                         ) : null}
                         {s.status === "FAILED" ? (
-                          <Link
-                            href={`/dashboard/sites/${s.id}/building`}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 text-xs text-red-300 hover:bg-red-500/20"
-                          >
-                            {t("build.retry")}
-                          </Link>
+                          s.specJson ? (
+                            <Link
+                              href={`/dashboard/sites/${s.id}/building`}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 text-xs text-red-300 hover:bg-red-500/20"
+                            >
+                              {t("build.retry")}
+                            </Link>
+                          ) : (
+                            // Failed plan shell — retry lives on the planning page.
+                            <Link
+                              href={`/dashboard/sites/${s.id}/planning`}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 text-xs text-red-300 hover:bg-red-500/20"
+                            >
+                              {t("planjob.retry")}
+                            </Link>
+                          )
                         ) : null}
                       </div>
                     </td>

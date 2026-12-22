@@ -9,13 +9,10 @@ import { Button } from "@/components/ui/button";
 export function PlanActions({
   siteId,
   locale,
-  intake,
   accentReady,
 }: {
   siteId: string;
   locale: string;
-  /** Stored intake passed to "Regenerate plan" (falls back server-side if absent) */
-  intake?: Record<string, unknown>;
   accentReady: boolean;
 }) {
   const t = makeT(locale);
@@ -51,22 +48,22 @@ export function PlanActions({
     setError(null);
     setConfirm(null);
     try {
-      const res = await fetch(`/api/sites/${siteId}/replan`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(intake ? { intake } : {}),
-      });
-      const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
+      // Regeneration now runs as a PLAN job — redirect to the live progress
+      // page; on failure the site keeps its content and the job is retryable.
+      const res = await fetch(`/api/sites/${siteId}/plan-job`, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { jobId?: string; code?: string; error?: string };
       if (res.status === 402) {
         setQuotaHit(true);
         setError(t("quota.exhausted"));
         return;
       }
-      if (!res.ok) {
+      if (!res.ok || !data.jobId) {
         setError(data.error ?? t("auth.err.generic"));
         return;
       }
-      router.refresh();
+      router.push(`/dashboard/sites/${siteId}/planning`);
+    } catch {
+      setError(t("auth.err.generic"));
     } finally {
       setBusy(null);
     }

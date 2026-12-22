@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,21 +32,29 @@ export function AdminSettingsForm() {
   const { toast } = useToast();
   const [form, setForm] = useState<SettingsPayload>(empty);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch("/api/admin/settings");
-        if (res.ok) {
-          const data = (await res.json()) as { settings: Partial<SettingsPayload> };
-          setForm({ ...empty, ...data.settings });
-        }
-      } finally {
-        setLoading(false);
+  const load = useCallback(async () => {
+    setLoadError(false);
+    try {
+      const res = await fetch("/api/admin/settings");
+      const data = (await res.json().catch(() => null)) as { settings: Partial<SettingsPayload> } | null;
+      if (res.ok && data?.settings) {
+        setForm({ ...empty, ...data.settings });
+      } else {
+        setLoadError(true);
       }
-    })();
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   function set<K extends keyof SettingsPayload>(key: K, value: SettingsPayload[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -90,6 +98,17 @@ export function AdminSettingsForm() {
       <p className="flex items-center gap-2 px-5 py-12 text-sm text-slate-400">
         <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
       </p>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="rounded-2xl border border-red-500/25 bg-red-500/10 px-5 py-10 text-center">
+        <p className="text-sm text-red-300">Could not load settings. Please try again.</p>
+        <Button variant="outline" size="sm" className="mt-4" onClick={() => void load()}>
+          Retry
+        </Button>
+      </div>
     );
   }
 

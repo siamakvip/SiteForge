@@ -190,11 +190,9 @@ export function Wizard({
         setError(data.error ?? t("auth.err.generic"));
         return;
       }
-      // Persist the intake for the plan page's "Regenerate" action.
-      try {
-        sessionStorage.setItem(`sf-intake-${data.siteId}`, JSON.stringify({ intake: intakePayload, showcaseSlug: state.showcaseSlug }));
-      } catch { /* storage unavailable */ }
-      router.push(`/dashboard/sites/${data.siteId}/plan`);
+      // Hand off to the live planning page — the PLAN job runs in the
+      // background and this page polls it (plan-job flow).
+      router.push(`/dashboard/sites/${data.siteId}/planning`);
     } catch {
       setError(t("auth.err.generic"));
     } finally {

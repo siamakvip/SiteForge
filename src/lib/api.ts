@@ -20,13 +20,28 @@ const STATUS_BY_ERROR: Record<string, number> = {
   PENDING_PLAN_EXISTS: 409,
   CONTENT_TYPE_NOT_FOUND: 404,
   INVALID_DIFF: 400,
+  INVALID_INTAKE: 400,
   SITES_LIMIT_REACHED: 403,
   BUILD_IN_PROGRESS: 409,
+  PLAN_IN_PROGRESS: 409,
   BUILD_NOT_ALLOWED: 403,
   USER_NOT_FOUND: 404,
+  // Real AI output could not be parsed into a valid spec/diff.
+  AI_OUTPUT_INVALID: 502,
 };
 
-/** Map service-layer errors to HTTP responses (402 for quota, etc.). */
+/** Bilingual-safe English fallback — the only message unknown errors may show. */
+const GENERIC_ERROR = "Something went wrong. Please try again.";
+
+/**
+ * Map service-layer errors to HTTP responses (402 for quota, 502 for invalid
+ * AI output, etc.).
+ *
+ * Coded errors keep their messages (they are stable machine codes consumed by
+ * client components). ANY other error is logged server-side and reduced to the
+ * generic fallback — raw internals (JSON parse messages, stack text, driver
+ * errors) must never leak to end users.
+ */
 export function errorResponse(e: unknown): NextResponse {
   if (e instanceof QuotaExceededError) {
     return NextResponse.json(
@@ -34,6 +49,16 @@ export function errorResponse(e: unknown): NextResponse {
       { status: 402 }
     );
   }
-  const msg = e instanceof Error ? e.message : "Something went wrong.";
-  return NextResponse.json({ error: msg }, { status: STATUS_BY_ERROR[msg] ?? 500 });
+  if (e instanceof Error) {
+    const maybeCode = (e as unknown as { code?: unknown }).code;
+    const code = typeof maybeCode === "string" ? maybeCode : e.message;
+    const status = STATUS_BY_ERROR[code];
+    if (status) {
+      // Plain coded errors carry message === code (existing client contract);
+      // AiOutputInvalidError carries a friendly message + its code.
+      return NextResponse.json({ error: e.message, code }, { status });
+    }
+  }
+  console.error("[api] Unhandled server error:", e);
+  return NextResponse.json({ error: GENERIC_ERROR }, { status: 500 });
 }

@@ -19,14 +19,22 @@ type AdminSiteRow = {
 
 export function AdminSitesPanel() {
   const [sites, setSites] = useState<AdminSiteRow[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/sites");
-    if (res.ok) {
-      const data = (await res.json()) as { sites: AdminSiteRow[] };
-      setSites(data.sites);
+    setLoadError(false);
+    try {
+      const res = await fetch("/api/admin/sites");
+      const data = (await res.json().catch(() => null)) as { sites: AdminSiteRow[] } | null;
+      if (res.ok && data?.sites) {
+        setSites(data.sites);
+      } else {
+        setLoadError(true);
+      }
+    } catch {
+      setLoadError(true);
     }
   }, []);
 
@@ -59,9 +67,18 @@ export function AdminSitesPanel() {
     <>
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/60">
         {sites === null ? (
-          <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-          </p>
+          loadError ? (
+            <div className="px-5 py-12 text-center">
+              <p className="text-sm text-red-300">Could not load sites. Please try again.</p>
+              <Button variant="outline" size="sm" className="mt-4" onClick={() => void load()}>
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <p className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </p>
+          )
         ) : (
           <div className="scroll-slim overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
