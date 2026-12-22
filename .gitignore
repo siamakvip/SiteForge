@@ -13,3 +13,12 @@ prisma/dev.db-journal
 
 # runtime uploads
 uploads
+
+# build/info noise
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+# internal agent working notes (never part of the product)
+agent-ctx
+scripts-tmp
+# runtime file storage (outside webroot)
+storage
