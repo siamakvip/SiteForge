@@ -72,7 +72,13 @@ export function AdminSettingsForm() {
       if (res.ok) {
         toast({ title: "Success", description: "Settings saved.", variant: "success" });
       } else {
-        toast({ title: "Error", description: "Could not save settings.", variant: "error" });
+        // Surface the real server-side cause (e.g. DB permission errors).
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast({
+          title: "Error",
+          description: data?.error || `Could not save settings (HTTP ${res.status}).`,
+          variant: "error",
+        });
       }
     } finally {
       setSaving(false);
