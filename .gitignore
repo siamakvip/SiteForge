@@ -22,3 +22,6 @@ agent-ctx
 scripts-tmp
 # runtime file storage (outside webroot)
 storage
+
+# passenger restart signal (created by the in-app updater)
+tmp

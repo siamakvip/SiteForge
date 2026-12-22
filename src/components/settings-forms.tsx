@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { makeT, type TranslationKey } from "@/i18n/client";
+import { makeT } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,15 +46,64 @@ export function SettingsForms({
     }
   }
 
+  // ----- email change -----
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPw, setEmailPw] = useState("");
+  const [savingEmail, setSavingEmail] = useState(false);
+
+  async function saveEmail(e: React.FormEvent) {
+    e.preventDefault();
+    const email = newEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast({ title: t("common.error"), description: t("set.emailInvalid"), variant: "error" });
+      return;
+    }
+    if (emailPw.length === 0) return;
+    setSavingEmail(true);
+    try {
+      const res = await fetch("/api/user/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, currentPassword: emailPw }),
+      });
+      if (res.ok) {
+        toast({ title: t("common.success"), description: t("set.emailSaved"), variant: "success" });
+        setEmailOpen(false);
+        setNewEmail("");
+        setEmailPw("");
+        router.refresh();
+      } else {
+        const data = (await res.json().catch(() => null)) as { code?: string } | null;
+        const desc =
+          data?.code === "WRONG_PASSWORD"
+            ? t("set.pwWrong")
+            : data?.code === "EMAIL_TAKEN"
+              ? t("set.emailTaken")
+              : data?.code === "EMAIL_INVALID"
+                ? t("set.emailInvalid")
+                : t("auth.err.generic");
+        toast({ title: t("common.error"), description: desc, variant: "error" });
+      }
+    } finally {
+      setSavingEmail(false);
+    }
+  }
+
   // ----- password -----
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
   const [savingPw, setSavingPw] = useState(false);
 
   async function savePassword(e: React.FormEvent) {
     e.preventDefault();
     if (newPw.length < 8) {
       toast({ title: t("common.error"), description: t("set.pwLen"), variant: "error" });
+      return;
+    }
+    if (newPw !== confirmPw) {
+      toast({ title: t("common.error"), description: t("set.pwMismatch"), variant: "error" });
       return;
     }
     setSavingPw(true);
@@ -68,10 +117,16 @@ export function SettingsForms({
         toast({ title: t("common.success"), description: t("set.pwSaved"), variant: "success" });
         setCurrentPw("");
         setNewPw("");
-      } else if (res.status === 400) {
-        toast({ title: t("common.error"), description: t("set.pwWrong"), variant: "error" });
+        setConfirmPw("");
       } else {
-        toast({ title: t("common.error"), description: t("auth.err.generic"), variant: "error" });
+        const data = (await res.json().catch(() => null)) as { code?: string } | null;
+        const desc =
+          data?.code === "WRONG_PASSWORD"
+            ? t("set.pwWrong")
+            : data?.code === undefined && res.status === 400
+              ? t("set.pwLen")
+              : t("auth.err.generic");
+        toast({ title: t("common.error"), description: desc, variant: "error" });
       }
     } finally {
       setSavingPw(false);
@@ -90,53 +145,108 @@ export function SettingsForms({
     router.refresh();
   }
 
-  const pwLabels: Record<string, TranslationKey> = {
-    card: "set.passwordCard",
-    current: "set.currentPw",
-    next: "set.newPw",
-    submit: "set.changePw",
-  };
-
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      {/* Profile */}
-      <form onSubmit={saveProfile} className="rounded-2xl border border-line bg-surface/60 p-6">
+      {/* Profile (name) + email change — sibling forms inside one card */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
         <h2 className="text-base font-semibold text-white">{t("set.profile")}</h2>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="name">{t("set.nameLabel")}</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <form onSubmit={saveProfile}>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="name">{t("set.nameLabel")}</Label>
+              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="email">{t("set.emailLabel")}</Label>
+              <div className="flex gap-2">
+                <Input id="email" value={user.email} disabled className="flex-1" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEmailOpen((v) => !v)}
+                  aria-expanded={emailOpen}
+                >
+                  {t("set.changeEmail")}
+                </Button>
+              </div>
+            </div>
           </div>
-          <div>
-            <Label htmlFor="email">{t("set.emailLabel")}</Label>
-            <Input id="email" value={user.email} disabled />
+          <div className="mt-5">
+            <Button type="submit" disabled={savingProfile}>
+              {savingProfile ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {savingProfile ? t("common.saving") : t("set.saveProfile")}
+            </Button>
           </div>
-        </div>
-        <div className="mt-5">
-          <Button type="submit" disabled={savingProfile}>
-            {savingProfile ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {savingProfile ? t("common.saving") : t("set.saveProfile")}
-          </Button>
-        </div>
-      </form>
+        </form>
+
+        {/* Email change form */}
+        {emailOpen ? (
+          <form onSubmit={saveEmail} className="mt-5 rounded-xl border border-line bg-white/[0.02] p-4">
+            <p className="text-sm text-slate-400">{t("set.emailPwDesc")}</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="newEmail">{t("set.newEmail")}</Label>
+                <Input
+                  id="newEmail"
+                  type="email"
+                  autoComplete="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="emailPw">{t("set.currentPw")}</Label>
+                <Input
+                  id="emailPw"
+                  type="password"
+                  autoComplete="current-password"
+                  value={emailPw}
+                  onChange={(e) => setEmailPw(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <Button type="submit" disabled={savingEmail || newEmail.trim().length === 0 || emailPw.length === 0}>
+                {savingEmail ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {savingEmail ? t("common.saving") : t("set.emailSave")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setEmailOpen(false);
+                  setNewEmail("");
+                  setEmailPw("");
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
 
       {/* Password */}
       <form onSubmit={savePassword} className="rounded-2xl border border-line bg-surface/60 p-6">
-        <h2 className="text-base font-semibold text-white">{t(pwLabels.card)}</h2>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <h2 className="text-base font-semibold text-white">{t("set.passwordCard")}</h2>
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
           <div>
-            <Label htmlFor="currentPw">{t(pwLabels.current)}</Label>
+            <Label htmlFor="currentPw">{t("set.currentPw")}</Label>
             <Input id="currentPw" type="password" autoComplete="current-password" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
           </div>
           <div>
-            <Label htmlFor="newPw">{t(pwLabels.next)}</Label>
+            <Label htmlFor="newPw">{t("set.newPw")}</Label>
             <Input id="newPw" type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="confirmPw">{t("set.confirmPw")}</Label>
+            <Input id="confirmPw" type="password" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
           </div>
         </div>
         <div className="mt-5">
           <Button type="submit" variant="outline" disabled={savingPw}>
             {savingPw ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {savingPw ? t("common.saving") : t(pwLabels.submit)}
+            {savingPw ? t("common.saving") : t("set.changePw")}
           </Button>
         </div>
       </form>

@@ -31,7 +31,7 @@ type UserDetail = {
   usage: { tokens: number; calls: number };
 };
 
-export function AdminUsersPanel() {
+export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -125,6 +125,14 @@ export function AdminUsersPanel() {
                         <Eye className="h-3.5 w-3.5 text-slate-500" />
                         {u.name}
                         {u.suspended ? <Badge tone="FAILED">Suspended</Badge> : null}
+                        {u.id === currentUserId ? (
+                          <Badge
+                            tone="READY"
+                            className="ms-1 shrink-0 border-emerald-400/25 bg-emerald-500/10 text-emerald-300"
+                          >
+                            This is you
+                          </Badge>
+                        ) : null}
                       </button>
                     </td>
                     <td className="px-5 py-3.5 text-slate-400">{u.email}</td>
@@ -135,7 +143,11 @@ export function AdminUsersPanel() {
                     <td className="px-5 py-3.5 text-slate-400">{formatDate(new Date(u.createdAt), "en")}</td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2">
-                        {busyId === u.id ? (
+                        {u.id === currentUserId ? (
+                          <span className="text-xs text-slate-500">
+                            Self-actions are blocked server-side
+                          </span>
+                        ) : busyId === u.id ? (
                           <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
                         ) : (
                           <>

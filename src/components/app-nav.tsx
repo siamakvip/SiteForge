@@ -10,6 +10,7 @@ import {
   Globe,
   LayoutDashboard,
   LayoutTemplate,
+  RefreshCw,
   Settings,
   Users,
 } from "lucide-react";
@@ -27,6 +28,7 @@ const icons = {
   globe: Globe,
   template: LayoutTemplate,
   activity: Activity,
+  refresh: RefreshCw,
 } as const;
 
 export type NavItem = { href: string; label: string; icon: keyof typeof icons };

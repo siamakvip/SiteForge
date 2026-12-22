@@ -25,7 +25,10 @@ export async function PATCH(req: NextRequest) {
     return ok({ success: true });
   } catch (e) {
     if (e instanceof Error && e.message === "WRONG_PASSWORD") {
-      return bad("Current password is incorrect.", 400);
+      return bad("Current password is incorrect.", 400, "WRONG_PASSWORD");
+    }
+    if (e instanceof Error && e.message === "USER_NOT_FOUND") {
+      return bad("User not found.", 404, "USER_NOT_FOUND");
     }
     return bad("Something went wrong. Please try again.", 500);
   }
