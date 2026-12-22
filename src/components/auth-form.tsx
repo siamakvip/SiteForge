@@ -1,0 +1,114 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Loader2 } from "lucide-react";
+import { makeT } from "@/i18n/client";
+import { Logo } from "@/components/logo";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function AuthForm({ mode, locale }: { mode: "login" | "register"; locale: string }) {
+  const t = makeT(locale);
+  const router = useRouter();
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const isRegister = mode === "register";
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (isRegister && name.trim().length < 2) return setError(t("auth.err.name"));
+    if (!EMAIL_RE.test(email)) return setError(t("auth.err.email"));
+    if (password.length < 8) return setError(t("auth.err.pwlen"));
+    if (isRegister && password !== confirm) return setError(t("auth.err.mismatch"));
+
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/auth/${isRegister ? "register" : "login"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isRegister ? { email, password, name: name.trim() } : { email, password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { redirect?: string };
+      if (!res.ok) {
+        if (res.status === 401) setError(t("auth.err.creds"));
+        else if (res.status === 409) setError(t("auth.err.exists"));
+        else setError(t("auth.err.generic"));
+        setLoading(false);
+        return;
+      }
+      router.push(data.redirect ?? "/dashboard");
+      router.refresh();
+    } catch {
+      setError(t("auth.err.generic"));
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="glass w-full max-w-md rounded-2xl p-8">
+      <div className="flex justify-center">
+        <Logo />
+      </div>
+      <h1 className="mt-6 text-center text-2xl font-bold text-white">
+        {isRegister ? t("auth.signupTitle") : t("auth.signinTitle")}
+      </h1>
+      <p className="mt-2 text-center text-sm text-slate-400">
+        {isRegister ? t("auth.signupSub") : t("auth.signinSub")}
+      </p>
+
+      <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
+        {isRegister ? (
+          <div>
+            <Label htmlFor="name">{t("auth.name")}</Label>
+            <Input id="name" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Lovelace" />
+          </div>
+        ) : null}
+        <div>
+          <Label htmlFor="email">{t("auth.email")}</Label>
+          <Input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+        </div>
+        <div>
+          <Label htmlFor="password">{t("auth.password")}</Label>
+          <Input id="password" name="password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+        </div>
+        {isRegister ? (
+          <div>
+            <Label htmlFor="confirm">{t("auth.password")}</Label>
+            <Input id="confirm" name="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••••••" />
+          </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
+            {error}
+          </p>
+        ) : null}
+
+        <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isRegister ? t("auth.submitSignup") : t("auth.submitSignin")}
+        </Button>
+      </form>
+
+      <p className="mt-6 text-center text-sm text-slate-400">
+        {isRegister ? t("auth.haveAccount") : t("auth.noAccount")}{" "}
+        <Link href={isRegister ? "/login" : "/register"} className="font-medium text-indigo-300 hover:text-indigo-200">
+          {isRegister ? t("auth.submitSignin") : t("auth.submitSignup")}
+        </Link>
+      </p>
+    </div>
+  );
+}

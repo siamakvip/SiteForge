@@ -1,0 +1,220 @@
+// SiteForge — Phase A schema (SQLite).
+// NOTE ON ENUMS: SQLite does not support Prisma enums. Every field that is
+// logically an enum is a String with an allowed-value comment (see below).
+// When switching to PostgreSQL (provider change only), convert these String
+// fields to real Prisma enums — values are already normalized app-side.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  // enum: ADMIN | USER
+  role     String  @default("USER")
+  locale   String  @default("en")
+  suspended Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  sites         Site[]
+  subscriptions Subscription[]
+  payments      Payment[]
+  aiCalls       AiCall[]
+  uploads       Upload[]
+}
+
+model Plan {
+  id              String  @id @default(cuid())
+  name            String // "Free" | "Starter" | "Pro"
+  slug            String  @unique
+  priceUsd        Int // cents
+  agentTokenQuota Int // monthly AI token quota
+  sitesLimit      Int
+  // JSON array of feature keys/strings, e.g. ["feat.ssl","feat.support"]
+  featuresJson String
+  active       Boolean @default(true)
+
+  subscriptions Subscription[]
+  payments      Payment[]
+}
+
+model Subscription {
+  id     String @id @default(cuid())
+  userId String
+  planId String
+  // enum: ACTIVE | CANCELED | PAST_DUE
+  status           String   @default("ACTIVE")
+  currentPeriodEnd DateTime
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+}
+
+model Site {
+  id      String @id @default(cuid())
+  ownerId String
+  name    String
+  slug    String
+  // enum: DRAFT | PLANNING | BUILDING | READY | FAILED
+  status String @default("DRAFT")
+  // enum: SUBDOMAIN | CUSTOM
+  domainMode   String  @default("SUBDOMAIN")
+  customDomain String?
+  published    Boolean @default(false)
+  previewToken String  @unique @default(cuid())
+  // SiteSpec JSON payload — its shape is owned by later phases.
+  // Stored as String because SQLite has no JSON column type.
+  specJson  String?
+  // Original wizard intake JSON (used for plan regeneration)
+  intakeJson String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner     User       @relation(fields: [ownerId], references: [id])
+  buildJobs BuildJob[]
+  uploads   Upload[]
+  changePlans ChangePlan[]
+  messages  Message[]
+  aiCalls   AiCall[]
+
+  @@unique([ownerId, slug])
+  @@index([ownerId])
+}
+
+model BuildJob {
+  id     String @id @default(cuid())
+  siteId String
+  // enum: BUILD | REVISION
+  type String
+  // enum: QUEUED | RUNNING | DONE | FAILED
+  status String @default("QUEUED")
+  // JSON array of { key, label, status } — pipeline phases (later phases own shape)
+  phasesJson String @default("[]")
+  // JSON result payload (later phases own shape)
+  resultJson String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, status])
+}
+
+model AiCall {
+  id     String  @id @default(cuid())
+  userId String?
+  siteId String?
+  purpose String // e.g. "planning" | "build" | "revision" | "chat"
+  model    String
+  provider String
+  inputTokens  Int @default(0)
+  outputTokens Int @default(0)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+  site Site? @relation(fields: [siteId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([siteId])
+}
+
+model Upload {
+  id      String  @id @default(cuid())
+  ownerId String
+  siteId  String?
+  filename String
+  storedPath String
+  mime    String
+  size    Int
+  createdAt DateTime @default(now())
+
+  owner User?  @relation(fields: [ownerId], references: [id])
+  site  Site?  @relation(fields: [siteId], references: [id])
+
+  @@index([ownerId])
+}
+
+model Setting {
+  // Singleton row: id is always "system".
+  id        String  @id @default("system")
+  aiBaseUrl String?
+  aiApiKey  String?
+  aiModel   String?
+  aiMaxTokensPerJob Int     @default(200000)
+  umamiUrl    String?
+  umamiSiteId String?
+  mockPayment Boolean @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model Payment {
+  id     String @id @default(cuid())
+  userId String
+  planId String
+  amountUsd Int // cents
+  provider String @default("MOCK")
+  // enum: PENDING | PAID | FAILED
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId])
+}
+
+model Showcase {
+  id          String @id @default(cuid())
+  title       String
+  slug        String @unique
+  description String
+  // CSS gradient string, e.g. "linear-gradient(135deg,#6366F1,#8B5CF6)"
+  coverGradient String
+  tags       String // comma separated
+  locale     String @default("en")
+  // Sample SiteSpec JSON (later phases own the shape)
+  specJson String
+  featured Boolean @default(false)
+  createdAt DateTime @default(now())
+}
+
+// Revision-chat messages for a site (chat panel on the preview page).
+model Message {
+  id      String @id @default(cuid())
+  siteId  String
+  // enum: user | assistant | system
+  role    String
+  content String
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, createdAt])
+}
+
+// Reserved for a later phase (AI-proposed change plans). No routes yet.
+model ChangePlan {
+  id     String @id @default(cuid())
+  siteId String
+  summary String
+  // JSON diff payload (later phase owns shape)
+  diffJson String
+  // enum: PENDING | APPLIED | REJECTED
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId])
+}

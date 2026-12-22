@@ -1,0 +1,126 @@
+// Preview access rules + shared render for /preview/[ownerId]/[slug](/[page]).
+// Server-side only (uses redirects and the DB).
+
+import { notFound, redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { getLocale } from "@/i18n";
+import { parseSpec } from "@/modules/builder/site-service";
+import { SiteRenderer } from "./renderer";
+import { ChatPanel } from "@/components/chat-panel";
+import { RetryBuildButton } from "@/components/retry-build-button";
+import { hexAlpha } from "./helpers";
+import { AlertTriangle } from "lucide-react";
+
+function safeOps(diffJson: string): { type: string; params: Record<string, unknown> }[] {
+  try {
+    const parsed = JSON.parse(diffJson);
+    return Array.isArray(parsed.ops) ? parsed.ops : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function PreviewView({
+  ownerId,
+  slug,
+  pageSlug,
+  previewKey,
+}: {
+  ownerId: string;
+  slug: string;
+  pageSlug: string;
+  previewKey?: string;
+}) {
+  const session = await getSession();
+  const site = await db.site.findUnique({
+    where: { ownerId_slug: { ownerId, slug } },
+  });
+  if (!site) notFound();
+
+  const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
+
+  if (site.status === "BUILDING") {
+    if (isOwner) redirect(`/dashboard/sites/${site.id}/building`);
+    notFound();
+  }
+  if (site.status === "DRAFT") {
+    if (isOwner) redirect("/dashboard/sites");
+    notFound();
+  }
+  if (site.status === "PLANNING") {
+    if (isOwner && site.specJson) redirect(`/dashboard/sites/${site.id}/plan`);
+    if (isOwner) redirect("/dashboard/new");
+    notFound();
+  }
+
+  const hasKey = typeof previewKey === "string" && previewKey.length > 0 && previewKey === site.previewToken;
+  const allowed = isOwner || site.published || hasKey;
+  if (!allowed) notFound();
+
+  const basePath = `/preview/${ownerId}/${slug}`;
+
+  if (site.status === "FAILED") {
+    const spec = await parseSpec(site);
+    return (
+      <div className="grid min-h-screen place-items-center px-4" style={{ background: "#0A0A12" }}>
+        <div className="glass w-full max-w-md rounded-2xl p-8 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-red-500/25 bg-red-500/10 text-red-300">
+            <AlertTriangle className="h-7 w-7" />
+          </span>
+          <h1 className="mt-5 text-xl font-bold text-white">
+            {spec?.locale === "fa" ? "ساخت سایت ناموفق بود" : "Build failed"}
+          </h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-slate-400">
+            {spec?.locale === "fa"
+              ? "خطایی هنگام ساخت سایت رخ داد. می‌توانید دوباره تلاش کنید."
+              : "Something went wrong while building this site. You can retry the build."}
+          </p>
+          {isOwner ? (
+            <div className="mt-6 flex justify-center">
+              <RetryBuildButton siteId={site.id} label={spec?.locale === "fa" ? "تلاش دوباره" : "Retry build"} />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const spec = await parseSpec(site);
+  if (!spec) notFound();
+
+  // Owner/admin chrome: revision chat with pending plan gate.
+  let chatMessages: { role: "user" | "assistant"; content: string }[] = [];
+  let pendingPlan: { id: string; summary: string; ops: { type: string; params: Record<string, unknown> }[] } | null = null;
+  if (isOwner) {
+    const messages = await db.message.findMany({
+      where: { siteId: site.id },
+      orderBy: { createdAt: "asc" },
+      select: { role: true, content: true },
+    });
+    chatMessages = messages.map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }));
+    const pending = await db.changePlan.findFirst({ where: { siteId: site.id, status: "PENDING" } });
+    if (pending) {
+      pendingPlan = { id: pending.id, summary: pending.summary, ops: safeOps(pending.diffJson) };
+    }
+  }
+
+  const uiLocale = await getLocale();
+
+  return (
+    <>
+      <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${pageSlug}` : pageSlug} basePath={basePath} />
+      {isOwner ? (
+        <ChatPanel
+          siteId={site.id}
+          locale={uiLocale}
+          siteName={site.name}
+          initialMessages={chatMessages}
+          initialPendingPlan={pendingPlan}
+          accent={spec.brand.colors.primary}
+          accentSoft={hexAlpha(spec.brand.colors.primary, 0.15)}
+        />
+      ) : null}
+    </>
+  );
+}

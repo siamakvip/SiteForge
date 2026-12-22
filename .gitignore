@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+*.log
+.DS_Store
+
+# local env
+.env
+
+# sqlite database (generated)
+prisma/dev.db
+prisma/dev.db-journal
+
+# runtime uploads
+uploads
