@@ -249,3 +249,111 @@ mock generators) and automatically switching to an OpenAI-compatible API when
 5. Custom domain flow (domainMode=CUSTOM + SSL provisioning; model ready).
 6. Publish/unpublish UI toggle in the dashboard (DB flag works, button TODO).
 7. Real-time job progress via socket.io instead of polling.
+
+---
+
+# POST-ALPHA HARDENING (Task 6-b)
+
+## What was built
+
+### 1. Account self-service in /dashboard/settings (bilingual EN/FA, RTL-safe)
+- **Email change**: "Change email" button next to the (disabled) email field opens an
+  inline form (new email + current password) → `PATCH /api/user/profile` with
+  `{ email, currentPassword }`. New service fn `updateEmail()` in
+  `src/modules/identity/user-service.ts`: bcrypt-verifies the current password,
+  lowercases+trims the email (matches register/login normalization — stored lowercase,
+  so the `@unique` lookup IS the case-insensitive check), rejects duplicates with
+  `EMAIL_TAKEN`. **Session handling**: the JWT payload embeds `email`
+  (`SessionPayload` in `src/lib/auth.ts`), so after a successful change the route
+  re-issues the session cookie via `createSession(user)` — the current session stays
+  valid, no re-login (toast says exactly that: `set.emailSaved`).
+  Error codes returned as JSON `{error, code}`: `WRONG_PASSWORD` (400),
+  `EMAIL_TAKEN` (409), `EMAIL_INVALID` (400), `PASSWORD_REQUIRED` (400).
+- **Password change** (pre-existing) polished: added a "Confirm new password" field
+  (client-side mismatch check, `set.pwMismatch`), server responses now carry
+  `code: "WRONG_PASSWORD"` so the UI shows the right bilingual message instead of
+  treating every 400 as "wrong password". `src/lib/api.ts` `bad()` gained an optional
+  `code` param (backward compatible).
+- New dictionary keys in BOTH `src/i18n/en.ts` + `fa.ts` (mirrored, tsc-enforced):
+  `set.confirmPw, set.pwMismatch, set.changeEmail, set.newEmail, set.emailPwDesc,
+  set.emailSave, set.emailSaved, set.emailTaken, set.emailInvalid`.
+
+### 2. Admin self-protection (server-side, in the identity module service)
+`setUserSuspended(userId, suspended, callerId)` and `setUserRole(userId, role, callerId)`
+now take the caller id and enforce (before any DB write):
+- `CANNOT_MODIFY_SELF` (400): an admin can never suspend/unsuspend or change the role
+  of their own account.
+- `LAST_ACTIVE_ADMIN` (400): suspending an admin or demoting one to USER is blocked
+  when no OTHER active admin would remain (`count(role=ADMIN, suspended=false,
+  id != target)`). Note: via the HTTP API this guard is defense-in-depth — a caller
+  must be an active admin and can never target themselves, so demoting/suspending
+  another admin always leaves at least the caller active; the guard protects future
+  code paths/direct service use (verified at service level).
+- There is NO user DELETE action in `/api/admin/users` (GET/PATCH only), so no delete
+  guard was needed; if one is added it must call the same `assertNotSelfAndNotLastAdmin`.
+- UI: `/admin/users` page passes `currentUserId` (from `requirePageAdmin()`) into
+  `AdminUsersPanel`; the logged-in admin's own row shows a green **"This is you"**
+  badge and replaces suspend/role buttons with "Self-actions are blocked server-side".
+  Server remains the source of truth (curl with the admin cookie still gets 400).
+
+### 3. In-app system updater (SSH-less, for Plesk)
+- **Module**: `src/modules/admin/system-update.ts`. `UPDATE_BRANCH = "dev"` constant
+  at the top. `getUpdateStatus()` → `git rev-parse --short HEAD` + `git fetch origin
+  dev` + `rev-parse --short origin/dev` → `{currentCommit, remoteCommit, upToDate,
+  fetchError, job}`. `startUpdate()` rejects with `UPDATE_IN_PROGRESS` while a job is
+  QUEUED/RUNNING, then runs fire-and-forget: `git pull --ff-only origin dev` →
+  `npm ci` → `npx prisma db push` → `npm run build` → `bash -c "mkdir -p tmp && touch
+  tmp/restart.txt"` (Passenger restart signal; harmless locally). Step stdout/stderr
+  stream into a ring buffer (cap 500 lines). Timeouts: 3 min/step, 8 min for the
+  build step, 10 min overall. Status is module-level in-memory only
+  (single-process app; resets on restart). `getJobSnapshot()` → `{job, log}`.
+- **Routes** (admin-guarded, thin): `GET/POST /api/admin/system/update`
+  (status / start; concurrent POST → 409), `GET /api/admin/system/update/log`
+  (polling: job + log lines).
+- **Page** `/admin/system` (English-only, admin layout): status card with short
+  hashes + Up to date/Update available badge, "Check for updates", "Update now"
+  behind a confirm dialog (warns the app restarts when done), step list with live
+  statuses, dark terminal-style log viewer polling `/log` every 2s while active
+  (monospace, auto-scroll), final DONE/FAILED banners. Nav link "Updates" added in
+  the admin sidebar next to Health (new `refresh` icon in `app-nav.tsx`).
+- `tmp` added to `.gitignore` (restart.txt must not be committed).
+- **docs/DEPLOYMENT.md**: new "Updates" section — path A (in-app updater; requires a
+  git checkout of the public repo, no credentials, explains tmp/restart.txt Passenger
+  restart, work tree must be clean for --ff-only) and path B (SSH fallback); Plesk's
+  own git deploy task must stay disabled (exit 243) — this updater replaces it.
+
+## Verification (all pass)
+- `npx tsc --noEmit` → 0 errors (i18n key-mirrored).
+- `DATABASE_URL="file:./dev.db" npx prisma db push` → in sync (no schema change).
+- `npm run build` → ✓ (also re-verified end-to-end by the updater job itself).
+- Smoke (prod server :3100, killed afterwards):
+  - Email change: duplicate 409 EMAIL_TAKEN; wrong password 400 WRONG_PASSWORD;
+    success 200 `emailChanged:true` (with padded input); `/api/auth/me` 200 with the
+    NEW email using the same cookie (session re-issued); new email logs in, old 401;
+    changed back.
+  - Password: wrong current 400; change 200; re-login with new pw 200, old 401;
+    changed back.
+  - Guards: suspend self 400 / demote self 400 (CANNOT_MODIFY_SELF); promote 2nd user
+    → two admins; suspend 2nd 200; demote active 2nd 200; service-level test threw
+    LAST_ACTIVE_ADMIN for suspend+demote of the sole admin by a fake caller.
+  - Update API: demo user 403 on GET/POST; GET status returned
+    `currentCommit=1a08417, remoteCommit=1a08417, upToDate=true`; POST started job,
+    concurrent POST 409; job polled to **DONE** with all 5 steps DONE and real git/
+    npm/build output in the log ("Already up to date." from git, npm ci, build).
+  - Pages: /admin/users, /admin/system, /dashboard/settings 200; fa locale renders
+    `<html lang="fa" dir="rtl">` with the new Persian keys; "This is you" badge +
+    self-action note present for the admin's own row.
+
+## Caveats / notes
+- Email/password change does NOT revoke other sessions (stateless JWTs). Email
+  change re-issues the CURRENT session; other devices keep working but show the old
+  email until their JWT expires (7d) — acceptable; session revocation is a Phase A
+  TODO (#9/#10).
+- The updater's build step replaces `.next` under a RUNNING `next start` — in this
+  sandbox the old process threw on not-yet-loaded pages until restarted. In
+  production this is exactly what `tmp/restart.txt` solves (Passenger restarts the
+  app). Caveat: requires a Passenger version that honors restart.txt; otherwise click
+  Restart in Plesk after the job shows DONE.
+- Updater requires a writable work tree + clean git tree (pull is `--ff-only`);
+  npm ci needs npm registry access from the server. `next build` on a small VPS can
+  be memory-hungry; the build step timeout is 8 min, overall 10 min.

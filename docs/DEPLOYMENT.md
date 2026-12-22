@@ -87,6 +87,48 @@ request through `server.js`.
   ```
   then restart in Plesk.
 
+## Updates
+
+Two supported paths. **Plesk's own git deploy task should stay DISABLED** — it
+exits with code 243 on this setup and can leave a half-deployed tree; the
+in-app updater replaces it.
+
+### A) One-click in-app updater (recommended, no SSH)
+
+Open `/admin/system` as an admin and press **Update now**. Requirements:
+
+- The deployment directory must be a **git checkout of the public repo**
+  (`git remote -v` shows origin). The repo is public, so **no git credentials
+  are needed** — the updater only fetches/pulls.
+- The work tree should be clean; the updater pulls with `--ff-only`, so local
+  conflicting changes make the job fail (with the git output visible in the
+  live log). Re-deploy from a fresh clone if that happens.
+
+What it does (each step streams output to the live log):
+
+1. `git pull --ff-only origin dev`
+2. `npm ci`
+3. `npx prisma db push`
+4. `npm run build`
+5. `mkdir -p tmp && touch tmp/restart.txt`
+
+The `tmp/restart.txt` file is the **Passenger restart signal**: when the file's
+mtime changes, Passenger restarts the Node app on its own — no Plesk click
+needed. (On Passenger versions without restart.txt support, just click
+**Restart app** in Plesk → Node.js after the job shows DONE; the file is
+harmless otherwise.) The deployment branch is `dev` (constant `UPDATE_BRANCH`
+in `src/modules/admin/system-update.ts`).
+
+### B) SSH fallback
+
+```bash
+cd siteforge
+git fetch && git checkout dev && git pull --ff-only
+npm ci && npx prisma db push && npm run build
+```
+
+then restart the app in Plesk (or `touch tmp/restart.txt`).
+
 ## Roadmap to production (cloud)
 
 PostgreSQL + Redis/BullMQ worker + real payment module (the billing service
