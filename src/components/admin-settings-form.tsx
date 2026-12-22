@@ -1,0 +1,177 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
+
+type SettingsPayload = {
+  aiBaseUrl: string;
+  aiApiKey: string;
+  aiModel: string;
+  aiMaxTokensPerJob: number;
+  umamiUrl: string;
+  umamiSiteId: string;
+  mockPayment: boolean;
+};
+
+const empty: SettingsPayload = {
+  aiBaseUrl: "",
+  aiApiKey: "",
+  aiModel: "",
+  aiMaxTokensPerJob: 200000,
+  umamiUrl: "",
+  umamiSiteId: "",
+  mockPayment: true,
+};
+
+export function AdminSettingsForm() {
+  const { toast } = useToast();
+  const [form, setForm] = useState<SettingsPayload>(empty);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/settings");
+        if (res.ok) {
+          const data = (await res.json()) as { settings: Partial<SettingsPayload> };
+          setForm({ ...empty, ...data.settings });
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  function set<K extends keyof SettingsPayload>(key: K, value: SettingsPayload[K]) {
+    setForm((f) => ({ ...f, [key]: value }));
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aiBaseUrl: form.aiBaseUrl || null,
+          aiApiKey: form.aiApiKey || null,
+          aiModel: form.aiModel || null,
+          aiMaxTokensPerJob: Number(form.aiMaxTokensPerJob) || 200000,
+          umamiUrl: form.umamiUrl || null,
+          umamiSiteId: form.umamiSiteId || null,
+          mockPayment: form.mockPayment,
+        }),
+      });
+      if (res.ok) {
+        toast({ title: "Success", description: "Settings saved.", variant: "success" });
+      } else {
+        toast({ title: "Error", description: "Could not save settings.", variant: "error" });
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <p className="flex items-center gap-2 px-5 py-12 text-sm text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
+      </p>
+    );
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-6">
+      {/* AI */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">AI Gateway</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Used by later phases (planning / build agent). Base URL should be an
+          OpenAI-compatible endpoint.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="aiBaseUrl">AI base URL</Label>
+            <Input id="aiBaseUrl" value={form.aiBaseUrl ?? ""} onChange={(e) => set("aiBaseUrl", e.target.value)} placeholder="https://api.openai.com/v1" />
+          </div>
+          <div>
+            <Label htmlFor="aiApiKey">API key</Label>
+            <Input id="aiApiKey" type="password" value={form.aiApiKey ?? ""} onChange={(e) => set("aiApiKey", e.target.value)} placeholder="sk-…" />
+          </div>
+          <div>
+            <Label htmlFor="aiModel">Model</Label>
+            <Input id="aiModel" value={form.aiModel ?? ""} onChange={(e) => set("aiModel", e.target.value)} placeholder="glm-4.6" />
+          </div>
+          <div>
+            <Label htmlFor="aiMaxTokensPerJob">Max tokens per job</Label>
+            <Input
+              id="aiMaxTokensPerJob"
+              type="number"
+              min={1000}
+              value={form.aiMaxTokensPerJob}
+              onChange={(e) => set("aiMaxTokensPerJob", Number(e.target.value))}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Umami */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Umami analytics</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          When the URL is set, the tracking script is injected into every page.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="umamiUrl">Umami URL</Label>
+            <Input id="umamiUrl" value={form.umamiUrl ?? ""} onChange={(e) => set("umamiUrl", e.target.value)} placeholder="https://analytics.example.com" />
+          </div>
+          <div>
+            <Label htmlFor="umamiSiteId">Website ID</Label>
+            <Input id="umamiSiteId" value={form.umamiSiteId ?? ""} onChange={(e) => set("umamiSiteId", e.target.value)} placeholder="00000000-0000-…" />
+          </div>
+        </div>
+      </div>
+
+      {/* Payments */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Payments</h2>
+        <label className="mt-4 flex cursor-pointer items-center gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.mockPayment}
+            onClick={() => set("mockPayment", !form.mockPayment)}
+            className={cn(
+              "relative h-6 w-11 rounded-full transition-colors",
+              form.mockPayment ? "bg-emerald-500/70" : "bg-white/10"
+            )}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                form.mockPayment ? "start-[22px]" : "start-0.5"
+              }`}
+            />
+          </button>
+          <span className="text-sm text-slate-300">
+            Mock payments (checkout creates PAID payments without a real gateway)
+          </span>
+        </label>
+      </div>
+
+      <div className="flex justify-end">
+        <Button type="submit" disabled={saving}>
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {saving ? "Saving…" : "Save settings"}
+        </Button>
+      </div>
+    </form>
+  );
+}
