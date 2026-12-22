@@ -40,7 +40,12 @@ export default async function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-bg text-slate-300 antialiased">
+      {/* suppressHydrationWarning: browser extensions (e.g. Grammarly) inject
+          data-* attributes into <body> before React hydrates; ignore the diff. */}
+      <body
+        className="min-h-screen bg-bg text-slate-300 antialiased"
+        suppressHydrationWarning
+      >
         <ToastProvider>{children}</ToastProvider>
         {umamiEnabled ? (
           <Script
