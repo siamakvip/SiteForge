@@ -78,10 +78,26 @@ re-executes itself as the owner of the project directory (override with
 - **Prisma provider derived from `DATABASE_URL`** — the tracked
   `schema.prisma` is never modified locally, so Plesk pulls can never
   collide with a hand-patched provider (details in §3).
-- **Idempotent seed** — `prisma db seed` uses upserts; re-running every
-  deploy is safe.
+- **Idempotent seed, PATH-independent** — `prisma db seed` uses upserts;
+  re-running every deploy is safe. The seed runs `tsx` from the
+  project-local `node_modules/.bin/tsx` (declared in package.json), and
+  `tsx` lives in **dependencies** — so seeding survives production-only
+  installs and servers where `node_modules/.bin` is not on PATH.
+- **Install scripts allow-listed** — npm 12 blocks dependency lifecycle
+  scripts by default. The repo carries a committed `allowScripts` map in
+  package.json approving exactly the four packages that need them
+  (`@prisma/client`, `@prisma/engines`, `esbuild`, `prisma`). `npm ci` on
+  the server picks this up automatically — nothing to configure there.
 - **Restart signal** — touches `tmp/restart.txt`, Passenger's restart
   mechanism for Plesk Node.js apps.
+
+> **Never use the Node.js panel “NPM install” button for updates.** With
+> `NODE_ENV=production` it performs a production-only install and prunes
+> devDependencies (prisma CLI, typescript, tailwind…) — the app builds on
+> the server, so those are deploy-time requirements. That is exactly what
+> produced the `ENOENT: tsx prisma/seed.ts` deploy failure. The deploy
+> script installs with `npm ci --include=dev`, which overrides any such
+> setting — always press **Update** in Plesk → Git instead.
 
 ## 3. Database: SQLite (test) vs PostgreSQL (production)
 

@@ -122,13 +122,26 @@ esac
 # ---- deployment steps -------------------------------------------------------
 
 STEP="1/6 npm ci"
-echo "==> [1/6] npm ci"
-npm ci --no-audit --no-fund
+echo "==> [1/6] npm ci (explicitly including devDependencies)"
+# --include=dev is deliberate: this project BUILDS on the server, so prisma
+# CLI, typescript, tailwind… are deploy-time requirements. Never install this
+# app via the Plesk Node.js panel "NPM install" button — with
+# NODE_ENV=production it runs a production-only install and prunes exactly
+# the tools this script needs (that is how the `tsx prisma/seed.ts` ENOENT
+# happened). `--include=dev` also overrides any omit=dev in .npmrc / env.
+npm ci --include=dev --no-audit --no-fund
 PRISMA="./node_modules/.bin/prisma"
+TSX="./node_modules/.bin/tsx"
 
 STEP="2/6 prisma generate"
 echo "==> [2/6] prisma generate (schema: ${SCHEMA})"
+[ -x "$PRISMA" ] || fail "Prisma CLI not found at $PRISMA — npm ci did not
+   install devDependencies (omit=dev somewhere?) or the install failed.
+   Re-run: bash scripts/deploy.sh"
 "$PRISMA" generate --schema "$SCHEMA"
+[ -d node_modules/.prisma/client ] || fail "Prisma Client was not generated
+   (node_modules/.prisma/client is missing) — check the prisma generate
+   output above."
 
 STEP="3/6 prisma db push"
 echo "==> [3/6] prisma db push (schema: ${SCHEMA})"
@@ -136,6 +149,11 @@ echo "==> [3/6] prisma db push (schema: ${SCHEMA})"
 
 STEP="4/6 prisma db seed"
 echo "==> [4/6] prisma db seed (idempotent)"
+# The seed command runs tsx from the project-local binary (see package.json
+# "prisma".seed) — no dependence on the server's PATH. tsx lives in
+# "dependencies", so it survives production-only installs too.
+[ -x "$TSX" ] || fail "tsx not found at $TSX — the seed runner is missing.
+   Run: bash scripts/deploy.sh (npm ci --include=dev restores it)."
 "$PRISMA" db seed
 
 STEP="5/6 next build"
