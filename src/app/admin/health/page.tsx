@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { requirePageAdmin } from "@/lib/auth";
 import { runHealthChecks } from "@/modules/analytics/health";
+import { getAiStatus } from "@/modules/ai-gateway/status";
+import { AiStatusCard } from "@/components/ai-status";
 
 const dotColor: Record<string, string> = {
   ok: "bg-emerald-400",
@@ -11,8 +13,9 @@ const dotColor: Record<string, string> = {
 export default async function AdminHealthPage() {
   await requirePageAdmin();
 
-  const [checks, users, sites, showcases, payments, aiCalls, buildJobs] = await Promise.all([
+  const [checks, aiStatus, users, sites, showcases, payments, aiCalls, buildJobs] = await Promise.all([
     runHealthChecks(),
+    getAiStatus(),
     db.user.count(),
     db.site.count(),
     db.showcase.count(),
@@ -38,6 +41,8 @@ export default async function AdminHealthPage() {
           Live status of platform dependencies.
         </p>
       </div>
+
+      <AiStatusCard status={aiStatus} />
 
       <div className="space-y-3">
         {checks.map((c) => (

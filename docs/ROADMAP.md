@@ -16,6 +16,9 @@ product owner **before implementation starts**.
   admin ticket queue with status workflow).
 - In-app system updater (`/admin/system`) — see "Deployment strategy" below.
 - Billing seam (mock provider), usage/token dashboard.
+- AI status visibility (`/admin/health` card + `/admin/settings` strip): REAL /
+  PARTIAL / MOCK badge, 24h provider breakdown, silent-fallback warning when a
+  configured API is actually falling back to mock.
 - Theme presets + font pairing: 6 curated presets (palette + light/dark mode +
   heading/body fonts: Inter, Space Grotesk, Playfair Display, Lora; FA always
   Vazirmatn), wired through wizard → intake → mock/AI generation → SiteSpec
