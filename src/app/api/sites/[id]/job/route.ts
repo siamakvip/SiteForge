@@ -21,12 +21,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     let phases: { key: string; label: string; status: string }[] = [];
     let result: Record<string, unknown> | null = null;
+    let log: { ts: string; phase: string; msg: string }[] = [];
     try {
       phases = JSON.parse(job.phasesJson);
     } catch { /* keep empty */ }
     try {
       result = job.resultJson ? JSON.parse(job.resultJson) : null;
     } catch { /* keep null */ }
+    try {
+      const parsedLog = JSON.parse(job.logJson) as unknown;
+      if (Array.isArray(parsedLog)) log = parsedLog as typeof log;
+    } catch { /* keep empty */ }
 
     return ok({
       job: {
@@ -35,6 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         status: job.status,
         phases,
         result,
+        log,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
       },
