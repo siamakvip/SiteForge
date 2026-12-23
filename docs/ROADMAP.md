@@ -30,33 +30,35 @@ product owner **before implementation starts**.
   (default standard), rendered as CSS-only scroll-reveal + hover/idle effects
   with native scroll-driven animations; reduced-motion always disables.
 
-## 1.5 Media pipeline — IN PROGRESS (foundation shipped)
+## 1.5 Media pipeline — IN PROGRESS (AI-first pivot, Dec 2026)
 
 Approved decisions (owner, Dec 2026):
-- Stock imagery with provider adapters. NOTE Dec 2026: **Pexels paused new API
-  key issuance** ("New API key issuance is currently paused"), so it is
-  deferred — an adapter joins `STOCK_PROVIDERS` the day keys return.
-- Shipped instead: **Openverse** (keyless; optional free OAuth2 client
-  credentials — instant self-service registration — lift the tiny anonymous
-  quota) and **Pixabay** (free key, still being issued, 100 req/min).
-- **Asset cache is a hard requirement**: every fetched/generated image is kept
-  in the `Asset` library with metadata (source, provider, photographer/credit,
-  license + license URL, tags, dimensions, mime, sha256 checksum, search
-  query, prompt + model for AI) and reused before any new fetch. Files are
-  content-addressed under `uploads/media/<yyyy>/<mm>/<sha256>.<ext>` and
-  served via `/api/media/<id>` (immutable cache headers).
-- User image uploads: in this phase (`saveUploadAsset` + Asset.source=UPLOAD
-  ready; UI wiring next).
-- AI image generation: adapter shipped (`generateAiAsset` →
-  `POST {aiBaseUrl}/images/generations`, model default `glm-image`, Z.ai links
-  expire ~30 days so files are always downloaded); endpoint + model
-  configurable in `/admin/settings`.
+- **Stock APIs retired.** Pexels paused new API key issuance; Openverse and
+  Pixabay then proved unusable in practice (persistent "Rate limit exceeded"
+  / "not allowed" responses) — the free-stock space is drying up across the
+  board. Decision: abandon stock imagery entirely and go all-in on AI image
+  generation. The Openverse/Pixabay adapters and the
+  `/api/admin/media/{search,save}` routes were removed; existing STOCK rows
+  in the Asset table stay valid and served as legacy.
+- **AI image generation is the single acquisition path** for new imagery:
+  `POST /api/admin/media/generate` → `generateAiAsset` → OpenAI-style
+  `POST {aiBaseUrl}/images/generations` (model default `glm-image`).
+  Endpoint + model configurable in `/admin/settings` → AI Gateway.
+- **Asset cache is a hard requirement**: every generated image is kept in the
+  `Asset` library with metadata (source, provider/model, license, tags,
+  dimensions, mime, sha256 checksum, prompt + model) and reused before any
+  new generation. Files are content-addressed under
+  `uploads/media/<yyyy>/<mm>/<sha256>.<ext>` and served via `/api/media/<id>`
+  (immutable cache headers). Z.ai links expire (~30 days), so generated files
+  are always stored locally — never hot-linked.
+- User image uploads: store shipped (`saveUploadAsset`, source=UPLOAD,
+  sha256 dedupe); UI wiring next.
 
-Build order: (1) ✅ `Asset` model + storage service + metadata, (2) admin
-media library UI (search → grid → save) on the shipped
-`/api/admin/media/{search,save}` routes, (3) wizard/generator image sourcing
-(stock vs AI vs user uploads, reuse before fetch), (4) upload UI, (5) Pexels
-adapter when key issuance reopens.
+Build order: (1) ✅ `Asset` model + storage service + metadata, (2) ✅ AI
+generation endpoint `/api/admin/media/generate` + settings (stock UI and
+routes removed), (3) admin media library UI (prompt → generate → grid, on
+`/api/admin/media/generate`), (4) wizard/generator image sourcing (AI + user
+uploads, reuse before generating), (5) upload UI.
 
 ## 1. Deployment strategy (Plesk) — NOW
 
@@ -82,8 +84,8 @@ Goal: generated sites should not look template-flat. Levers:
 1. **Theme presets + font pairing in the wizard** — SHIPPED (see status above).
    Remaining: let users customize colors/fonts after picking a preset.
 2. **Section variants** — SHIPPED (see status above).
-3. **Stock imagery via Pexels** — moved to "Media pipeline" (§1.5) with the
-   asset-cache requirement.
+3. **Imagery** — AI-generated (moved to "Media pipeline" §1.5 with the
+   asset-cache requirement; stock APIs retired Dec 2026).
 4. **SVG & iconography** — decorative SVG shapes (blobs, waves, grids),
    per-niche illustration packs, icon sets matched to the theme.
 5. **Motion & effects library** — SHIPPED (see status above; CSS-only, three
@@ -94,8 +96,9 @@ Goal: generated sites should not look template-flat. Levers:
 
 > Needs discussion before build: whether users can upload their own images
 > and how that interacts with storage/quota — RESOLVED: uploads are in the
-> media pipeline (§1.5). Pexels quota/keys per server vs global: owner gets
-> one free key, stored in admin settings (per server).
+> media pipeline (§1.5). Image sourcing per server vs global: the owner
+> configures one AI gateway (base URL + key + image model) in admin settings;
+> generated assets are cached per server.
 > Motion intensity levels and defaults: RESOLVED — three levels, asked in the
 > wizard, default standard.
 

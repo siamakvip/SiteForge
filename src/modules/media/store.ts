@@ -1,14 +1,14 @@
-// Media store — downloads images once, stores them content-addressed on disk
-// and keeps full metadata in the Asset table so nothing is ever re-fetched
-// from the provider (and stock/AI sources survive their own rate limits and
-// expiring links).
+// Media store — keeps every image once, content-addressed on disk, with full
+// metadata in the Asset table. AI-generated files are stored locally because
+// provider links expire (Z.ai ~30 days); uploaded files are deduped by their
+// sha256 so the same bytes are never written twice.
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/lib/db";
 import type { Asset, Prisma } from "@prisma/client";
-import { MediaProviderError, type AssetView, type StockImage } from "./types";
+import type { AssetView } from "./types";
 
 /** Content-addressed storage root (same "uploads" convention as health.ts). */
 export const MEDIA_ROOT = path.join(process.cwd(), "uploads", "media");
@@ -101,65 +101,6 @@ async function createAsset(data: AssetCreateInput): Promise<Asset> {
   return db.asset.create({ data });
 }
 
-/**
- * Save a stock image: download once, dedupe by content hash (and per-provider
- * remote id), then persist file + full metadata for reuse.
- */
-export async function saveStockAsset(image: StockImage, searchQuery: string): Promise<Asset> {
-  // 1) Already in the library under this provider id? (re-search cache hit)
-  const byRemote = await db.asset.findUnique({
-    where: { provider_remoteId: { provider: image.provider, remoteId: image.remoteId } },
-  });
-  if (byRemote) {
-    // keep originUrl fresh — providers rotate CDN hosts over time
-    if (image.originUrl && image.originUrl !== byRemote.originUrl) {
-      return db.asset.update({
-        where: { id: byRemote.id },
-        data: { originUrl: image.originUrl, thumbUrl: image.thumbUrl },
-      });
-    }
-    return byRemote;
-  }
-
-  // 2) Download + global content dedupe (same file from any provider)
-  const { buffer, mime, ext } = await downloadImage(image.originUrl);
-  const fileHash = hashBuffer(buffer);
-  const byHash = await db.asset.findUnique({ where: { fileHash } });
-  if (byHash) {
-    // content known — register the provider mapping so future searches hit it
-    return db.asset
-      .update({
-        where: { id: byHash.id },
-        data: { provider: image.provider, remoteId: image.remoteId, thumbUrl: image.thumbUrl },
-      })
-      .catch(() => byHash); // unique(provider, remoteId) clash → keep original
-  }
-
-  // 3) Persist file + row
-  const storedPath = await persistFile(buffer, ext, fileHash);
-  return createAsset({
-    source: "STOCK",
-    provider: image.provider,
-    remoteId: image.remoteId,
-    originUrl: image.originUrl,
-    thumbUrl: image.thumbUrl,
-    storedPath,
-    mime,
-    width: image.width,
-    height: image.height,
-    size: buffer.byteLength,
-    fileHash,
-    title: image.title,
-    altText: image.altText,
-    photographer: image.photographer,
-    license: image.license,
-    licenseUrl: image.licenseUrl,
-    attribution: image.attribution,
-    tags: image.tags.length ? image.tags.join(", ") : null,
-    searchQuery,
-  });
-}
-
 /** Save an uploaded file (site owner) as an UPLOAD asset. */
 export async function saveUploadAsset(args: {
   buffer: Buffer;
@@ -191,7 +132,12 @@ export async function saveUploadAsset(args: {
   });
 }
 
-/** Save an AI-generated image (source AI, prompt + model kept for provenance). */
+/**
+ * Save an AI-generated image (source AI, prompt + model kept for provenance).
+ * Dedupe note: identical bytes return the existing asset — the prompt of the
+ * first generation wins, which is fine because regenerated images that are
+ * byte-identical are the same image for every practical purpose.
+ */
 export async function saveAiAsset(args: {
   buffer: Buffer;
   mime: string;
@@ -260,5 +206,3 @@ export function toAssetView(asset: Asset): AssetView {
     createdAt: asset.createdAt.toISOString(),
   };
 }
-
-export { MediaProviderError };

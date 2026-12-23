@@ -20,10 +20,6 @@ export type SystemSettings = {
   aiImageUrl: string | null;
   aiImageModel: string | null;
   aiMaxTokensPerJob: number;
-  // Stock image providers.
-  pixabayApiKey: string | null;
-  openverseClientId: string | null;
-  openverseClientSecret: string | null;
   umamiUrl: string | null;
   umamiSiteId: string | null;
   mockPayment: boolean;

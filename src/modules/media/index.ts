@@ -1,5 +1,4 @@
-// Media module — image pipeline (stock providers, store, AI generation).
+// Media module — image pipeline (AI generation, store, asset serving).
 export * from "./types";
-export * from "./config";
 export * from "./store";
 export * from "./ai";

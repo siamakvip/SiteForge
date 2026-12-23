@@ -27,9 +27,6 @@ export async function PUT(req: NextRequest) {
     aiImageUrl?: string | null;
     aiImageModel?: string | null;
     aiMaxTokensPerJob?: number;
-    pixabayApiKey?: string | null;
-    openverseClientId?: string | null;
-    openverseClientSecret?: string | null;
     umamiUrl?: string | null;
     umamiSiteId?: string | null;
     mockPayment?: boolean;
@@ -54,9 +51,6 @@ async function updateSettings(body: {
   aiImageUrl?: string | null;
   aiImageModel?: string | null;
   aiMaxTokensPerJob?: number;
-  pixabayApiKey?: string | null;
-  openverseClientId?: string | null;
-  openverseClientSecret?: string | null;
   umamiUrl?: string | null;
   umamiSiteId?: string | null;
   mockPayment?: boolean;
@@ -73,9 +67,6 @@ async function updateSettings(body: {
     aiImageUrl: body.aiImageUrl ?? null,
     aiImageModel: body.aiImageModel ?? null,
     aiMaxTokensPerJob: maxTokens,
-    pixabayApiKey: body.pixabayApiKey ?? null,
-    openverseClientId: body.openverseClientId ?? null,
-    openverseClientSecret: body.openverseClientSecret ?? null,
     umamiUrl: body.umamiUrl ?? null,
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,
