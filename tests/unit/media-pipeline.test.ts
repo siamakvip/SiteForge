@@ -139,8 +139,8 @@ describe("scanImageSlots", () => {
   });
 
   it("skips content types without an image field", () => {
-    const raw = rawSpecFixture();
-    raw.pages[0].sections = [
+    const raw = rawSpecFixture() as unknown as Record<string, unknown>;
+    (raw.pages as Record<string, unknown>[])[0].sections = [
       { id: "cl-1", type: "content-list", props: { title: "X", contentType: "dishes" } },
     ];
     const spec = sanitizeSpec({
@@ -160,7 +160,9 @@ describe("scanImageSlots", () => {
   it("changes the hash when content changes (cache invalidation)", () => {
     const s1 = specFixture();
     const a = scanImageSlots(s1);
-    s1.pages[0].sections[1].props.items[0].caption = "Different dish";
+    const gal = s1.pages[0].sections.find((s) => s.type === "gallery");
+    const items = gal?.props.items as Record<string, unknown>[] | undefined;
+    if (items && items[0]) items[0].caption = "Different dish";
     const b = scanImageSlots(s1);
     const ga = a.filter((s) => s.slotType === "gallery");
     const gb = b.filter((s) => s.slotType === "gallery");
