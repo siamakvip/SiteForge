@@ -1,49 +1,62 @@
 #!/usr/bin/env bash
-# SiteForge — Plesk Git Deployment post-pull script.
+# SiteForge — Plesk Git Deployment post-deployment script (production).
 #
 # ROLE
-#   This script is built to run as a Plesk **Additional deployment action**
-#   (Websites & Domains → Git → repository settings → "Additional deployment
-#   actions" → `bash scripts/deploy.sh`). Plesk owns ALL git operations —
-#   clone, pull, checkout, file sync. This script NEVER touches git and does
-#   NOT require a .git directory: it only builds and restarts whatever files
-#   Plesk placed into the deployment directory.
+#   Runs as a Plesk "Additional deployment action". Plesk owns ALL git
+#   operations (clone/pull/checkout). This script contains NO git commands
+#   and does not need a .git directory — it only builds and restarts the
+#   files Plesk placed into the document root.
 #
-# STEPS (fail fast — the first failing step aborts the run)
-#   1/6  npm ci                     fresh dependency install
-#   2/6  prisma generate            Prisma Client generation
-#   3/6  prisma db push             apply the schema to the database
-#   4/6  prisma db seed             seed (idempotent upserts — safe to re-run)
-#   5/6  next build                 production build (this is what ships a release)
-#   6/6  Passenger restart          tmp/restart.txt — Plesk Node.js apps restart
-#                                   on this signal
-#
-# PRISMA PROVIDER
-#   Prisma does not support `provider = env("…")`. When DATABASE_URL starts
-#   with `postgres`, the committed SQLite schema is copied to a GITIGNORED
-#   prisma/schema.deploy.prisma with provider = "postgresql", and that file
-#   is used for generate + push. The tracked schema.prisma is never modified,
-#   so Plesk's pulls can never collide with a hand-patched provider.
+# DATABASE
+#   PostgreSQL ONLY. prisma/schema.prisma (provider = "postgresql") is the
+#   committed production truth; DATABASE_URL must be postgresql:// or
+#   postgres://. There is no SQLite fallback — a mismatch fails the deploy
+#   with a clear error before Prisma runs anything.
 #
 # USER
-#   If started as root, the script re-executes itself as the system user who
-#   owns the project directory (the Plesk subscription user), so every file
-#   and database operation runs as that user — never root. Override the user
-#   with DEPLOY_USER=<username> if needed.
+#   Everything runs as the Plesk domain system user `burya` (group `psacln`).
+#   If invoked as root, the script repairs build-artifact ownership only
+#   where needed and re-executes itself as `burya` — npm/prisma/seed/next
+#   never run as root. Override the user with DEPLOY_USER for non-standard
+#   setups.
 #
-# NODE
-#   Pinned to Plesk's Node.js 24 at /opt/plesk/node/24/bin.
+# DATA SAFETY
+#   `prisma db push` is used WITHOUT --accept-data-loss: it skips when the
+#   database is already in sync and refuses destructive changes. No
+#   --force-reset, no drops, no overwriting of .env or uploaded data.
+#
+# STEPS (fail fast — the first failing step aborts)
+#   1/10  project directory (fixed Plesk document root)
+#   2/10  Node.js 24 (pinned /opt/plesk/node/24/bin)
+#   3/10  execution user (burya, never root)
+#   4/10  environment validation (.env, single DATABASE_URL, PostgreSQL)
+#   5/10  npm ci (includes devDependencies — the app builds on the server)
+#   6/10  prisma generate (PostgreSQL client)
+#   7/10  prisma db push (safe schema sync — skipped when in sync)
+#   8/10  seed (only when the database is actually uninitialized)
+#   9/10  next build
+#   10/10 Passenger restart signal (tmp/restart.txt — Plesk's mechanism)
 
 set -Eeuo pipefail
 
-# ---- locate the project (independent of the caller's working directory) ---
+# ---- [1/10] project directory (fixed, CWD-independent) ----------------------
+# The script resolves its own real location (through symlinks), so it works
+# no matter where the caller's shell happens to be.
 SOURCE="${BASH_SOURCE[0]:-$0}"
-while [ -L "$SOURCE" ]; do # resolve symlinks to the real script location
+while [ -L "$SOURCE" ]; do
   DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
   SOURCE="$(readlink "$SOURCE")"
   case "$SOURCE" in /*) ;; *) SOURCE="$DIR/$SOURCE" ;; esac
 done
 APP_DIR="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+EXPECTED_APP_DIR="/var/www/vhosts/burya.ir/httpdocs"
+if [ "${DEPLOY_APP_DIR:-}" != "$APP_DIR" ] && [ "$APP_DIR" != "$EXPECTED_APP_DIR" ]; then
+  echo "!! DEPLOYMENT FAILED — step: 1/10 project directory" >&2
+  echo "   this script lives in $APP_DIR but the Plesk document root is" >&2
+  echo "   $EXPECTED_APP_DIR. Run it from the deployed copy, or set" >&2
+  echo "   DEPLOY_APP_DIR=$APP_DIR explicitly if the path really changed." >&2
+  exit 1
+fi
 cd "$APP_DIR"
 
 STEP=""
@@ -55,115 +68,160 @@ fail() {
   exit 1
 }
 
+ok() { echo "   ✓ $1"; }
+
+# Credentials guard: masks user:password@ in any postgres URL that could
+# leak through tool output.
+redact() { sed -E 's#(postgres(ql)?://)[^@[:space:]]+@#\1***@#g'; }
+
 trap 'fail "command failed (line $LINENO). Fix the cause above and re-run: bash scripts/deploy.sh"' ERR
 
-# ---- run as the domain system user, never root -----------------------------
-if [ "$(id -u)" = "0" ]; then
-  RUN_AS="${DEPLOY_USER:-$(stat -c '%U' "$APP_DIR" 2>/dev/null || true)}"
-  if [ -z "$RUN_AS" ] || [ "$RUN_AS" = "root" ]; then
-    fail "could not determine the domain system user (owner of $APP_DIR).
-   Log in as the subscription's system user and run this script again,
-   or set the user explicitly: DEPLOY_USER=<plesk-user> bash scripts/deploy.sh"
-  fi
-  echo "==> invoked as root — re-executing as system user '${RUN_AS}'"
-  if command -v runuser >/dev/null 2>&1; then
-    exec runuser -u "$RUN_AS" -- /bin/bash "$SOURCE" "$@"
-  elif command -v sudo >/dev/null 2>&1; then
-    exec sudo -H -u "$RUN_AS" /bin/bash "$SOURCE" "$@"
-  fi
-  fail "neither 'runuser' nor 'sudo' is available, and running as root is not allowed.
-   Log in as the subscription system user and run this script directly."
-fi
-
-# ---- Node.js 24 from Plesk (pinned) ----------------------------------------
-NODE_HOME="/opt/plesk/node/24"
+# ---- [2/10] Node.js 24 (pinned) ---------------------------------------------
+STEP="2/10 Node.js 24"
+NODE_HOME="${DEPLOY_NODE_HOME:-/opt/plesk/node/24}"
 if [ ! -x "$NODE_HOME/bin/node" ]; then
   fail "Node.js 24 not found at $NODE_HOME/bin/node.
-   Install Node.js 24 in Plesk first (Websites & Domains → Node.js, version 24),
-   then re-run this script."
+   Install Node.js 24 in Plesk (Websites & Domains → Node.js), then re-run."
 fi
 export PATH="$NODE_HOME/bin:$PATH"
 case "$(node -v)" in
   v24*) ;;
-  *)
-    fail "$NODE_HOME/bin/node reports version '$(node -v)' — expected a v24.x runtime."
-    ;;
+  *) fail "$NODE_HOME/bin/node reports '$(node -v)' — expected a v24.x runtime." ;;
 esac
-echo "==> node $(node -v) at $(command -v node)"
-echo "==> app dir: $APP_DIR (user: $(id -un))"
+echo "==> [2/10] Node.js 24 — $(node -v) at $(command -v node)"
 
-# ---- Prisma schema derived from DATABASE_URL --------------------------------
-# Read DATABASE_URL from .env without sourcing it (values may contain shell
-# metacharacters).
-SCHEMA="prisma/schema.prisma"
-DBURL="$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 || true)"
-DBURL="${DBURL#DATABASE_URL=}"
-DBURL="${DBURL%\"}"; DBURL="${DBURL#\"}"
-DBURL="${DBURL%\'}"; DBURL="${DBURL#\'}"
+# ---- [3/10] execution user (burya, never root) -------------------------------
+STEP="3/10 execution user"
+DOMAIN_USER="${DEPLOY_USER:-burya}"
+DOMAIN_GROUP="psacln"
 
+if ! id "$DOMAIN_USER" >/dev/null 2>&1; then
+  fail "system user '$DOMAIN_USER' does not exist on this host.
+   Run the script as the Plesk domain system user, or set DEPLOY_USER."
+fi
+
+if [ "$(id -u)" = "0" ]; then
+  # Root must never build. Repair build-artifact ownership ONLY where a past
+  # root run left wrong owners (this is what caused the historical
+  # "EACCES: permission denied, unlink '.next/…'" failures), then re-execute
+  # as the domain user. No broad chown, no chmod 777, and on the normal path
+  # (Plesk runs this as burya) none of this ever executes.
+  for ARTIFACT in node_modules .next tmp; do
+    if [ -d "$ARTIFACT" ] && [ -n "$(find "$ARTIFACT" -not -user "$DOMAIN_USER" -print -quit 2>/dev/null)" ]; then
+      echo "==> [3/10] repairing ownership of $ARTIFACT (left by a root run)"
+      chown -R "$DOMAIN_USER:$DOMAIN_GROUP" "$ARTIFACT"
+    fi
+  done
+  echo "==> [3/10] invoked as root — re-executing as '$DOMAIN_USER' (npm/prisma/next never run as root)"
+  if command -v runuser >/dev/null 2>&1; then
+    exec runuser -u "$DOMAIN_USER" -- /bin/bash "$SOURCE" "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    exec sudo -H -u "$DOMAIN_USER" /bin/bash "$SOURCE" "$@"
+  fi
+  fail "neither runuser nor sudo is available — log in as '$DOMAIN_USER' and run this script directly."
+fi
+
+CURRENT_USER="$(id -un)"
+if [ "$CURRENT_USER" != "$DOMAIN_USER" ]; then
+  fail "running as '$CURRENT_USER' but the domain system user is '$DOMAIN_USER'.
+   All npm/prisma/seed/build operations must run as '$DOMAIN_USER'
+   (Plesk deployment actions already do)."
+fi
+echo "==> [1/10] project directory — $APP_DIR"
+echo "==> [3/10] execution user — $CURRENT_USER ($(id -gn), uid $(id -u))"
+if [ "$(id -gn)" != "$DOMAIN_GROUP" ]; then
+  echo "   note: primary group is $(id -gn), expected $DOMAIN_GROUP — continuing" >&2
+fi
+
+# ---- [4/10] environment validation (PostgreSQL only, no fallback) ------------
+STEP="4/10 environment validation"
+ENV_FILE="$APP_DIR/.env"
+[ -f "$ENV_FILE" ] || fail ".env not found in $APP_DIR.
+   Create it from .env.example (PostgreSQL DATABASE_URL + AUTH_SECRET)."
+
+# Exactly one DATABASE_URL definition (a duplicate silently wins or loses
+# depending on the loader and has caused mysterious mismatches before).
+DB_LINES="$(grep -Ec '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=' "$ENV_FILE" || true)"
+if [ "$DB_LINES" -eq 0 ]; then
+  fail ".env has no DATABASE_URL line — PostgreSQL connection is mandatory."
+fi
+if [ "$DB_LINES" -gt 1 ]; then
+  fail ".env defines DATABASE_URL ${DB_LINES} times — keep exactly ONE definition."
+fi
+
+DBURL="$(grep -E '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=' "$ENV_FILE" | head -1 \
+  | sed -E 's/^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=//' \
+  | sed -E "s/^\"//; s/\"$//; s/^'//; s/'$//" | tr -d '\r')"
 case "$DBURL" in
-  postgres*)
-    echo "==> DATABASE_URL is PostgreSQL — deriving gitignored prisma/schema.deploy.prisma"
-    sed 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma \
-      > prisma/schema.deploy.prisma
-    SCHEMA="prisma/schema.deploy.prisma"
-    ;;
-  file:*)
-    echo "==> DATABASE_URL is SQLite — using prisma/schema.prisma as committed"
-    ;;
-  "")
-    fail "no DATABASE_URL found in .env (create .env from .env.example first)."
-    ;;
-  *)
-    fail "unrecognized DATABASE_URL protocol in .env — expected postgresql:// or file:"
-    ;;
+  postgresql://*|postgres://*) ;;
+  *) fail "DATABASE_URL must start with postgresql:// or postgres:// — deployment is PostgreSQL-only
+   (no SQLite fallback). Current value starts with: $(printf '%s' "$DBURL" | cut -c1-12)…" ;;
 esac
 
-# ---- deployment steps -------------------------------------------------------
+# The committed schema must stay PostgreSQL — this guard catches an
+# accidental checkout of an old SQLite-based revision.
+SCHEMA="prisma/schema.prisma"
+[ -f "$SCHEMA" ] || fail "prisma/schema.prisma not found."
+grep -Eq '^[[:space:]]*provider[[:space:]]*=[[:space:]]*"postgresql"' "$SCHEMA" \
+  || fail "prisma/schema.prisma does not declare provider = \"postgresql\".
+   The repo's production schema must remain PostgreSQL — no SQLite fallback."
 
-STEP="1/6 npm ci"
-echo "==> [1/6] npm ci (explicitly including devDependencies)"
-# --include=dev is deliberate: this project BUILDS on the server, so prisma
-# CLI, typescript, tailwind… are deploy-time requirements. Never install this
-# app via the Plesk Node.js panel "NPM install" button — with
-# NODE_ENV=production it runs a production-only install and prunes exactly
-# the tools this script needs (that is how the `tsx prisma/seed.ts` ENOENT
-# happened). `--include=dev` also overrides any omit=dev in .npmrc / env.
+# Prisma gives a pre-existing process/env variable priority over .env (the
+# Plesk Node.js panel can inject app env vars into the action's shell). All
+# prisma/seed steps MUST see exactly the validated .env value:
+export DATABASE_URL="$DBURL"
+echo "==> [4/10] environment — .env OK (single DATABASE_URL, PostgreSQL), schema provider = postgresql"
+
+# ---- [5/10] dependencies ------------------------------------------------------
+STEP="5/10 npm ci"
+echo "==> [5/10] npm ci --include=dev (the app builds on the server)"
+# Never install this app with the Plesk Node.js panel "NPM install" button:
+# with NODE_ENV=production it prunes devDependencies (prisma CLI, tsx…),
+# which historically caused "ENOENT: tsx prisma/seed.ts". --include=dev also
+# overrides any omit=dev in .npmrc / environment.
 npm ci --include=dev --no-audit --no-fund
 PRISMA="./node_modules/.bin/prisma"
 TSX="./node_modules/.bin/tsx"
 
-STEP="2/6 prisma generate"
-echo "==> [2/6] prisma generate (schema: ${SCHEMA})"
+# ---- [6/10] Prisma Client (PostgreSQL) ----------------------------------------
+STEP="6/10 prisma generate"
+echo "==> [6/10] prisma generate (provider: postgresql)"
 [ -x "$PRISMA" ] || fail "Prisma CLI not found at $PRISMA — npm ci did not
-   install devDependencies (omit=dev somewhere?) or the install failed.
-   Re-run: bash scripts/deploy.sh"
+   install devDependencies (omit=dev somewhere?) or the install failed."
 "$PRISMA" generate --schema "$SCHEMA"
 [ -d node_modules/.prisma/client ] || fail "Prisma Client was not generated
-   (node_modules/.prisma/client is missing) — check the prisma generate
-   output above."
+   (node_modules/.prisma/client missing) — check the generate output above."
+ok "Prisma Client generated (provider: postgresql)"
 
-STEP="3/6 prisma db push"
-echo "==> [3/6] prisma db push (schema: ${SCHEMA})"
-"$PRISMA" db push --skip-generate --schema "$SCHEMA"
+# ---- [7/10] schema sync (data-safe) -------------------------------------------
+STEP="7/10 prisma db push"
+echo "==> [7/10] prisma db push (safe sync — skipped when already in sync)"
+# db push itself inspects the live database first: in sync → no-op; additive
+# changes → applied; destructive changes → REFUSED (we never pass
+# --accept-data-loss). No --force-reset, no drops — the existing PostgreSQL
+# database and its data are preserved.
+"$PRISMA" db push --skip-generate --schema "$SCHEMA" 2>&1 | redact
+ok "schema in sync (destructive changes would have aborted this deploy)"
 
-STEP="4/6 prisma db seed"
-echo "==> [4/6] prisma db seed (idempotent)"
-# The seed command runs tsx from the project-local binary (see package.json
-# "prisma".seed) — no dependence on the server's PATH. tsx lives in
-# "dependencies", so it survives production-only installs too.
-[ -x "$TSX" ] || fail "tsx not found at $TSX — the seed runner is missing.
-   Run: bash scripts/deploy.sh (npm ci --include=dev restores it)."
-"$PRISMA" db seed
+# ---- [8/10] seed (only when actually needed) -----------------------------------
+STEP="8/10 seed"
+echo "==> [8/10] seed (runs only if the database is uninitialized)"
+[ -x "$TSX" ] || fail "tsx not found at $TSX — run: bash scripts/deploy.sh
+   (npm ci --include=dev restores it). Seed uses the project-local binary,
+   not the server PATH."
+"$TSX" scripts/seed-if-needed.ts
 
-STEP="5/6 next build"
-echo "==> [5/6] npm run build"
+# ---- [9/10] build ---------------------------------------------------------------
+STEP="9/10 next build"
+echo "==> [9/10] npm run build (as $CURRENT_USER — the user Plesk runs the app with)"
 npm run build
 
-STEP="6/6 Passenger restart"
-echo "==> [6/6] Passenger restart signal (tmp/restart.txt)"
+# ---- [10/10] restart -------------------------------------------------------------
+STEP="10/10 Passenger restart"
+echo "==> [10/10] Passenger restart signal (tmp/restart.txt)"
 mkdir -p tmp
 touch tmp/restart.txt
 
 STEP=""
-echo "==> deploy done at $(date)"
+echo ""
+echo "==> deploy done at $(date) — user: $CURRENT_USER, db: PostgreSQL, restart signaled"

@@ -1,15 +1,17 @@
-// SiteForge — Phase A schema (SQLite).
-// NOTE ON ENUMS: SQLite does not support Prisma enums. Every field that is
-// logically an enum is a String with an allowed-value comment (see below).
-// When switching to PostgreSQL (provider change only), convert these String
-// fields to real Prisma enums — values are already normalized app-side.
+// SiteForge — production schema (PostgreSQL).
+// NOTE ON ENUMS: PostgreSQL would support real Prisma enums, but every
+// logically-enum field is deliberately kept as a String with an
+// allowed-value comment. The production database was created from this
+// exact shape; converting Strings to enums now would ALTER those columns,
+// so the conversion is deferred until a proper migration plan exists.
+// Values are already normalized app-side.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
