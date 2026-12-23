@@ -13,8 +13,7 @@ import { applyOps, type ApplyOpsReport } from "@/modules/builder/diff";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp } from "@/modules/ai-gateway/spec";
 import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
-import { listStoredPaths } from "@/modules/media/service";
-import { deleteSiteMedia } from "@/modules/media/store";
+import { getEffectiveLimits } from "@/modules/billing/billing-service";
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -23,6 +22,10 @@ const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 export async function getSiteForOwnerOrAdmin(siteId: string, user: { id: string; role: string }) {
   const site = await db.site.findUnique({ where: { id: siteId }, include: { owner: { select: { id: true, name: true } } } });
   if (!site) return null;
+  // Soft delete (management essentials): a DELETED site is invisible to its
+  // owner — every owner-side route therefore 404s (SITE_NOT_FOUND) — while an
+  // admin keeps access so the site can be inspected and restored.
+  if (site.status === "DELETED" && user.role !== "ADMIN") return null;
   if (site.ownerId !== user.id && user.role !== "ADMIN") return null;
   return site;
 }
@@ -42,13 +45,11 @@ export async function createSiteFromIntake(
   const { remaining } = await getUserQuota(user.id);
   if (remaining <= 0) throw new QuotaExceededError(remaining, remaining);
 
-  // Sites limit from the active plan
-  const sub = await db.subscription.findFirst({
-    where: { userId: user.id, status: "ACTIVE" },
-    include: { plan: true },
-  });
-  const limit = sub?.plan.sitesLimit ?? 1;
-  const count = await db.site.count({ where: { ownerId: user.id } });
+  // Sites limit: admin per-user override when set, else the active plan
+  // (management essentials — one source of truth: billing.getEffectiveLimits).
+  // Soft-deleted sites never count toward the limit.
+  const { sitesLimit: limit } = await getEffectiveLimits(user.id);
+  const count = await db.site.count({ where: { ownerId: user.id, status: { not: "DELETED" } } });
   if (count >= limit) throw new Error("SITES_LIMIT_REACHED");
 
   const base = safeSlug(intake.siteName) || "my-site";
@@ -267,22 +268,57 @@ export async function updateContentTypeItems(
   return ct;
 }
 
-// ---------- misc ----------
+// ---------- soft delete (management essentials) ----------
 
-export async function deleteSite(siteId: string, user: { id: string; role: string }) {
+/**
+ * Soft delete — the site is marked DELETED (status + deletedAt stamp) and
+ * unpublished, but NOTHING is removed: spec, versions, chat, media assets
+ * and job history all stay on disk, so an admin can restore the site later.
+ * Callable by the owner OR an admin (route layer passes the same guard).
+ * Effects:
+ * - disappears from the owner's dashboard/lists (getSiteForOwnerOrAdmin 404s);
+ * - stops counting toward the owner's plan site limit and dashboard stats;
+ * - queued build/plan jobs are cancelled so the queue never revives it;
+ * - a job already RUNNING finishes in the background but is barred from
+ *   flipping the status back (see builder/runner.ts deleted-site guards).
+ */
+export async function softDeleteSite(siteId: string, user: { id: string; role: string }) {
   const site = await getSiteForOwnerOrAdmin(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
-  await db.changePlan.deleteMany({ where: { siteId } });
-  await db.message.deleteMany({ where: { siteId } });
-  await db.buildJob.deleteMany({ where: { siteId } });
-  await db.upload.deleteMany({ where: { siteId } });
-  // Media retention (Phase 2): files live exactly as long as the site —
-  // DB rows cascade with the site, the bytes are removed here.
-  const mediaPaths = await listStoredPaths(siteId);
-  await deleteSiteMedia(siteId, mediaPaths);
-  // Keep the AI ledger (analytics), but detach it from the deleted site.
-  await db.aiCall.updateMany({ where: { siteId }, data: { siteId: null } });
-  await db.site.delete({ where: { id: siteId } });
+  if (site.status === "DELETED") return { alreadyDeleted: true };
+
+  return db.$transaction(async (tx) => {
+    // Cancel queued jobs — a claimed job would set status BUILDING/READY and
+    // resurrect the deleted site in the UI.
+    await tx.buildJob.updateMany({
+      where: { siteId, status: "QUEUED" },
+      data: { status: "FAILED", resultJson: { error: "SITE_DELETED", code: "SITE_DELETED" } },
+    });
+    const updated = await tx.site.update({
+      where: { id: siteId },
+      data: { status: "DELETED", deletedAt: new Date(), published: false },
+      select: { id: true, status: true, deletedAt: true },
+    });
+    return { alreadyDeleted: false, site: updated };
+  });
+}
+
+/**
+ * Undo a soft delete — admin-only (the owner cannot even see the site once
+ * deleted). The site comes back as READY (spec exists) or DRAFT (plan never
+ * finished); it stays unpublished — republishing is a deliberate act.
+ */
+export async function restoreDeletedSite(siteId: string, user: { id: string; role: string }) {
+  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  if (!site) throw new Error("SITE_NOT_FOUND");
+  if (site.status !== "DELETED") throw new Error("SITE_NOT_DELETED");
+
+  const status = site.specJson ? "READY" : "DRAFT";
+  return db.site.update({
+    where: { id: siteId },
+    data: { status, deletedAt: null, published: false },
+    select: { id: true, status: true, deletedAt: true },
+  });
 }
 
 export type { SiteSpecContentType };

@@ -29,6 +29,9 @@ export async function loadPreviewSite(ownerId: string, slug: string): Promise<Pr
     where: { ownerId_slug: { ownerId, slug: siteSlug } },
   });
   if (!site) return null;
+  // Management essentials: a soft-deleted site has no preview at all — not
+  // even for its owner (restore via /admin/sites). Metadata 404s with it.
+  if (site.status === "DELETED") return null;
   const session = await getSession();
   const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
   const hasKey = false; // key checks happen in PreviewView (search params)
@@ -117,6 +120,9 @@ export async function PreviewView({
     where: { ownerId_slug: { ownerId, slug: siteSlug } },
   });
   if (!site) notFound();
+  // Management essentials: a soft-deleted site 404s for everyone — owners and
+  // admins included — so no /preview surface leaks deleted content.
+  if (site.status === "DELETED") notFound();
 
   const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
 

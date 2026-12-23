@@ -20,6 +20,7 @@
     "smoke:phase1": "node scripts/e2e-phase1.mjs",
     "smoke:phase2": "node scripts/e2e-phase2.mjs",
     "smoke:phase3": "tsx scripts/e2e-phase3.mjs",
+    "smoke:management": "tsx scripts/e2e-management.mjs",
     "smoke:e2e": "node scripts/e2e-smoke.mjs",
     "verify:transfer": "tsx scripts/verify-transfer.ts",
     "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"

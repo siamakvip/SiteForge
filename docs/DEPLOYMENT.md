@@ -150,6 +150,10 @@ What it does (10 fail-fast steps, see the header of `scripts/deploy.sh`):
 3. `npm ci --include=dev`, `prisma generate`.
 4. `prisma db push` **without** `--accept-data-loss` — no-op when in sync,
    refuses destructive changes (existing production data is preserved).
+   The management-essentials columns (`Site.deletedAt`,
+   `User.sitesLimitOverride`, `User.tokenQuotaOverride`, enum value
+   `SiteStatus.DELETED`) are additive — `db push` applies them safely; CI
+   proves the same shape with `prisma migrate deploy`.
 5. Seeds only when the database is actually uninitialized
    (`scripts/seed-if-needed.ts` — admin users + plans check).
 6. `next build`, then the Passenger restart signal (`tmp/restart.txt`).

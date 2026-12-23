@@ -17,6 +17,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const { id } = await params;
     const site = await getSiteForOwnerOrAdmin(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
+    // Management essentials: report the precise reason for deleted sites
+    // (admin path — owners 404 above) before the generic status gate.
+    if (site.status === "DELETED") throw new Error("SITE_DELETED");
     const spec = await parseSpec(site);
     if (!spec) throw new Error("SITE_HAS_NO_SPEC");
     if (site.status !== "READY") {

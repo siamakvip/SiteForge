@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Search, ShieldOff, ShieldCheck, Star, X } from "lucide-react";
+import { Eye, Loader2, RefreshCcw, Save, Search, ShieldOff, ShieldCheck, Star, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils";
 
-type AdminUserRow = {
+export type AdminUserRow = {
   id: string;
   name: string;
   email: string;
@@ -17,7 +17,16 @@ type AdminUserRow = {
   _count: { sites: number };
 };
 
-type UserDetail = {
+export type UserLimits = {
+  sitesLimit: number;
+  tokenQuota: number;
+  planName: string;
+  sitesLimitSource: "plan" | "override";
+  tokenQuotaSource: "plan" | "override";
+  activeSites: number;
+};
+
+export type UserDetail = {
   user: {
     id: string;
     name: string;
@@ -26,9 +35,12 @@ type UserDetail = {
     suspended: boolean;
     locale: string;
     createdAt: string;
+    sitesLimitOverride: number | null;
+    tokenQuotaOverride: number | null;
     sites: { id: string; name: string; status: string; published: boolean; createdAt: string }[];
   };
   usage: { tokens: number; calls: number };
+  limits: UserLimits;
 };
 
 export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
@@ -259,7 +271,7 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
               </div>
             </div>
 
-            <h3 className="mt-6 text-sm font-semibold text-white">Sites ({detail.user.sites.length})</h3>
+            <h3 className="mt-6 text-sm font-semibold text-white">Sites ({detail.limits.activeSites} active)</h3>
             <ul className="mt-3 space-y-2">
               {detail.user.sites.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white/[0.02] px-4 py-3">
@@ -278,6 +290,12 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
                 </li>
               ) : null}
             </ul>
+
+            {/* Management essentials: per-user limits (free sites + AI credit). */}
+            <UserLimitsEditor
+              detail={detail}
+              onSaved={(d) => setDetail(d)}
+            />
           </aside>
         </>
       ) : null}
@@ -290,6 +308,152 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
           Could not load user details. Please try again.
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Per-user limits editor (management essentials): the admin can override the
+ * number of free sites and the monthly AI token (credit) allowance for THIS
+ * user. Empty field = no override (follow the plan). Saved via
+ * PATCH /api/admin/users { action: "setLimits", sitesLimit, tokenQuota } —
+ * the server is the source of truth and re-derives the effective values.
+ */
+function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d: UserDetail) => void }) {
+  const l = detail.limits;
+  const [sites, setSites] = useState(detail.user.sitesLimitOverride?.toString() ?? "");
+  const [quota, setQuota] = useState(detail.user.tokenQuotaOverride?.toString() ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  // Re-sync the inputs whenever another user's detail is opened.
+  useEffect(() => {
+    setSites(detail.user.sitesLimitOverride?.toString() ?? "");
+    setQuota(detail.user.tokenQuotaOverride?.toString() ?? "");
+    setMsg(null);
+  }, [detail.user.id, detail.user.sitesLimitOverride, detail.user.tokenQuotaOverride]);
+
+  async function save(clear: boolean) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const body: Record<string, unknown> = { userId: detail.user.id, action: "setLimits" };
+      if (clear) {
+        body.sitesLimit = null;
+        body.tokenQuota = null;
+      } else {
+        const parsedSites = sites.trim() === "" ? null : Number(sites);
+        const parsedQuota = quota.trim() === "" ? null : Number(quota);
+        if ((parsedSites !== null && (!Number.isInteger(parsedSites) || parsedSites < 0)) ||
+            (parsedQuota !== null && (!Number.isInteger(parsedQuota) || parsedQuota < 0))) {
+          setMsg({ tone: "err", text: "Values must be whole numbers ≥ 0 (or empty)." });
+          setBusy(false);
+          return;
+        }
+        body.sitesLimit = parsedSites;
+        body.tokenQuota = parsedQuota;
+      }
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { message?: string } | null;
+        setMsg({ tone: "err", text: data?.message ?? "Save failed. Please try again." });
+        setBusy(false);
+        return;
+      }
+      const fresh = await fetch(`/api/admin/users?id=${detail.user.id}`);
+      const data = (await fresh.json().catch(() => null)) as UserDetail | null;
+      if (fresh.ok && data?.user) {
+        onSaved(data);
+        setMsg({ tone: "ok", text: "Saved." });
+      } else {
+        setMsg({ tone: "ok", text: "Saved — reopen the panel to see fresh values." });
+      }
+    } catch {
+      setMsg({ tone: "err", text: "Save failed. Please try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-8 rounded-xl border border-line bg-white/[0.03] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-white">Limits &amp; credits</h3>
+        <span className="text-[11px] text-slate-500">plan: {l.planName}</span>
+      </div>
+      <p className="mt-1 text-xs leading-relaxed text-slate-500">
+        Empty = follow the plan. A value here wins for this user only.
+      </p>
+
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="text-[11px] font-medium text-slate-400">
+            Free sites{" "}
+            <span className={l.sitesLimitSource === "override" ? "text-amber-300" : "text-slate-500"}>
+              (eff. {l.sitesLimit}{l.sitesLimitSource === "override" ? " · override" : ""})
+            </span>
+          </span>
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={sites}
+            onChange={(e) => setSites(e.target.value)}
+            placeholder={`${l.sitesLimit} (plan)`}
+            className="mt-1.5"
+            aria-label="Sites limit override"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium text-slate-400">
+            AI tokens / month{" "}
+            <span className={l.tokenQuotaSource === "override" ? "text-amber-300" : "text-slate-500"}>
+              (eff. {l.tokenQuota.toLocaleString("en-US")}{l.tokenQuotaSource === "override" ? " · override" : ""})
+            </span>
+          </span>
+          <Input
+            type="number"
+            min={0}
+            step={1000}
+            value={quota}
+            onChange={(e) => setQuota(e.target.value)}
+            placeholder={`${l.tokenQuota.toLocaleString("en-US")} (plan)`}
+            className="mt-1.5"
+            aria-label="Token quota override"
+          />
+        </label>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <Button
+          size="sm"
+          variant="subtle"
+          onClick={() => save(true)}
+          disabled={busy || (detail.user.sitesLimitOverride === null && detail.user.tokenQuotaOverride === null)}
+          title="Clear both overrides — back to plan values"
+        >
+          <RefreshCcw className="h-3.5 w-3.5" /> Use plan
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => save(false)} disabled={busy}>
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+          Save limits
+        </Button>
+      </div>
+
+      {msg ? (
+        <p className={`mt-3 text-xs ${msg.tone === "ok" ? "text-emerald-300" : "text-red-300"}`} role="status">
+          {msg.text}
+        </p>
+      ) : null}
+
+      <p className="mt-3 border-t border-line pt-3 text-[11px] leading-relaxed text-slate-500">
+        Active sites: {l.activeSites} of {l.sitesLimit}. Deleted sites don&apos;t count. The token
+        allowance resets monthly; granting more here takes effect immediately.
+      </p>
     </div>
   );
 }

@@ -1,6 +1,12 @@
 import type { NextRequest } from "next/server";
 import { requireApiAdmin } from "@/lib/auth";
-import { listUsers, setUserSuspended, setUserRole, getUserDetail } from "@/modules/identity/user-service";
+import {
+  listUsers,
+  setUserSuspended,
+  setUserRole,
+  setUserLimits,
+  getUserDetail,
+} from "@/modules/identity/user-service";
 import { bad, ok } from "@/lib/api";
 
 // Server-side source of truth: these guards live in the identity service and
@@ -8,6 +14,7 @@ import { bad, ok } from "@/lib/api";
 const GUARD_MESSAGES: Record<string, string> = {
   CANNOT_MODIFY_SELF: "You cannot suspend or change the role of your own account.",
   LAST_ACTIVE_ADMIN: "This action would leave no active admin. Promote another admin first.",
+  INVALID_LIMIT: "Limits must be non-negative integers (or null to clear the override).",
 };
 
 function mapGuardError(e: unknown) {
@@ -40,6 +47,8 @@ export async function PATCH(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as {
     userId?: string;
     action?: string;
+    sitesLimit?: number | null;
+    tokenQuota?: number | null;
   } | null;
 
   if (!body?.userId || !body.action) return bad("userId and action are required.");
@@ -57,6 +66,14 @@ export async function PATCH(req: NextRequest) {
         break;
       case "demote":
         await setUserRole(body.userId, "USER", callerId);
+        break;
+      case "setLimits":
+        // Management essentials: per-user overrides for the free-sites count
+        // and the monthly AI token (credit) allowance. null = back to plan.
+        await setUserLimits(body.userId, {
+          sitesLimit: body.sitesLimit,
+          tokenQuota: body.tokenQuota,
+        });
         break;
       default:
         return bad("Unknown action.");

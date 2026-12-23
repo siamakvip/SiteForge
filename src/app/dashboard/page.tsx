@@ -15,8 +15,10 @@ export default async function DashboardPage() {
   const { t, locale } = await getT();
 
   const [sitesCount, recent, usage] = await Promise.all([
-    db.site.count({ where: { ownerId: user.id } }),
-    db.site.findMany({ where: { ownerId: user.id }, orderBy: { createdAt: "desc" }, take: 5 }),
+    // Management essentials: soft-deleted sites are invisible to the owner —
+    // they don't count as "my sites" and never appear in the recent list.
+    db.site.count({ where: { ownerId: user.id, status: { not: "DELETED" } } }),
+    db.site.findMany({ where: { ownerId: user.id, status: { not: "DELETED" } }, orderBy: { createdAt: "desc" }, take: 5 }),
     getUserMonthUsage(user.id),
   ]);
 

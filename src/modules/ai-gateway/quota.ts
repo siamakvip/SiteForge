@@ -3,7 +3,7 @@
 // input+output tokens for the current calendar month.
 
 import { db } from "@/lib/db";
-import { getCurrentSubscription } from "@/modules/billing/billing-service";
+import { getEffectiveLimits } from "@/modules/billing/billing-service";
 import { monthStart } from "@/modules/analytics/usage";
 
 export const DEFAULT_QUOTA = 50_000; // Free-plan fallback
@@ -29,8 +29,9 @@ export async function getUserQuota(userId: string): Promise<{ used: number; quot
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (agg._sum.inputTokens ?? 0) + (agg._sum.outputTokens ?? 0);
-  const sub = await getCurrentSubscription(userId);
-  const quota = sub?.plan.agentTokenQuota ?? DEFAULT_QUOTA;
+  // Effective quota = admin per-user override when set, else the active plan
+  // (management essentials — one source of truth: billing.getEffectiveLimits).
+  const { tokenQuota: quota } = await getEffectiveLimits(userId);
   return { used, quota, remaining: Math.max(0, quota - used) };
 }
 

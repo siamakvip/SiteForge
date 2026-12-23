@@ -68,6 +68,10 @@ export async function enqueueBuild(
   type: "BUILD" | "REVISION" = "BUILD"
 ): Promise<{ id: string }> {
   return withSiteLock(siteId, async (tx) => {
+    // Management essentials: a soft-deleted site can never be rebuilt.
+    const site = await tx.site.findUnique({ where: { id: siteId }, select: { status: true } });
+    if (site?.status === "DELETED") throw new Error("SITE_DELETED");
+
     const running = await tx.buildJob.count({
       where: { siteId, status: { in: ["QUEUED", "RUNNING"] } },
     });
@@ -140,7 +144,12 @@ async function failJob(jobId: string, siteId: string, e: unknown) {
       resultJson: { error: message, code },
     },
   }).catch(() => undefined);
-  await db.site.update({ where: { id: siteId }, data: { status: "FAILED" } }).catch(() => undefined);
+  // Management essentials: a soft-deleted site keeps its status — a late
+  // failure from a job that was in flight must not overwrite DELETED.
+  const failedSite = await db.site.findUnique({ where: { id: siteId }, select: { status: true } }).catch(() => null);
+  if (failedSite && failedSite.status !== "DELETED") {
+    await db.site.update({ where: { id: siteId }, data: { status: "FAILED" } }).catch(() => undefined);
+  }
 }
 
 /**
@@ -244,6 +253,23 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
   });
 
   const existingVersions = await db.siteVersion.count({ where: { siteId } });
+  // Management essentials: if the site was soft-deleted while this job was in
+  // flight, its result is silently discarded — no version commit, no status
+  // flip. The site stays DELETED (restorable by an admin).
+  const siteNow = await db.site.findUnique({ where: { id: siteId }, select: { status: true } });
+  if (siteNow?.status === "DELETED") {
+    logCache.push(stamp("pipeline", "Site was deleted during the build — result discarded"));
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: {
+        status: "DONE",
+        phasesJson: phases,
+        logJson: logCache.slice(-200),
+        resultJson: { discarded: "SITE_DELETED", durationMs: Date.now() - startedAt },
+      },
+    });
+    return;
+  }
   await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
     label: "build",
     buildJobId: jobId,

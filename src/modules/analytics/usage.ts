@@ -1,7 +1,7 @@
 // Analytics module — AI token usage queries (dashboard + admin).
 
 import { db } from "@/lib/db";
-import { getCurrentSubscription } from "@/modules/billing/billing-service";
+import { getEffectiveLimits } from "@/modules/billing/billing-service";
 
 export type UsageSummary = {
   totalTokens: number;
@@ -61,11 +61,13 @@ export async function getUserMonthUsage(userId: string): Promise<UsageSummary> {
     }
   }
 
-  const sub = await getCurrentSubscription(userId);
+  // Effective quota honors the admin per-user override when set, else the
+  // active plan (management essentials — same source as the quota gate).
+  const limits = await getEffectiveLimits(userId);
   return {
     totalTokens,
-    quota: sub?.plan.agentTokenQuota ?? 50_000,
-    planName: sub?.plan.name ?? "Free",
+    quota: limits.tokenQuota,
+    planName: limits.planName,
     byPurpose,
     mockTokens,
     realTokens,

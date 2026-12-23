@@ -130,7 +130,7 @@ function HeroSplit({ section, spec }: { section: SiteSpecSection; spec: SiteSpec
           aspect="4 / 3"
           eager
           gradient={`linear-gradient(${designOf(spec).motion === "expressive" ? 135 : 160}deg, ${hexAlpha(spec.brand.colors.primary, 0.9)}, ${hexAlpha(spec.brand.colors.secondary, 0.75)} 55%, ${hexAlpha(spec.brand.colors.primary, 0.35)})`}
-          className="hidden min-h-[320px] md:block"
+          className="mt-2 block min-h-[240px] md:mt-0 md:min-h-[320px]"
           style={{ borderRadius: radiusOf(spec, "lg"), boxShadow: `0 24px 70px ${hexAlpha(spec.brand.colors.primary, 0.25)}` }}
         />
       </div>
