@@ -57,6 +57,23 @@ request through `server.js`.
 - Log in with the seeded admin → `/admin/health` shows DB + storage OK.
 - Create a test user, run the wizard, build a site, open the preview link.
 
+## Forgot the admin password?
+
+`npx prisma db push` creates the schema but does **not** create the admin user
+— the admin (and demo data) only exist after `npm run seed`. If login fails
+with the seeded credentials, run the seed first; it is idempotent (upsert).
+
+For password recovery (or creating the first admin) there is a standalone
+recovery script that works on both SQLite and PostgreSQL:
+
+```bash
+npx tsx scripts/reset-admin.ts admin@siteforge.dev 'NewStrongPass!'          # reset password
+npx tsx scripts/reset-admin.ts admin@siteforge.dev 'NewStrongPass!' --create # create admin if missing
+```
+
+Once logged in, change email/password any time from **Dashboard → Settings**
+(self-service, no SSH needed).
+
 ## Switching to PostgreSQL (recommended before real users)
 
 1. Create the database + user on the server (Plesk → Databases).
