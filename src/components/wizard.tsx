@@ -72,6 +72,7 @@ export function Wizard({
     showcaseSlug: null,
     preset: null,
     theme: "dark",
+    motion: "standard",
     ...initial,
   });
   const [uploads, setUploads] = useState<{ id: string; filename: string; size: number }[]>([]);
@@ -102,6 +103,7 @@ export function Wizard({
       customDomain: state.domainMode === "CUSTOM" ? state.customDomain.trim() : undefined,
       theme: state.theme,
       preset: state.preset ?? undefined,
+      motion: state.motion,
       showcaseSlug: state.showcaseSlug ?? undefined,
       fileNames: uploads.map((u) => ({ filename: u.filename, mime: "" })),
     }),
@@ -490,6 +492,36 @@ export function Wizard({
             </div>
 
             <div className="mt-6">
+              <Label>{t("wiz.motion")}</Label>
+              <p className="mt-1 text-[11px] text-slate-500">{t("wiz.motionDesc")}</p>
+              <div className="mt-2 grid grid-cols-3 gap-3">
+                {(["subtle", "standard", "lively"] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => update({ motion: level })}
+                    className={cn(
+                      "flex flex-col items-center gap-2 rounded-xl border px-3 py-3.5 text-center transition-all",
+                      state.motion === level ? "border-accent bg-accent/10 ring-2 ring-accent/40" : "border-line bg-white/[0.02] hover:border-line-strong"
+                    )}
+                  >
+                    <span className="flex items-end gap-1" aria-hidden="true">
+                      {[0, 1, 2].map((bar) => (
+                        <span
+                          key={bar}
+                          className={cn("w-1.5 rounded-full bg-indigo-300", state.motion === level ? "animate-pulse-dot" : "opacity-60")}
+                          style={{ height: `${8 + bar * 5 + (level === "lively" ? 6 : level === "subtle" ? -2 : 0)}px` }}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-xs font-semibold text-white">{t(`wiz.motion.${level}` as never)}</span>
+                    <span className="text-[10px] leading-tight text-slate-500">{t(`wiz.motion.${level}Desc` as never)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-6">
               <Label>{t("wiz.theme")}</Label>
               <div className="flex gap-2">
                 {(["dark", "light"] as const).map((th) => (
@@ -577,6 +609,7 @@ export function Wizard({
                 [t("wiz.domainTitle"), state.domainMode === "CUSTOM" ? state.customDomain : t("wiz.noDomain")],
                 [t("wiz.preset"), state.preset ? THEME_PRESETS.find((p) => p.id === state.preset)?.label[locale === "fa" ? "fa" : "en"] ?? state.preset : t("wiz.presetAuto")],
                 [t("wiz.theme"), state.theme === "dark" ? t("wiz.themeDark") : t("wiz.themeLight")],
+                [t("wiz.motion"), t(`wiz.motion.${state.motion}` as never)],
                 [t("wiz.inspiration"), showcases.find((s) => s.slug === state.showcaseSlug)?.title ?? "—"],
                 [t("wiz.filesTitle"), uploads.length > 0 ? `${uploads.length}` : "—"],
               ] as const).map(([label, value], i) => (
@@ -640,4 +673,5 @@ type WizardState = {
   showcaseSlug: string | null;
   preset: string | null;
   theme: "dark" | "light";
+  motion: "subtle" | "standard" | "lively";
 };

@@ -31,6 +31,7 @@ function parseIntake(raw: unknown): Intake | null {
     theme: r.theme === "light" ? "light" : "dark",
     vibe: typeof r.vibe === "string" ? r.vibe : undefined,
     preset: typeof r.preset === "string" && r.preset.trim() ? r.preset.trim().slice(0, 40) : undefined,
+    motion: typeof r.motion === "string" && r.motion.trim() ? r.motion.trim().slice(0, 10) : undefined,
     showcaseSlug: typeof r.showcaseSlug === "string" ? r.showcaseSlug : undefined,
     fileNames: Array.isArray(r.fileNames)
       ? (r.fileNames as unknown[])

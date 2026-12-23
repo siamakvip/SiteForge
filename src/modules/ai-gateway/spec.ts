@@ -3,6 +3,33 @@
 
 export type SiteLocale = "en" | "fa";
 
+/** Visual motion intensity — asked in the wizard, default "standard". */
+export type MotionLevel = "subtle" | "standard" | "lively";
+export const MOTION_LEVELS: MotionLevel[] = ["subtle", "standard", "lively"];
+
+/**
+ * Visual variants per section type. Each type ships 2-3 layouts; the AI (or
+ * the deterministic mock) picks one per section via `section.variant`. The
+ * renderer falls back to the FIRST entry when variant is missing/unknown —
+ * that first entry is always the pre-variants default layout.
+ */
+export const SECTION_VARIANTS: Record<SiteSpecSectionType, string[]> = {
+  hero: ["centered", "split", "minimal"],
+  features: ["grid", "rows", "mosaic"],
+  services: ["cards", "rows"],
+  about: ["panel", "split"],
+  gallery: ["grid", "masonry"],
+  testimonials: ["cards", "quotes"],
+  pricing: ["cards", "table"],
+  cta: ["banner", "inline"],
+  contact: ["form", "split"],
+  faq: ["accordion", "columns"],
+  stats: ["band", "plain"],
+  "blog-list": ["grid", "list"],
+  "content-list": ["cards", "rows"],
+  text: ["card", "narrow"],
+};
+
 export type SiteSpecSectionType =
   | "hero"
   | "features"
@@ -22,6 +49,8 @@ export type SiteSpecSectionType =
 export type SiteSpecSection = {
   id: string;
   type: SiteSpecSectionType;
+  /** Visual layout variant — must be listed in SECTION_VARIANTS[type]. */
+  variant?: string;
   props: Record<string, unknown>;
 };
 
@@ -69,6 +98,8 @@ export type SiteSpec = {
     /** Optional explicit heading family from a theme preset (overrides `font`). */
     headingFont?: "sans" | "display" | "serif";
     theme: "dark" | "light";
+    /** Motion intensity for reveal/hover effects (default "standard"). */
+    motion?: MotionLevel;
   };
   nav: { label: string; pageSlug: string }[];
   pages: SiteSpecPage[];
@@ -154,9 +185,14 @@ export function sanitizeSection(raw: unknown): SiteSpecSection | null {
   if (!isRecord(raw)) return null;
   const type = raw.type as SiteSpecSectionType;
   if (!SECTION_TYPES.includes(type)) return null;
+  // Variant must be a known layout for this type — anything else falls back
+  // to the renderer default (first entry), so AI-invented ids never break.
+  const allowed = SECTION_VARIANTS[type];
+  const variant = typeof raw.variant === "string" && allowed.includes(raw.variant) ? raw.variant : undefined;
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 60) : `sec-${Math.random().toString(36).slice(2, 10)}`,
     type,
+    ...(variant ? { variant } : {}),
     props: isRecord(raw.props) ? raw.props : {},
   };
 }
@@ -245,6 +281,11 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
     headingFontRaw === "sans" || headingFontRaw === "display" || headingFontRaw === "serif"
       ? headingFontRaw
       : undefined;
+  const motionRaw = (brand as { motion?: unknown }).motion;
+  const motion: MotionLevel | undefined =
+    typeof motionRaw === "string" && MOTION_LEVELS.includes(motionRaw as MotionLevel)
+      ? (motionRaw as MotionLevel)
+      : undefined;
 
   return {
     version: 1,
@@ -266,6 +307,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
       },
       font,
       headingFont,
+      motion,
       theme,
     },
     nav: nav.length > 0 ? nav : pages.slice(0, 5).map((p) => ({ label: p.navLabel ?? p.title, pageSlug: p.slug })),

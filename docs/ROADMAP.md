@@ -23,6 +23,31 @@ product owner **before implementation starts**.
   heading/body fonts: Inter, Space Grotesk, Playfair Display, Lora; FA always
   Vazirmatn), wired through wizard → intake → mock/AI generation → SiteSpec
   `brand.headingFont` → runtime heading font CSS var.
+- Section variants: 2–3 layouts per section type (`SECTION_VARIANTS`), picked
+  by the planner (mock = deterministic no-repeat mix; real AI = prompt-driven,
+  sanitizer-validated) and rendered per section (`section.variant`).
+- Motion library: `brand.motion` (subtle/standard/lively) asked in the wizard
+  (default standard), rendered as CSS-only scroll-reveal + hover/idle effects
+  with native scroll-driven animations; reduced-motion always disables.
+
+## 1.5 Media pipeline — NEXT
+
+Approved decisions (owner, Dec 2026):
+- Pexels stock imagery: YES — owner obtains a free API key; store it in
+  `/admin/settings`.
+- **Asset cache is a hard requirement**: every fetched/generated image is kept
+  in an asset library with metadata (source, photographer/credit, tags, topic,
+  dimensions, mime, checksum) and reused before any new fetch.
+- User image uploads: in this phase (per-site storage; quota TBD).
+- AI image generation: in this phase as a seam — OpenAI-images-compatible
+  adapter (`POST {base}/images/generations`), provider configurable in admin
+  settings, generated images land in the same asset library with metadata
+  (prompt, model) for reuse.
+
+Build order: (1) `Asset` model + storage service + metadata, (2) user uploads
+per site, (3) Pexels adapter (search → download-or-hotlink → dedupe → library),
+(4) AI image adapter + generation hooks in the build pipeline, (5) wizard
+image preferences (stock vs AI vs user's own).
 
 ## 1. Deployment strategy (Plesk) — NOW
 
@@ -47,23 +72,23 @@ Goal: generated sites should not look template-flat. Levers:
 
 1. **Theme presets + font pairing in the wizard** — SHIPPED (see status above).
    Remaining: let users customize colors/fonts after picking a preset.
-2. **Section variants** — each section type ships ≥3 visual variants; the AI
-   picks per section (`variant` field in SiteSpec).
-3. **Stock imagery via Pexels** — hero/gallery/about images sourced from
-   Pexels API per site topic (license-safe, hotlink or download to storage).
+2. **Section variants** — SHIPPED (see status above).
+3. **Stock imagery via Pexels** — moved to "Media pipeline" (§1.5) with the
+   asset-cache requirement.
 4. **SVG & iconography** — decorative SVG shapes (blobs, waves, grids),
    per-niche illustration packs, icon sets matched to the theme.
-5. **Motion & effects library** — scroll-reveal, hover micro-interactions,
-   section entrance animations, gradient/pattern accents. Configured at
-   theme level (one "motion" flag × intensity), rendered as CSS-only where
-   possible (performance, no JS bloat).
+5. **Motion & effects library** — SHIPPED (see status above; CSS-only, three
+   intensity levels, wizard-selectable).
 6. **Release quality gate** — automated checks before a site is marked DONE:
    meta/OG tags, favicon, contrast/a11y basics, image alt texts, Lighthouse
    smoke score.
 
-> Needs discussion before build: effect intensity levels and defaults;
-> Pexels quota/keys per server vs global; whether users can upload their own
-> images and how that interacts with storage/quota.
+> Needs discussion before build: whether users can upload their own images
+> and how that interacts with storage/quota — RESOLVED: uploads are in the
+> media pipeline (§1.5). Pexels quota/keys per server vs global: owner gets
+> one free key, stored in admin settings (per server).
+> Motion intensity levels and defaults: RESOLVED — three levels, asked in the
+> wizard, default standard.
 
 ## 3. Inline page editor — edit-on-click
 
@@ -129,9 +154,12 @@ Done**, plus archive.
 
 ## 6. Later / production hardening
 
-- PostgreSQL migration (schema already targets it), migrations instead of
-  `db push` once stable.
-- Redis/BullMQ worker for builds (queue interface is ready).
+- PostgreSQL migration (done on the live server, Dec 2026); introduce versioned
+  `prisma migrate` instead of `db push` once the schema stabilizes.
+- Redis/BullMQ worker for builds (queue interface is ready). Redis is
+  installed on the server (Dec 2026) but not yet consumed by the app; wire it
+  when builds move out of process. Configure before production: bind
+  127.0.0.1, `requirepass`, `maxmemory` + `maxmemory-policy allkeys-lru`.
 - Real payment provider behind the billing seam.
 - Custom domains + Let's Encrypt, CDN for `public/`.
 - Email sending module (forms notifications, password reset) — SMTP seam.

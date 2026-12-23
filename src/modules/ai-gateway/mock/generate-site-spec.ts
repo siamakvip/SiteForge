@@ -3,12 +3,13 @@
 // No external images anywhere — gradients / SVG placeholders only.
 
 import type {
+  MotionLevel,
   SiteLocale,
   SiteSpec,
   SiteSpecPage,
   SiteSpecSection,
 } from "../spec";
-import { safeSlug } from "../spec";
+import { MOTION_LEVELS, SECTION_VARIANTS, safeSlug } from "../spec";
 import { getPreset } from "@/modules/runtime-engine/theme-presets";
 
 export type IntakeFile = { filename: string; mime: string };
@@ -25,6 +26,8 @@ export type Intake = {
   theme?: "dark" | "light";
   vibe?: string;
   preset?: string;
+  /** Motion intensity chosen in the wizard (default "standard"). */
+  motion?: string;
   showcaseSlug?: string;
   showcaseSpec?: unknown;
   fileNames?: IntakeFile[];
@@ -1176,10 +1179,11 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
       colors: { primary: colors.primary, secondary: colors.secondary, bg: base.bg, surface: base.surface, text: base.text, muted: base.muted },
       font,
       headingFont,
+      motion: normalizeMotion(intake.motion),
       theme,
     },
     nav,
-    pages,
+    pages: applyVariants(pages, brandName),
     footer: {
       columns: [
         {
@@ -1209,4 +1213,38 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
   };
 
   return spec;
+}
+
+/** Validate the wizard's motion choice; anything else falls back to default. */
+function normalizeMotion(v: string | undefined): MotionLevel {
+  return v && (MOTION_LEVELS as string[]).includes(v) ? (v as MotionLevel) : "standard";
+}
+
+/**
+ * Assign a layout variant to every section (deterministic per site+type, so
+ * the same intake always generates the same layouts). Sections keep any
+ * variant already set; the mix is biased so a page rarely shows the same
+ * variant twice in a row for the same type.
+ */
+function applyVariants(pages: SiteSpecPage[], seed: string): SiteSpecPage[] {
+  const lastByType = new Map<string, string>();
+  for (const page of pages) {
+    for (const section of page.sections) {
+      if (section.variant) continue;
+      const allowed = SECTION_VARIANTS[section.type];
+      if (allowed.length <= 1) {
+        section.variant = allowed[0];
+        continue;
+      }
+      const last = lastByType.get(section.type);
+      // Deterministic pick that avoids repeating the previous variant of the
+      // same type (two same-type sections on one page look better varied).
+      const h = hashStr(`${seed}:${page.slug}:${section.id}:${section.type}`);
+      const pool = last ? allowed.filter((v) => v !== last) : allowed;
+      const pick = pool[h % pool.length];
+      section.variant = pick;
+      lastByType.set(section.type, pick);
+    }
+  }
+  return pages;
 }

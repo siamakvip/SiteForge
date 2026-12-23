@@ -2,6 +2,7 @@
 
 import type { SiteSpec } from "@/modules/ai-gateway/spec";
 import { themeVars } from "./helpers";
+import { MOTION_CSS, motionOf } from "./motion";
 import { SiteFooter, SiteNav } from "./site-chrome";
 import { SectionRenderer } from "./sections";
 
@@ -37,6 +38,7 @@ export function SiteRenderer({ spec, activeSlug, basePath = "" }: { spec: SiteSp
   return (
     <div
       data-sf
+      data-motion={motionOf(themed)}
       dir={themed.locale === "fa" ? "rtl" : "ltr"}
       lang={themed.locale}
       style={themeVars(themed)}
@@ -45,6 +47,8 @@ export function SiteRenderer({ spec, activeSlug, basePath = "" }: { spec: SiteSp
       {/* Heading font pairing: every generated heading inherits the preset's
           heading family via CSS var, so sections need no per-section styling. */}
       <style>{`[data-sf] h1,[data-sf] h2,[data-sf] h3,[data-sf] h4{font-family:var(--sf-font-heading,inherit);}`}</style>
+      {/* Motion library: scroll-reveal + hover/idle effects, CSS-only. */}
+      <style>{MOTION_CSS}</style>
       <SiteNav spec={themed} activeSlug={basePath ? `${basePath}/${page.slug}` : page.slug} />
       <main>
         {page.sections.map((section) => (

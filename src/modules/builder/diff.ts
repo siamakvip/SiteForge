@@ -7,7 +7,7 @@ import type {
   SiteSpecContentType,
   SiteSpecSection,
 } from "@/modules/ai-gateway/spec";
-import { safeSlug } from "@/modules/ai-gateway/spec";
+import { SECTION_VARIANTS, safeSlug } from "@/modules/ai-gateway/spec";
 
 const DARK = { bg: "#0C0C14", surface: "#15151F", text: "#ECECF1", muted: "#9CA3AF" };
 const LIGHT = { bg: "#FBFAF7", surface: "#FFFFFF", text: "#1C1B22", muted: "#6B7280" };
@@ -95,9 +95,13 @@ function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
           spec.nav.push({ label: page.navLabel ?? pageTitle, pageSlug });
         }
       }
+      const variantRaw = typeof op.params.variant === "string" ? op.params.variant : undefined;
+      const allowed = SECTION_VARIANTS[sectionType as SiteSpecSection["type"]];
+      const variant = variantRaw && allowed?.includes(variantRaw) ? variantRaw : undefined;
       const section: SiteSpecSection = {
         id: sectionId(`${pageSlug}-${sectionType}`),
         type: sectionType as SiteSpecSection["type"],
+        ...(variant ? { variant } : {}),
         props,
       };
       // content-list sections must reference an existing contentType

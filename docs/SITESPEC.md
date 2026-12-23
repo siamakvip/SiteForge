@@ -23,6 +23,7 @@ type SiteSpec = {
     font: "modern" | "elegant" | "classic",
     headingFont?: "sans" | "display" | "serif",   // from a theme preset; overrides font for headings
     theme: "dark" | "light",
+    motion?: "subtle" | "standard" | "lively",    // motion intensity (default standard)
   },
   nav: { label: string, pageSlug: string }[],   // pageSlug is relative ("home")
   pages: Page[],
@@ -35,6 +36,7 @@ type Page = { slug: string, title: string, navLabel?: string, sections: Section[
 type Section = {
   id: string,                       // stable id, referenced by rewriteSectionText
   type: SectionType,
+  variant?: string,                 // layout id from SECTION_VARIANTS[type]; missing/unknown → default
   props: Record<string, unknown>,   // free-form, per-type props
 }
 
@@ -79,6 +81,45 @@ type FieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean"
   (headings) / Lora (body). Fonts load via Google Fonts CDN (no build fetch).
 - `content-list` sections require a matching contentType (applyOps throws if
   missing, so a plan can never produce a dangling section).
+- `section.variant` must appear in `SECTION_VARIANTS[type]` (spec.ts); anything
+  else is dropped and the renderer falls back to the first (default) layout.
+- `brand.motion` must be `subtle` | `standard` | `lively`; anything else is
+  dropped (render-time default = standard).
+
+## Section variants
+
+Every section type ships 2–3 layouts (`SECTION_VARIANTS` in spec.ts). The
+planner (mock or real AI) picks one per section; `sanitizeSection` validates it.
+The first id per type is the pre-variants default, so older specs render
+unchanged:
+
+| type         | variants (first = default)          |
+|--------------|--------------------------------------|
+| hero         | centered, split, minimal             |
+| features     | grid, rows, mosaic                   |
+| services     | cards, rows                          |
+| about        | panel, split                         |
+| gallery      | grid, masonry                        |
+| testimonials | cards, quotes                        |
+| pricing      | cards, table                         |
+| cta          | banner, inline                       |
+| contact      | form, split                          |
+| faq          | accordion, columns                   |
+| stats        | band, plain                          |
+| blog-list    | grid, list                           |
+| content-list | cards, rows                          |
+| text         | card, narrow                         |
+
+## Motion library
+
+`brand.motion` drives a CSS-only effect layer (`runtime-engine/motion.ts`):
+scroll-reveal per section (`.sf-rv`) and staggered fades on cards (`.sf-rv-i`),
+implemented with native scroll-driven animations behind `@supports
+(animation-timeline: view())` — no JS, and browsers without support (or users
+with reduced-motion) just see static content. `lively` additionally drifts the
+hero gradient (`sf-drift`) and pulses the primary button glow (`sf-btn-glow`).
+Mock assigns motion from the wizard intake (default standard); PLAN_SYSTEM
+copies it into the spec.
 
 ## Theme presets
 
@@ -100,7 +141,7 @@ Exactly six op types (validated by `sanitizeDiff`, applied by `applyOps`):
 | `setBrandColor`     | `{ primary?: "#RRGGBB", secondary?: "#RRGGBB" }`                       |
 | `setTheme`          | `{ theme: "dark" \| "light" }` (also swaps bg/surface/text/muted)      |
 | `rewriteSectionText`| `{ pageSlug, sectionId?, title?, subtitle?, body?: string[] }`         |
-| `addSection`        | `{ pageSlug, pageTitle?, navLabel?, sectionType, props }`              |
+| `addSection`        | `{ pageSlug, pageTitle?, navLabel?, sectionType, variant?, props }`    |
 | `updateContact`     | `{ email?, phone?, address?, hours? }` (hits every contact section)    |
 | `addContentType`    | `{ contentType: { name, label, fields[], items? } }` (replaces by name)|
 

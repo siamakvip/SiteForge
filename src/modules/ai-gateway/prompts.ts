@@ -2,7 +2,13 @@
 // Kept in one file for future tuning. Mock mode never reads these.
 
 import type { SiteSpec } from "./spec";
+import { SECTION_VARIANTS } from "./spec";
 import { getPreset } from "@/modules/runtime-engine/theme-presets";
+
+/** Compact variant whitelist for prompts, e.g. "hero: centered|split|minimal". */
+const VARIANT_DOC = (Object.keys(SECTION_VARIANTS) as (keyof typeof SECTION_VARIANTS)[])
+  .map((t) => `${t}: ${SECTION_VARIANTS[t].join(" | ")}`)
+  .join("; ");
 
 export const PLAN_SYSTEM = `You are the planning agent of SiteForge, an AI website builder.
 Return ONLY a JSON object with this exact shape (no markdown fences):
@@ -12,10 +18,10 @@ Return ONLY a JSON object with this exact shape (no markdown fences):
   "contentLocales": ["en"],
   "brand": { "name": string, "tagline": string, "logoText": string (max 3 chars),
     "colors": { "primary": "#RRGGBB", "secondary": "#RRGGBB", "bg": "#RRGGBB", "surface": "#RRGGBB", "text": "#RRGGBB", "muted": "#RRGGBB" },
-    "font": "modern" | "elegant" | "classic", "headingFont": "sans" | "display" | "serif", "theme": "dark" | "light" },
+    "font": "modern" | "elegant" | "classic", "headingFont": "sans" | "display" | "serif", "theme": "dark" | "light", "motion": "subtle" | "standard" | "lively" },
   "nav": [{ "label": string, "pageSlug": string }],
   "pages": [{ "slug": string, "title": string, "navLabel": string,
-    "sections": [{ "id": string, "type": SectionType, "props": object }] }],
+    "sections": [{ "id": string, "type": SectionType, "variant": string, "props": object }] }],
   "contentTypes": [{ "name": string, "label": string,
     "fields": [{ "name": string, "label": string, "type": "text"|"textarea"|"number"|"image"|"date"|"boolean" }],
     "items": [object] }],
@@ -23,6 +29,11 @@ Return ONLY a JSON object with this exact shape (no markdown fences):
 }
 SectionType is one of: hero, features, services, about, gallery, testimonials,
 pricing, cta, contact, faq, stats, blog-list, content-list, text.
+Every section MUST set "variant" to exactly one layout id for its type:
+${VARIANT_DOC}.
+Pick variants that fit the content and vary the page rhythm (do not default
+everything to the first id). Copy brand.motion verbatim from the intake's
+motion field (subtle | standard | lively; default standard).
 Rules: realistic multi-sentence copy in the requested content locale(s); Persian
 copy must be natural Persian; NO external image URLs anywhere (gradients and
 text placeholders only); include every page the user picked; hero pages get
@@ -41,7 +52,7 @@ export function planUserPrompt(intakeJson: string, showcaseJson: string | null, 
     intakeJson,
     presetLine,
     showcaseJson ? `Style reference (borrow palette/theme vibe): ${showcaseJson}` : "",
-    "Return only the SiteSpec JSON.",
+    "Return only the SiteSpec JSON. Remember: every section needs its variant id.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -52,7 +63,7 @@ Op is one of:
 { "type": "setBrandColor", "params": { "primary": "#RRGGBB", "secondary": "#RRGGBB" } }
 { "type": "setTheme", "params": { "theme": "dark" | "light" } }
 { "type": "rewriteSectionText", "params": { "pageSlug": string, "sectionId": string, "title"?: string, "subtitle"?: string, "body"?: string[] } }
-{ "type": "addSection", "params": { "pageSlug": string, "pageTitle"?: string, "navLabel"?: string, "sectionType": SectionType, "props": object } }
+{ "type": "addSection", "params": { "pageSlug": string, "pageTitle"?: string, "navLabel"?: string, "sectionType": SectionType, "variant"?: string, "props": object } }
 { "type": "updateContact", "params": { "email"?: string, "phone"?: string, "address"?: string, "hours"?: string } }
 { "type": "addContentType", "params": { "contentType": { "name": string, "label": string, "fields": [{ "name": string, "label": string, "type": FieldType }], "items": [object] } } }
 Never invent ops outside this list. Keep copy in the site's locale.`;
@@ -79,4 +90,5 @@ export function extendUserPrompt(spec: SiteSpec, description: string): string {
 
 export const BUILD_SYSTEM = `You are the build agent of SiteForge. You receive a SiteSpec JSON and return the
 same JSON with any missing or thin copy filled in (still no external images, same
-schema, same locale). Return only the SiteSpec JSON, no commentary.`;
+schema, same locale — keep every section's type and variant unchanged). Return
+only the SiteSpec JSON, no commentary.`;

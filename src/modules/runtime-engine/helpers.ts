@@ -1,7 +1,18 @@
-// Runtime engine shared helpers: prop accessors, fonts, gradients.
+// Runtime engine shared helpers: prop accessors, fonts, gradients, variants.
 
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
+import { SECTION_VARIANTS } from "@/modules/ai-gateway/spec";
 import { hashStr } from "@/modules/ai-gateway/mock/generate-site-spec";
+
+/**
+ * Resolve a section's layout variant. Unknown/missing ids fall back to the
+ * FIRST whitelist entry — which is always the pre-variants default layout,
+ * so old specs render exactly as before.
+ */
+export function sectionVariant(section: SiteSpecSection): string {
+  const allowed = SECTION_VARIANTS[section.type];
+  return section.variant && allowed.includes(section.variant) ? section.variant : allowed[0];
+}
 
 export function getStr(section: SiteSpecSection, key: string, fallback = ""): string {
   const v = section.props[key];
