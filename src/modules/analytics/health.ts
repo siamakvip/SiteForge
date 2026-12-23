@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync, unlinkSync } from "fs";
 import path from "path";
 import { db } from "@/lib/db";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
+import { getQueueMetrics } from "@/modules/jobs/queue";
 
 export type HealthStatus = "ok" | "warn" | "fail";
 export type HealthCheck = {
@@ -20,7 +21,7 @@ export async function runHealthChecks(): Promise<HealthCheck[]> {
   // 1. Database reachable
   try {
     await db.$queryRaw`SELECT 1`;
-    checks.push({ key: "db", label: "Database", status: "ok", detail: "SQLite reachable" });
+    checks.push({ key: "db", label: "Database", status: "ok", detail: "PostgreSQL reachable" });
   } catch {
     checks.push({ key: "db", label: "Database", status: "fail", detail: "Database is not reachable" });
   }
@@ -58,19 +59,27 @@ export async function runHealthChecks(): Promise<HealthCheck[]> {
     });
   }
 
-  // 3. Build queue depth
+  // 3. Job queue (Phase 3): depth is normal while jobs are flowing; STUCK
+  // rows (worker lost heartbeat) are what matters — the sweep settles them.
   try {
-    const queueDepth = await db.buildJob.count({
-      where: { status: { in: ["QUEUED", "RUNNING"] } },
-    });
-    checks.push({
-      key: "queue",
-      label: "Build queue",
-      status: queueDepth > 0 ? "warn" : "ok",
-      detail: `${queueDepth} job(s) queued/running`,
-    });
+    const m = await getQueueMetrics();
+    if (m.staleRunning > 0) {
+      checks.push({
+        key: "queue",
+        label: "Job queue",
+        status: "warn",
+        detail: `${m.staleRunning} stuck job(s) lost worker heartbeat — run the orphan sweep`,
+      });
+    } else {
+      checks.push({
+        key: "queue",
+        label: "Job queue",
+        status: "ok",
+        detail: `mode ${m.mode} · queued ${m.queued} · running ${m.running} · done ${m.done24h}/failed ${m.failed24h} (24h)`,
+      });
+    }
   } catch {
-    checks.push({ key: "queue", label: "Build queue", status: "fail", detail: "Query failed" });
+    checks.push({ key: "queue", label: "Job queue", status: "fail", detail: "Query failed" });
   }
 
   // 4. Storage directory writable

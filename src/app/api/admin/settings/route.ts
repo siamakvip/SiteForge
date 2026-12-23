@@ -25,6 +25,7 @@ export async function PUT(req: NextRequest) {
     aiApiKey?: string | null;
     aiModel?: string | null;
     aiMaxTokensPerJob?: number;
+    aiTimeoutMs?: number;
     umamiUrl?: string | null;
     umamiSiteId?: string | null;
     mockPayment?: boolean;
@@ -51,6 +52,7 @@ async function updateSettings(body: {
   aiApiKey?: string | null;
   aiModel?: string | null;
   aiMaxTokensPerJob?: number;
+  aiTimeoutMs?: number;
   umamiUrl?: string | null;
   umamiSiteId?: string | null;
   mockPayment?: boolean;
@@ -64,6 +66,14 @@ async function updateSettings(body: {
       ? Math.floor(body.aiMaxTokensPerJob)
       : 200000;
 
+  // Phase 3: per-call AI timeout policy (2s floor — lower values would abort
+  // even healthy local calls; 10 min ceiling — a hung endpoint must never
+  // wedge a worker slot forever).
+  const aiTimeoutMs =
+    typeof body.aiTimeoutMs === "number" && body.aiTimeoutMs > 0
+      ? Math.min(600_000, Math.max(2_000, Math.floor(body.aiTimeoutMs)))
+      : 120_000;
+
   // Image pipeline (Phase 2) — provider whitelist + sane budget bounds.
   const imageProvider = body.imageProvider === "openai" ? "openai" : "local";
   const maxImages =
@@ -76,6 +86,7 @@ async function updateSettings(body: {
     aiApiKey: body.aiApiKey ?? null,
     aiModel: body.aiModel ?? null,
     aiMaxTokensPerJob: maxTokens,
+    aiTimeoutMs,
     umamiUrl: body.umamiUrl ?? null,
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,

@@ -13,6 +13,7 @@ type SettingsPayload = {
   aiApiKey: string;
   aiModel: string;
   aiMaxTokensPerJob: number;
+  aiTimeoutMs: number;
   umamiUrl: string;
   umamiSiteId: string;
   mockPayment: boolean;
@@ -27,6 +28,7 @@ const empty: SettingsPayload = {
   aiApiKey: "",
   aiModel: "",
   aiMaxTokensPerJob: 200000,
+  aiTimeoutMs: 120000,
   umamiUrl: "",
   umamiSiteId: "",
   mockPayment: true,
@@ -80,6 +82,7 @@ export function AdminSettingsForm() {
           aiApiKey: form.aiApiKey || null,
           aiModel: form.aiModel || null,
           aiMaxTokensPerJob: Number(form.aiMaxTokensPerJob) || 200000,
+          aiTimeoutMs: Number(form.aiTimeoutMs) || 120000,
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
           mockPayment: form.mockPayment,
@@ -155,6 +158,21 @@ export function AdminSettingsForm() {
               value={form.aiMaxTokensPerJob}
               onChange={(e) => set("aiMaxTokensPerJob", Number(e.target.value))}
             />
+          </div>
+          <div>
+            <Label htmlFor="aiTimeoutMs">Per-call timeout (ms)</Label>
+            <Input
+              id="aiTimeoutMs"
+              type="number"
+              min={2000}
+              step={1000}
+              value={form.aiTimeoutMs}
+              onChange={(e) => set("aiTimeoutMs", Number(e.target.value))}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Phase 3: after this long without a response the call counts as a
+              transport failure — the job falls back to mock / retries.
+            </p>
           </div>
         </div>
         <label className="mt-5 flex cursor-pointer items-start gap-3">

@@ -74,12 +74,14 @@ npm run verify:transfer                                    # spot checks
 
 ## Operations notes
 
-- **Jobs**: builds run in-process (fire-and-forget). Restarting the app mid-build
-  can leave a job stuck in RUNNING — check `/admin/jobs` and re-trigger from the
-  site's plan page. The queue interface is BullMQ-ready; a Redis worker is the
-  production hardening step.
+- **Jobs (Phase 3)**: builds/plans run through the PG table queue
+  (`src/modules/jobs/queue.ts`) with heartbeat + orphan sweep + transport-only
+  retries. Default mode `JOB_WORKER=inline` runs the worker inside the web
+  process (Passenger-friendly); a long-lived `npm run worker` is available for
+  environments that support daemons. Ops manual: [RUNBOOK.md](./RUNBOOK.md).
 - **Backups**: back up the Postgres dump (`pg_dump`) and `storage/`.
-- **Logs**: `log/` under the app root via Passenger; watch for AI gateway errors.
+- **Logs**: structured JSON (`LOG_FORMAT`, default in production) under `log/`
+  via Passenger; alert on `"level":"error"`.
 - **Updates**:
   ```bash
   git fetch && git checkout dev && git pull
@@ -161,7 +163,8 @@ npx tsx scripts/reset-admin.ts <email> <newPassword> --create   # create admin i
 
 ## Roadmap to production (cloud)
 
-Redis/BullMQ worker (queue interface already seams for it), real payment
-module (the billing service already has a provider seam behind
-`Setting.mockPayment`), custom domains with Let's Encrypt, and CDN in front
-of `public/` assets.
+Optional Redis/BullMQ backend for the job queue (the PG table queue is the
+default — call sites only touch `src/modules/jobs/queue.ts`, so swapping the
+backend is contained), real payment module (the billing service already has a
+provider seam behind `Setting.mockPayment`), custom domains with Let's
+Encrypt, and CDN in front of `public/` assets.

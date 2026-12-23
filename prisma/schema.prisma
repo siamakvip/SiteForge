@@ -219,9 +219,24 @@ model BuildJob {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
+  // Phase 3 (roadmap) — PG table queue. The rows are the queue: claim with
+  // SELECT ... FOR UPDATE SKIP LOCKED, retry with backoff, and heartbeat so a
+  // dead worker's orphans can be swept transparently (acceptance 1).
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(2)
+  // Earliest time the job may be claimed (exponential backoff for retries).
+  runAfter    DateTime?
+  // Claim stamp — which worker holds the job and since when.
+  lockedAt    DateTime?
+  lockedBy    String?
+  // Kept fresh by the executing worker; a stale heartbeat marks the holder dead.
+  heartbeatAt DateTime?
+
   site Site @relation(fields: [siteId], references: [id])
 
   @@index([siteId, status])
+  // Claim query: WHERE status = QUEUED AND (runAfter IS NULL OR runAfter <= now).
+  @@index([status, runAfter])
 }
 
 model AiCall {
@@ -265,6 +280,10 @@ model Setting {
   aiApiKey          String?
   aiModel           String?
   aiMaxTokensPerJob Int      @default(200000)
+  // Phase 3 (roadmap): per-call timeout policy for the OpenAI-compatible API.
+  // On timeout the gateway treats the call as a transport failure (mock
+  // fallback / job retry) — slow models never wedge a worker slot forever.
+  aiTimeoutMs       Int      @default(120000)
   umamiUrl          String?
   umamiSiteId       String?
   mockPayment       Boolean  @default(true)

@@ -17,6 +17,8 @@ export type SystemSettings = {
   aiApiKey: string | null;
   aiModel: string | null;
   aiMaxTokensPerJob: number;
+  /** Per-call timeout (Phase 3): transport failure → mock fallback / retry. */
+  aiTimeoutMs: number;
   umamiUrl: string | null;
   umamiSiteId: string | null;
   mockPayment: boolean;
