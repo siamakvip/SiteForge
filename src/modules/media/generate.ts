@@ -219,6 +219,24 @@ export function openAiSize(w: number, h: number): string {
   return "1024x1024";
 }
 
+/**
+ * Z.ai image models (glm-image, cogview-*) only accept sizes divisible by 32
+ * within 512–2048 px; undocumented values (OpenAI buckets like 1792x1024 ARE
+ * valid per that rule, but the recommended enums below are the safest set and
+ * were verified against https://docs.z.ai/api-reference/image/generate-image).
+ */
+export function isZaiImageModel(model: string): boolean {
+  return /glm-image|cogview/i.test(model);
+}
+
+export function zaiSize(w: number, h: number): string {
+  const ratio = w / h;
+  if (ratio > 1.5) return "1728x960"; // wide (16:9 hero)
+  if (ratio < 0.77) return "960x1728"; // tall
+  if (ratio > 1.15) return "1472x1088"; // 4:3-ish (thumbs, mosaic feature)
+  return "1280x1280"; // square
+}
+
 type SettingsLike = {
   aiBaseUrl: string | null;
   aiApiKey: string | null;
@@ -231,6 +249,21 @@ export function openAiImagesConfigured(s: SettingsLike | null): boolean {
 
 async function generateOpenAi(slot: ImageSlot, settings: SettingsLike): Promise<GeneratedImage> {
   const base = settings.aiBaseUrl!.replace(/\/$/, "");
+  const model = settings.imageModel!;
+  const zai = isZaiImageModel(model);
+  // Z.ai rejects undocumented params with HTTP 400 (production incident
+  // 2026-12-23: every slot failed with IMAGE_API_HTTP_400 because n +
+  // response_format were sent). Its API body is {model, prompt, size} only;
+  // the response carries a temporary URL instead of b64_json.
+  const body: Record<string, unknown> = zai
+    ? { model, prompt: slot.prompt, size: zaiSize(slot.aspect.w, slot.aspect.h) }
+    : {
+        model,
+        prompt: slot.prompt,
+        size: openAiSize(slot.aspect.w, slot.aspect.h),
+        n: 1,
+        response_format: "b64_json",
+      };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
   try {
@@ -240,16 +273,16 @@ async function generateOpenAi(slot: ImageSlot, settings: SettingsLike): Promise<
         "Content-Type": "application/json",
         Authorization: `Bearer ${settings.aiApiKey}`,
       },
-      body: JSON.stringify({
-        model: settings.imageModel,
-        prompt: slot.prompt,
-        size: openAiSize(slot.aspect.w, slot.aspect.h),
-        n: 1,
-        response_format: "b64_json",
-      }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (!res.ok) throw new ImageGenError(`IMAGE_API_HTTP_${res.status}`);
+    if (!res.ok) {
+      // First ~200 chars of the provider's error body go to SERVER LOGS ONLY —
+      // without it a 400 is undiagnosable (wrong model? bad size? bad key?).
+      const errHead = await res.text().catch(() => "");
+      console.error(`[media] images API HTTP ${res.status} for slot ${slot.key} — body: ${errHead.slice(0, 200).replace(/\s+/g, " ")}`);
+      throw new ImageGenError(`IMAGE_API_HTTP_${res.status}`);
+    }
     const raw = await res.text();
     let data: { data?: { b64_json?: string; url?: string }[] };
     try {
@@ -265,6 +298,8 @@ async function generateOpenAi(slot: ImageSlot, settings: SettingsLike): Promise<
       return { mime: "image/png", bytes, width: slot.aspect.w, height: slot.aspect.h, provider: "openai-images" };
     }
     if (item?.url) {
+      // Z.ai returns a 30-day temporary URL — bytes are persisted locally, so
+      // expiry never affects stored sites.
       const dl = await fetch(item.url, { signal: controller.signal });
       if (!dl.ok) throw new ImageGenError("IMAGE_API_DOWNLOAD_FAILED");
       const buf = Buffer.from(await dl.arrayBuffer());

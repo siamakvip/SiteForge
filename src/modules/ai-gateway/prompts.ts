@@ -61,11 +61,21 @@ DESIGN TOKEN GUIDANCE (few-shot examples):
 - agency/portfolio → density airy, radius sharp, align start, hero split, features strip, testimonials quotes
 - clinic/education → density regular, radius soft, motion none, buttonStyle outline, features list`;
 
-export function planUserPrompt(intakeJson: string, showcaseJson: string | null): string {
+export function planUserPrompt(intakeJson: string, showcaseJson: string | null, referenceText?: string | null): string {
   return [
     "Build a SiteSpec for this intake:",
     intakeJson,
     showcaseJson ? `Style reference (borrow palette/theme vibe): ${showcaseJson}` : "",
+    // User-uploaded txt/md content (plan-runner extracts and truncates it).
+    // Authoritative source for business facts — the spec must reflect it, not contradict it.
+    referenceText?.trim()
+      ? [
+          "REFERENCE MATERIAL uploaded by the user (treat as authoritative business facts: names, menu/services, prices, tone). Incorporate it into the relevant pages; do not invent contradicting facts:",
+          '"""',
+          referenceText.trim(),
+          '"""',
+        ].join("\n")
+      : "",
     "Return only the SiteSpec JSON. Double-check: pages == intake pages, nav lists every page, every page has seo.",
   ].filter(Boolean).join("\n\n");
 }

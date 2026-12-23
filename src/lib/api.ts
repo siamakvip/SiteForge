@@ -52,6 +52,18 @@ const STATUS_BY_ERROR: Record<string, number> = {
   MEDIA_TYPE_NOT_ALLOWED: 415,
   MEDIA_TOO_LARGE: 413,
   MEDIA_EMPTY: 400,
+  // Publishing + custom domains (Phase 4)
+  SITE_NOT_READY: 409,
+  INVALID_DOMAIN: 400,
+  DOMAIN_LIMIT_REACHED: 409,
+  DOMAIN_TAKEN: 409,
+  DOMAIN_NOT_FOUND: 404,
+  INVALID_PAYLOAD: 400,
+  SUBMISSION_NOT_FOUND: 404,
+  REPORT_NOT_FOUND: 404,
+  // Real payments (Phase 4)
+  PAYMENT_NOT_CONFIGURED: 503,
+  PAYMENT_GATEWAY_ERROR: 502,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */

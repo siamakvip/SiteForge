@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { makeT } from "@/i18n/client";
+import type { TranslationKey } from "@/i18n/en";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,7 +40,20 @@ const VIBES = [
   { key: "earth", color: "#4D7C0F" },
 ];
 
-const ACCEPTED = ".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md";
+// Must mirror the API allowlist (builder/uploads.ts ALLOWED_MIME):
+// images + pdf + txt/md. .doc/.docx were removed — the backend cannot
+// extract their text, so advertising them only produced failures.
+const ACCEPTED = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.md";
+
+/** Upload API error code → i18n key (raw codes must never reach the user). */
+function uploadErrorKey(code: string | undefined): TranslationKey {
+  switch (code) {
+    case "UPLOAD_TYPE_NOT_ALLOWED": return "wiz.err.uploadType";
+    case "UPLOAD_TOO_LARGE": return "wiz.err.uploadSize";
+    case "UPLOAD_LIMIT_REACHED": return "wiz.err.uploadLimit";
+    default: return "auth.err.generic";
+  }
+}
 
 export function Wizard({
   locale,
@@ -149,11 +163,11 @@ export function Wizard({
         const form = new FormData();
         form.append("file", file);
         const res = await fetch("/api/uploads", { method: "POST", body: form });
-        const data = (await res.json().catch(() => ({}))) as { upload?: { id: string; filename: string; size: number }; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { upload?: { id: string; filename: string; size: number }; error?: string; code?: string };
         if (res.ok && data.upload) {
           setUploads((u) => [...u, data.upload!]);
         } else {
-          setUploadError(data.error ?? t("auth.err.generic"));
+          setUploadError(t(uploadErrorKey(data.code)));
         }
       }
     } finally {
