@@ -129,6 +129,36 @@ npm ci && npx prisma migrate deploy && npm run build
 
 then restart the app in Plesk (or `touch tmp/restart.txt`).
 
+## Production deploy (Plesk Git + scripts/deploy.sh)
+
+The production host uses **Plesk's Git integration**: Plesk owns all git
+operations (clone/pull into the document root) and the **Additional
+deployment action** runs the committed script:
+
+```bash
+bash scripts/deploy.sh
+```
+
+What it does (10 fail-fast steps, see the header of `scripts/deploy.sh`):
+
+1. Pins Node.js 24 (`/opt/plesk/node/24`) and re-executes as the Plesk
+   domain user — npm/prisma/next never run as root.
+2. Validates `.env`: exactly one `DATABASE_URL`, **PostgreSQL only** (no
+   SQLite fallback), committed schema must declare `provider = "postgresql"`.
+3. `npm ci --include=dev`, `prisma generate`.
+4. `prisma db push` **without** `--accept-data-loss` — no-op when in sync,
+   refuses destructive changes (existing production data is preserved).
+5. Seeds only when the database is actually uninitialized
+   (`scripts/seed-if-needed.ts` — admin users + plans check).
+6. `next build`, then the Passenger restart signal (`tmp/restart.txt`).
+
+Ops tools shipped alongside:
+
+```bash
+npx tsx scripts/reset-admin.ts <email> <newPassword>            # reset password
+npx tsx scripts/reset-admin.ts <email> <newPassword> --create   # create admin if missing
+```
+
 ## Roadmap to production (cloud)
 
 Redis/BullMQ worker (queue interface already seams for it), real payment
