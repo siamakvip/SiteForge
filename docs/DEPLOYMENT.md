@@ -76,18 +76,23 @@ Once logged in, change email/password any time from **Dashboard → Settings**
 
 ## Switching to PostgreSQL (recommended before real users)
 
+The deployment pipeline picks the Prisma provider **automatically** from
+`DATABASE_URL` — never edit `provider` in `schema.prisma` by hand on the
+server. A manual edit collides with the repo on every `git pull` (Prisma
+does not support `provider = env("…")`, so we derive instead):
+
 1. Create the database + user on the server (Plesk → Databases).
-2. In `prisma/schema.prisma`: change `provider = "sqlite"` → `provider = "postgresql"`.
-   (Optionally convert the commented String enum fields to real Prisma enums —
-   values are already normalized app-side.)
-3. `.env`: `DATABASE_URL="postgresql://USER:PASS@localhost:5432/DBNAME?schema=public"`.
-4. Recreate the schema and seed:
-   ```bash
-   npx prisma db push        # or: npx prisma migrate deploy once migrations exist
-   npm run seed
-   npm run build
-   ```
-5. Restart the app in Plesk.
+2. `.env`: `DATABASE_URL="postgresql://USER:PASS@localhost:5432/DBNAME?schema=public"`.
+3. `bash scripts/deploy.sh` — when the URL starts with `postgres` it
+   generates a **gitignored** `prisma/schema.deploy.prisma`
+   (`provider = "postgresql"`), runs `db push` + client generation against
+   it, then builds. The tracked `schema.prisma` stays untouched, so pulls
+   never conflict.
+4. Seed once (idempotent): `npm run seed`. Restart the app in Plesk.
+
+To verify which schema was used, check the deploy log line
+`prisma db push (schema: …)` — or in the app, `/admin/health` shows the
+detected database type.
 
 ## Operations notes
 
@@ -108,8 +113,10 @@ Once logged in, change email/password any time from **Dashboard → Settings**
 - **Backups**: back up `prisma/dev.db` (or the Postgres dump), `storage/` and
   `uploads/`.
 - **Logs**: `log/` under the app root via Passenger; watch for AI gateway errors.
-- **Updates**: `git pull --ff-only origin dev` then `bash scripts/deploy.sh`
-  (see the Updates section below).
+- **Updates**: just `bash scripts/deploy.sh` — the script itself resets any
+  stale `schema.prisma` patch, pulls (`--ff-only`, branch override with
+  `DEPLOY_BRANCH`), installs, pushes the schema and builds (see the Updates
+  section below).
 
 ## Updates
 
@@ -154,9 +161,12 @@ commands are fine.
    cd /var/www/vhosts/<domain>/httpdocs
    bash scripts/deploy.sh
    ```
-   The script auto-detects Plesk's Node and runs `npm ci` → `prisma db push` →
-   `npm run build` → `touch tmp/restart.txt`. For a fresh database also run
-   `npm run seed` once.
+   The script auto-detects Plesk's Node and runs `git pull` → `npm ci` →
+   `prisma db push` (schema derived from `DATABASE_URL`) → `npm run build` →
+   `touch tmp/restart.txt`. For a fresh database also run
+   `npm run seed` once. If Plesk's Git task already pulled before deploy
+   actions run, that is fine — the second pull is a no-op; to skip it set
+   `DEPLOY_SKIP_PULL=1`.
 7. **Wire deploy actions** — in the Plesk Git repository settings, add to
    **Additional deploy actions**:
    ```
@@ -174,19 +184,15 @@ and nothing else. If the Git task ever fails, inspect via SSH
 
 For when the Git extension is not available or its task fails:
 
-1. **Pull**:
+1. **Pull + deploy in one command** (idempotent, auto-detects Plesk's Node):
    ```bash
    cd /var/www/vhosts/<domain>/httpdocs
-   git fetch && git pull --ff-only origin dev
-   ```
-2. **Deploy** — run the repo's deploy script (idempotent, auto-detects
-   Plesk's Node):
-   ```bash
    bash scripts/deploy.sh
    ```
-   It does: `npm ci` → `npx prisma db push` → `npm run build` →
+   It does: reset any stale `schema.prisma` patch → `git pull --ff-only origin dev`
+   → `npm ci` → `npx prisma db push --schema <derived>` → `npm run build` →
    `touch tmp/restart.txt` (Passenger restarts by itself).
-3. Verify: `git log --oneline -1` shows the new commit and `/admin/system`
+2. Verify: `git log --oneline -1` shows the new commit and `/admin/system`
    reports *up to date*.
 
 > Important: the build (`npm run build`) is what actually ships a new version
@@ -196,10 +202,12 @@ For when the Git extension is not available or its task fails:
 
 Open `/admin/system` as an admin. The page always shows **current vs remote
 commit** (whether the deployment is behind). Pressing **Update now** runs the
-same pipeline as `deploy.sh` in-process (git pull --ff-only → npm ci →
-prisma db push → next build → restart signal), streaming output to a live
+same pipeline as `deploy.sh` in-process (reset schema patch → git pull
+--ff-only → npm ci → prisma db push with the schema auto-derived from
+DATABASE_URL → next build → restart signal), streaming output to a live
 log. Requirements: git checkout of the public repo (no credentials needed —
-repo is public), clean work tree (`--ff-only` fails on local conflicts).
+repo is public). You do NOT need a manually clean work tree — the pipeline
+resets the schema file itself; any other local change still blocks the pull.
 
 Use this when you have no SSH handy; prefer path A on shared hosting (build
 memory/time limits are friendlier outside the Passenger process).

@@ -4,25 +4,32 @@
 // - `getUpdateStatus()` runs `git fetch origin` and compares local HEAD with
 //   `origin/{UPDATE_BRANCH}` to report whether the deployment is up to date.
 // - `startUpdate()` creates an in-memory job (QUEUED) and runs the update
-//   pipeline fire-and-forget: git pull --ff-only → npm ci → prisma db push →
-//   npm run build → touch tmp/restart.txt (Passenger restart signal).
+//   pipeline fire-and-forget: reset the tracked schema patch → git pull
+//   --ff-only → npm ci → prisma db push (schema auto-derived from
+//   DATABASE_URL) → npm run build → touch tmp/restart.txt.
 // - Job status and a ring-buffer log (last ~500 lines) live in module-level
 //   state — acceptable for this single-process app; state resets on restart.
 //
 // Requirements in production: the deployment directory must be a git checkout
-// of the public repo (no credentials needed for fetch/pull) and the work tree
-// should be clean (the `--ff-only` pull fails on conflicting local changes).
+// of the public repo (no credentials needed for fetch/pull). The tree does
+// NOT need to be manually clean: the pipeline itself resets the only file we
+// ever expect to be locally patched (prisma/schema.prisma — the pre-deploy
+// manual `provider` edit this module replaced with auto-derivation).
 //
 // Admin-only access is enforced by the API routes (requireApiAdmin) before
 // calling into this module.
 
 import { execFile } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 /** Deployment branch the updater pulls from. Change here if it ever moves. */
 export const UPDATE_BRANCH = "dev";
 
 const REMOTE = "origin";
 const APP_ROOT = process.cwd();
+/** Generated, gitignored — carries the server's provider, never committed. */
+const DEPLOY_SCHEMA = "prisma/schema.deploy.prisma";
 const MAX_LOG_LINES = 500;
 const STEP_TIMEOUT_MS = 3 * 60 * 1000; // per-step default (git pull, npm ci, db push)
 const BUILD_TIMEOUT_MS = 8 * 60 * 1000; // next build gets its own generous timeout
@@ -95,6 +102,59 @@ async function gitShortRev(args: string[]): Promise<string | null> {
   }
 }
 
+/** Run a command whose failure must not abort the pipeline (best effort). */
+async function runTolerant(cmd: string, args: string[], timeoutMs: number) {
+  try {
+    return await run(cmd, args, timeoutMs);
+  } catch (e) {
+    const err = e as Error & { stdout?: string; stderr?: string };
+    return { stdout: err.stdout ?? "", stderr: err.stderr ?? "" };
+  }
+}
+
+// ---------- DATABASE_URL → Prisma schema derivation ----------
+
+/** Read DATABASE_URL from .env without evaluating it. */
+async function readDatabaseUrl(): Promise<string | null> {
+  try {
+    const raw = await readFile(path.join(APP_ROOT, ".env"), "utf8");
+    const line = raw
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith("DATABASE_URL="))
+      .pop();
+    if (!line) return null;
+    let value = line.slice("DATABASE_URL=".length).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Prisma does not support `provider = env("…")`, and a hand-edited schema
+ * collides with every pull. So: when DATABASE_URL points at PostgreSQL, we
+ * generate a gitignored prisma/schema.deploy.prisma from the committed
+ * schema with only the provider swapped, and point db push at it. The
+ * tracked file stays untouched; the generated file is rebuilt every deploy.
+ */
+async function resolvePrismaSchema(): Promise<string> {
+  const url = await readDatabaseUrl();
+  if (!url || !url.startsWith("postgres")) return "prisma/schema.prisma";
+
+  const source = await readFile(path.join(APP_ROOT, "prisma/schema.prisma"), "utf8");
+  if (!source.includes('provider = "sqlite"')) return "prisma/schema.prisma";
+  const patched = source.replace('provider = "sqlite"', 'provider = "postgresql"');
+  await writeFile(path.join(APP_ROOT, DEPLOY_SCHEMA), patched, "utf8");
+  return DEPLOY_SCHEMA;
+}
+
 // ---------- update pipeline ----------
 
 type StepDef = {
@@ -105,6 +165,13 @@ type StepDef = {
 function stepDefs(): StepDef[] {
   return [
     {
+      // A manual `provider = "postgresql"` patch (from before auto-derivation)
+      // would make the pull below fail or get overwritten. Reset only this
+      // tracked file — best effort, never aborts the pipeline.
+      name: "git checkout -- prisma/schema.prisma (drop manual provider patch)",
+      run: () => runTolerant("git", ["checkout", "--", "prisma/schema.prisma"], 15_000),
+    },
+    {
       name: `git pull --ff-only origin ${UPDATE_BRANCH}`,
       run: () => run("git", ["pull", "--ff-only", REMOTE, UPDATE_BRANCH], STEP_TIMEOUT_MS),
     },
@@ -113,8 +180,11 @@ function stepDefs(): StepDef[] {
       run: () => run("npm", ["ci"], STEP_TIMEOUT_MS),
     },
     {
-      name: "npx prisma db push",
-      run: () => run("npx", ["prisma", "db", "push"], STEP_TIMEOUT_MS),
+      name: "npx prisma db push (schema auto-derived from DATABASE_URL)",
+      run: async () => {
+        const schema = await resolvePrismaSchema();
+        return run("npx", ["prisma", "db", "push", "--schema", schema], STEP_TIMEOUT_MS);
+      },
     },
     {
       name: "npm run build",
