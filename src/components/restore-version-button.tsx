@@ -11,6 +11,7 @@ export function RestoreVersionButton({
   confirmText,
   successText,
   errorText,
+  lockText,
 }: {
   siteId: string;
   versionNo: number;
@@ -18,6 +19,7 @@ export function RestoreVersionButton({
   confirmText: string;
   successText: string;
   errorText: string;
+  lockText?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,10 @@ export function RestoreVersionButton({
         setFeedback(successText);
         router.refresh();
       } else {
-        setFeedback(errorText);
+        // Spec version lock (Phase 2): a PENDING ChangePlan must be decided
+        // first — restoring now would give the plan the wrong baseline.
+        const data = (await res.json().catch(() => ({}))) as { code?: string };
+        setFeedback(data.code === "PENDING_PLAN_LOCK" && lockText ? lockText : errorText);
       }
     } catch {
       setFeedback(errorText);

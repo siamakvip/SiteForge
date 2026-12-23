@@ -429,6 +429,29 @@ export const en = {
   "cm.confirmDelete": "Delete this item?",
   "cm.imageHint": "Image label (rendered as a gradient placeholder)",
 
+  // Image picker + spec lock (Phase 2)
+  "cm.image.upload": "Upload image",
+  "cm.image.uploading": "Uploading…",
+  "cm.image.clear": "Remove",
+  "cm.image.hint": "PNG, JPEG, WebP, GIF or SVG — up to 8 MB.",
+  "cm.image.replaced": "Image attached.",
+  "cm.image.cleared": "Image removed.",
+  "cm.image.errType": "Only PNG, JPEG, WebP, GIF or SVG images are allowed.",
+  "cm.image.errSize": "Image must be 8 MB or smaller.",
+  "cm.image.errGeneric": "Upload failed. Please try again.",
+  "cm.lock.banner": "A pending AI change plan is waiting for your decision in the chat. Save is locked until you apply or discard it, so the plan cannot overwrite your edits.",
+  "cm.lock.locked": "Save locked (pending AI plan)",
+
+  // Media status chip (Phase 2)
+  "media.statusTitle": "Site images",
+  "media.ready": "{n} image(s) ready",
+  "media.failed": "{n} failed (shown as gradient)",
+  "media.uploaded": "{n} uploaded",
+  "media.retry": "Retry failed",
+  "media.retried": "Image regeneration finished.",
+  "media.retryLocked": "Apply or discard the pending change plan first.",
+  "ver.locked": "Apply or discard the pending AI change plan first — it was computed against the current spec.",
+
   // ---------- Version history (Phase 0 — S3) ----------
   "ver.title": "Version history",
   "ver.subtitle": "Every plan, build, chat apply and manual edit is recorded here. Restoring never destroys anything — the current state is kept as a new version.",

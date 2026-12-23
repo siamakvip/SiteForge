@@ -23,7 +23,8 @@ src/
 │  │   ├─ prompts.ts        #   prompt templates (tuning point)
 │  │   └─ mock/             #   deterministic generators (no API key needed)
 │  ├─ builder/              # runner.ts / plan-runner.ts (in-process job pipelines), site-service.ts, diff.ts, versioning.ts (spec ledger + rollback)
-│  ├─ runtime-engine/       # SiteSpec renderer + 14 section components
+│  ├─ media/                # Phase 2 image pipeline: slots.ts (content-aware slots), generate.ts (local SVG + openai-images), store.ts (permanent files), pipeline.ts (build phase), service.ts (uploads/status)
+│  ├─ runtime-engine/       # SiteSpec renderer + 14 section components + media.tsx (SfImage)
 │  └─ analytics/            # usage queries, Umami config
 ├─ lib/                     # db client, auth guards, i18n glue, utils
 ├─ i18n/                    # en/fa dictionaries (key-mirrored; tsc enforces)
@@ -69,7 +70,7 @@ src/
 
 ```
 Wizard ──► ai-gateway(plan) ──► Site (PLANNING) + SiteVersion v1 (BUILD)
-      ──► user confirm ──► builder runner (analyze→schema→content→assemble)
+      ──► user confirm ──► builder runner (analyze→schema→content→images→assemble)
       ──► Site (READY) + SiteVersion (REBUILD if content changed)
       ──► /preview/{ownerId}/{slug}   [runtime engine]
       ──► revision chat ──► ChangePlan(PENDING) ──► Apply ──► SiteVersion (CHAT_APPLY)

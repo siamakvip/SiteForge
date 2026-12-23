@@ -153,6 +153,12 @@ export async function restoreVersion(
   });
   if (running > 0) throw new Error("BUILD_IN_PROGRESS");
 
+  // Spec version lock (Phase 2): a PENDING ChangePlan was computed against the
+  // current spec. Restoring an older version first would make the plan apply
+  // its ops on top of the WRONG baseline and silently undo the restore.
+  const pending = await db.changePlan.count({ where: { siteId, status: "PENDING" } });
+  if (pending > 0) throw new Error("PENDING_PLAN_LOCK");
+
   const target = await db.siteVersion.findUnique({
     where: { siteId_versionNo: { siteId, versionNo } },
   });

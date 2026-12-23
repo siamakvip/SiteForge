@@ -107,3 +107,83 @@ template copy), and the whole cycle works end to end without manual steps.
   said before.
 - Preview not updating after apply.
 - A failing op disappearing silently (success toast + nothing changed).
+
+---
+
+## S4 — the image pipeline ("content-matched, healthy from selection to render")
+
+**Goal:** hero/gallery/content-list slots carry real image files that match
+the page's own topic, with correct aspect ratios; failures degrade to
+gradients without ever breaking the page; images persist across restarts;
+user uploads land in the same pipeline.
+
+Run with the dev DB up; the built-in (offline) image generator needs no API
+key, so S4 is fully testable in mock mode.
+
+### Steps
+
+1. Build a new site (or rebuild an existing one) whose intake gives it a
+   split hero and a gallery — e.g. the S1 cafe intake. Watch the build
+   progress page: there is now a **"Generating images"** phase; the technical
+   log shows `Image pipeline done: N slots — X generated, Y reused, …`.
+2. Open the preview and check the images:
+   - Hero split panel (home) shows an image (decorative, brand-colored,
+     with the site's own keyword wordmark) — not a plain gradient.
+   - Gallery tiles each show an image; in `mosaic`, the first tile is 4:3 and
+     the rest are 1:1; in `rows`, all are 1:1 (inspect with devtools:
+     `aspect-ratio` + `object-cover`, `loading="lazy"` on non-hero images).
+   - If the site has a content-list with an image field: thumbnails are 4:3.
+   - **Content-match check (human evaluation, documented):** open the gallery
+     captions and look at the corresponding images — a caption like «قهوه» /
+     "coffee" produces a food/café composition with that wordmark; a
+     different topic produces a different composition. Two different pages
+     must NOT share one generic image.
+   - Hover/alt: right-click → inspect → the `img` has a meaningful
+     content-derived `alt` (e.g. the caption or page title).
+3. Persistence (acceptance criterion 3): `npm run db:stop && npm run db:up`
+   (or restart `npm run dev`) → reload the preview → every image still loads
+   (files on disk under `storage/media/<siteId>/`, immutable cache headers).
+4. Fallback (acceptance criterion 2): in admin settings switch the image
+   provider to `openai` with a model name but a BROKEN base URL, then rebuild
+   the site → the build still completes; the log shows per-slot fallback
+   (`openai-images failed for slot … falling back to local generator`). For a
+   full failure test set `maxImagesPerBuild` to a very low budget → deferred
+   slots render as gradients, the page has no broken images, and the content
+   page's **Site images** chip shows the counts.
+5. Retry: press **Retry failed** on the content page (or rebuild) → previously
+   failed/deferred slots get real images when the service is healthy again.
+6. Uploads (acceptance criterion 4): Dashboard → site → Content → edit an
+   item with an image field → **Upload image**:
+   - a PNG/JPEG < 8 MB is accepted, a thumbnail preview appears, save → the
+     site renders YOUR image in that slot;
+   - a non-image file (e.g. a .pdf renamed to .png is still rejected via
+     magic-byte check — try a text file) → transparent error toast;
+   - an 8 MB+ file → clear size error.
+7. Spec version lock (activity 9): in the preview chat propose a change but
+   DO NOT apply it (leave it PENDING) → go to Content → try to save an item:
+   - the amber banner explains the save is locked; the Save button is
+     disabled and the API returns `PENDING_PLAN_LOCK`;
+   - Versions → Restore shows the specific "pending plan" message;
+   - Apply (or discard) the plan in the chat → the lock lifts and the save
+     goes through.
+8. Regression: re-run S1 (pages/SEO intact) and S3 (rollback intact) — the
+   image phase must not have altered either. Note the version history: the
+   build is one version whose spec now contains `sf-media:` refs.
+
+### Pass criteria
+
+- Hero/gallery/content-list images match their page topic (documented human
+  evaluation) and follow the per-slot aspect rules.
+- With the image service broken/unbudgeted: render stays intact (gradients),
+  failures are logged and visible in the status chip; retry replaces them.
+- Images survive restarts and later visits (permanent, not expiring links).
+- User upload renders correctly; junk/oversized uploads are rejected with a
+  transparent message.
+- S1 and S3 still pass.
+
+### Fail signals
+
+- One generic image shared across pages/topics.
+- A broken image icon or a failed page render when the image service is down.
+- Images disappearing after a server restart (expiring/relative temp links).
+- A save succeeding silently while a plan is pending (lock bypassed).

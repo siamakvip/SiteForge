@@ -13,6 +13,8 @@ import { applyOps, type ApplyOpsReport } from "@/modules/builder/diff";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp } from "@/modules/ai-gateway/spec";
 import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
+import { listStoredPaths } from "@/modules/media/service";
+import { deleteSiteMedia } from "@/modules/media/store";
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -246,6 +248,14 @@ export async function updateContentTypeItems(
   const spec = await parseSpec(site);
   if (!spec) throw new Error("SITE_HAS_NO_SPEC");
 
+  // Spec version lock (Phase 2): a PENDING ChangePlan was computed against the
+  // spec BEFORE these edits. Applying it later starts from the saved spec, but
+  // its rewrite ops carry text derived from the old content — the user's
+  // just-saved edits would be silently overwritten. Refuse until the plan is
+  // applied/discarded; the UI explains and links to the pending plan.
+  const pending = await db.changePlan.count({ where: { siteId, status: "PENDING" } });
+  if (pending > 0) throw new Error("PENDING_PLAN_LOCK");
+
   const ct = spec.contentTypes?.find((c) => c.name === typeName);
   if (!ct) throw new Error("CONTENT_TYPE_NOT_FOUND");
 
@@ -266,6 +276,10 @@ export async function deleteSite(siteId: string, user: { id: string; role: strin
   await db.message.deleteMany({ where: { siteId } });
   await db.buildJob.deleteMany({ where: { siteId } });
   await db.upload.deleteMany({ where: { siteId } });
+  // Media retention (Phase 2): files live exactly as long as the site —
+  // DB rows cascade with the site, the bytes are removed here.
+  const mediaPaths = await listStoredPaths(siteId);
+  await deleteSiteMedia(siteId, mediaPaths);
   // Keep the AI ledger (analytics), but detach it from the deleted site.
   await db.aiCall.updateMany({ where: { siteId }, data: { siteId: null } });
   await db.site.delete({ where: { id: siteId } });

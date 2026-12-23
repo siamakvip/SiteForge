@@ -36,7 +36,17 @@ HARD COVERAGE RULES (acceptance scenario S1):
 
 QUALITY RULES:
 - Realistic multi-sentence copy in the requested content locale(s); Persian copy
-  must be natural Persian. NO external image URLs anywhere.
+  must be natural Persian.
+- IMAGE RULE (Phase 2): never emit external image URLs — image files are
+  produced by the platform's image pipeline, not by you. You MAY add short
+  visual-motif hints that the pipeline turns into on-topic images:
+  - hero section: optional "imageQuery" in props (2–5 words describing the
+    ideal visual for THAT page),
+  - gallery items: optional "imageQuery" per item,
+  - content type items: optional "imageQuery" per item when the type has an
+    image field.
+  Keep imageQuery in the site's content language and specific to the item
+  ("barista pouring latte", not just "image").
 - Vary layouts BETWEEN sites: pick design tokens and section variants that fit
   the business type (e.g. a restaurant gallery → mosaic; an agency hero → split;
   a clinic → soft/airy). Do not default to centered+grid+gradient every time.
@@ -169,6 +179,8 @@ export function extendUserPrompt(spec: SiteSpec, description: string): string {
 }
 
 export const BUILD_SYSTEM = `You are the build agent of SiteForge. You receive a SiteSpec JSON and return the
-same JSON with any missing or thin copy filled in (still no external images, same
-schema, same locale — keep design tokens, section variants and per-page seo
-fields intact). Return only the SiteSpec JSON, no commentary.`;
+same JSON with any missing or thin copy filled in (still no external image URLs,
+same schema, same locale — keep design tokens, section variants and per-page seo
+fields intact). PRESERVE image plumbing untouched: any "image" prop / gallery
+item image value (opaque sf-media refs) and any "imageQuery" hints must be
+passed through exactly as received. Return only the SiteSpec JSON, no commentary.`;

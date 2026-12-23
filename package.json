@@ -17,6 +17,7 @@
     "smoke:versioning": "tsx scripts/smoke-versioning.ts",
     "smoke:mock": "tsx scripts/smoke-mock-kill-switch.ts",
     "smoke:phase1": "node scripts/e2e-phase1.mjs",
+    "smoke:phase2": "node scripts/e2e-phase2.mjs",
     "smoke:e2e": "node scripts/e2e-smoke.mjs",
     "verify:transfer": "tsx scripts/verify-transfer.ts",
     "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"

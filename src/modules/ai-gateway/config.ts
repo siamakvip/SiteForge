@@ -22,6 +22,10 @@ export type SystemSettings = {
   mockPayment: boolean;
   /** Kill-switch: refuse mock generation with a transparent error (Phase 0). */
   aiMockDisabled: boolean;
+  /** Image pipeline (Phase 2): "local" | "openai" + budget + real model name. */
+  imageProvider: string;
+  imageModel: string | null;
+  maxImagesPerBuild: number;
 };
 
 export async function getSystemSettings() {

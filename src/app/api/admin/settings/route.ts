@@ -29,6 +29,9 @@ export async function PUT(req: NextRequest) {
     umamiSiteId?: string | null;
     mockPayment?: boolean;
     aiMockDisabled?: boolean;
+    imageProvider?: string | null;
+    imageModel?: string | null;
+    maxImagesPerBuild?: number;
   } | null;
 
   if (!body) return bad("Invalid payload.");
@@ -52,11 +55,21 @@ async function updateSettings(body: {
   umamiSiteId?: string | null;
   mockPayment?: boolean;
   aiMockDisabled?: boolean;
+  imageProvider?: string | null;
+  imageModel?: string | null;
+  maxImagesPerBuild?: number;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
       ? Math.floor(body.aiMaxTokensPerJob)
       : 200000;
+
+  // Image pipeline (Phase 2) — provider whitelist + sane budget bounds.
+  const imageProvider = body.imageProvider === "openai" ? "openai" : "local";
+  const maxImages =
+    typeof body.maxImagesPerBuild === "number" && body.maxImagesPerBuild > 0
+      ? Math.min(200, Math.floor(body.maxImagesPerBuild))
+      : 24;
 
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
@@ -67,5 +80,8 @@ async function updateSettings(body: {
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,
     aiMockDisabled: body.aiMockDisabled ?? false,
+    imageProvider,
+    imageModel: body.imageModel ?? null,
+    maxImagesPerBuild: maxImages,
   });
 }

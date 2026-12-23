@@ -1,5 +1,6 @@
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
-import { getStr, getStrList, hexAlpha, headingStack, headingStyle, primaryButtonStyle, radiusOf, designOf } from "../helpers";
+import { getStr, getStrList, gradientFor, hexAlpha, headingStack, headingStyle, primaryButtonStyle, radiusOf, designOf } from "../helpers";
+import { SfImage } from "../media";
 
 /**
  * Hero — three layout variants (Phase 1):
@@ -119,14 +120,18 @@ function HeroSplit({ section, spec }: { section: SiteSpecSection; spec: SiteSpec
             {secondaryLabel ? <HeroSecondary spec={spec} label={secondaryLabel} href={secondaryHref} /> : null}
           </div>
         </div>
-        <div
+        {/* Phase 2 (S4): the visual panel carries the page's own hero image
+            when the pipeline filled it; the brand gradient stays as the
+            fallback so the layout is identical with or without the asset. */}
+        <SfImage
+          refValue={section.props.image}
+          alt={subtitle || title}
+          seed={`${section.id}:hero`}
+          aspect="4 / 3"
+          eager
+          gradient={`linear-gradient(${designOf(spec).motion === "expressive" ? 135 : 160}deg, ${hexAlpha(spec.brand.colors.primary, 0.9)}, ${hexAlpha(spec.brand.colors.secondary, 0.75)} 55%, ${hexAlpha(spec.brand.colors.primary, 0.35)})`}
           className="hidden min-h-[320px] md:block"
-          aria-hidden="true"
-          style={{
-            borderRadius: radiusOf(spec, "lg"),
-            background: `linear-gradient(${designOf(spec).motion === "expressive" ? 135 : 160}deg, ${hexAlpha(spec.brand.colors.primary, 0.9)}, ${hexAlpha(spec.brand.colors.secondary, 0.75)} 55%, ${hexAlpha(spec.brand.colors.primary, 0.35)})`,
-            boxShadow: `0 24px 70px ${hexAlpha(spec.brand.colors.primary, 0.25)}`,
-          }}
+          style={{ borderRadius: radiusOf(spec, "lg"), boxShadow: `0 24px 70px ${hexAlpha(spec.brand.colors.primary, 0.25)}` }}
         />
       </div>
     </section>

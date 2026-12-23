@@ -17,6 +17,9 @@ type SettingsPayload = {
   umamiSiteId: string;
   mockPayment: boolean;
   aiMockDisabled: boolean;
+  imageProvider: string;
+  imageModel: string;
+  maxImagesPerBuild: number;
 };
 
 const empty: SettingsPayload = {
@@ -28,6 +31,9 @@ const empty: SettingsPayload = {
   umamiSiteId: "",
   mockPayment: true,
   aiMockDisabled: false,
+  imageProvider: "local",
+  imageModel: "",
+  maxImagesPerBuild: 24,
 };
 
 export function AdminSettingsForm() {
@@ -78,6 +84,9 @@ export function AdminSettingsForm() {
           umamiSiteId: form.umamiSiteId || null,
           mockPayment: form.mockPayment,
           aiMockDisabled: form.aiMockDisabled,
+          imageProvider: form.imageProvider === "openai" ? "openai" : "local",
+          imageModel: form.imageModel || null,
+          maxImagesPerBuild: Number(form.maxImagesPerBuild) || 24,
         }),
       });
       if (res.ok) {
@@ -172,6 +181,52 @@ export function AdminSettingsForm() {
             </span>
           </span>
         </label>
+      </div>
+
+      {/* Images (Phase 2) */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Image pipeline</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Fills hero/gallery/content-list slots during every build. The built-in
+          generator is deterministic and offline (decorative, content-derived
+          SVG). The OpenAI-compatible provider calls the images endpoint and
+          falls back to the built-in generator per slot on failure.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div>
+            <Label htmlFor="imageProvider">Provider</Label>
+            <select
+              id="imageProvider"
+              value={form.imageProvider}
+              onChange={(e) => set("imageProvider", e.target.value)}
+              className="h-10 w-full rounded-xl border border-line bg-white/[0.03] px-3 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25"
+            >
+              <option value="local">Built-in generator (offline)</option>
+              <option value="openai">OpenAI-compatible images API</option>
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="imageModel">Images API model</Label>
+            <Input
+              id="imageModel"
+              value={form.imageModel ?? ""}
+              onChange={(e) => set("imageModel", e.target.value)}
+              placeholder="gpt-image-1 / dall-e-3"
+              disabled={form.imageProvider !== "openai"}
+            />
+          </div>
+          <div>
+            <Label htmlFor="maxImagesPerBuild">Max images per build</Label>
+            <Input
+              id="maxImagesPerBuild"
+              type="number"
+              min={1}
+              max={200}
+              value={form.maxImagesPerBuild}
+              onChange={(e) => set("maxImagesPerBuild", Number(e.target.value))}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Umami */}

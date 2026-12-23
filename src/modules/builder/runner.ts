@@ -17,11 +17,14 @@ import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { gatewayBuildEnrich } from "@/modules/ai-gateway";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { commitSpec } from "@/modules/builder/versioning";
+import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 
 export const BUILD_PHASES: { key: string; label: string }[] = [
   { key: "analyze", label: "Understanding requirements" },
   { key: "schema", label: "Generating site schema" },
   { key: "content", label: "Writing content" },
+  // Phase 2 (S4): content-derived image slots — failure-safe, budget-capped.
+  { key: "images", label: "Generating images" },
   { key: "assemble", label: "Assembling pages" },
 ];
 
@@ -185,11 +188,31 @@ async function runJob(jobId: string, siteId: string, userId: string) {
     phases[2].status = "DONE";
     await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
-    // Phase 4: assemble — REAL work: commit the final (enriched) spec as a
-    // version. The pre-build state is already in the ledger, so chat/content
-    // edits survive a rebuild via "restore to previous version" (S3). First
-    // version on the site → BUILD.
+    // Phase 4: images — content-aware slot filling (Phase 2, scenario S4).
+    // runImagePipeline NEVER throws for slot-level problems (failed slots are
+    // recorded and keep their gradient), so a broken image provider degrades
+    // the build instead of failing it.
     phases[3].status = "RUNNING";
+    logCache.push(stamp("images", "Filling image slots (content-aware selection)"));
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
+    });
+    const imagesStart = Date.now();
+    const mediaStats: MediaStats = await runImagePipeline(siteId, spec, async (phase, msg) => {
+      logCache.push(stamp(phase, msg));
+      await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    });
+    logCache.push(stamp("images", `Images finished in ${Date.now() - imagesStart} ms`));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    phases[3].status = "DONE";
+    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
+
+    // Phase 5: assemble — REAL work: commit the final (enriched + image refs)
+    // spec as a version. The pre-build state is already in the ledger, so
+    // chat/content edits survive a rebuild via "restore to previous version"
+    // (S3). First version on the site → BUILD.
+    phases[4].status = "RUNNING";
     logCache.push(stamp("assemble", "Assembling pages and committing version"));
     await db.buildJob.update({
       where: { id: jobId },
@@ -215,6 +238,7 @@ async function runJob(jobId: string, siteId: string, userId: string) {
           pages: spec.pages.length,
           sections: pageSections,
           contentTypes: spec.contentTypes?.length ?? 0,
+          images: mediaStats,
           durationMs: Date.now() - startedAt,
         },
       },

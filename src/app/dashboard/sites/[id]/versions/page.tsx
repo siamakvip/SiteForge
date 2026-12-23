@@ -85,6 +85,7 @@ export default async function VersionsPage({ params }: { params: Promise<{ id: s
                   confirmText={t("ver.restoreConfirm")}
                   successText={t("ver.restored")}
                   errorText={t("ver.restoreFailed")}
+                  lockText={t("ver.locked")}
                 />
               ) : null}
             </li>

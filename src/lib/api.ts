@@ -39,6 +39,15 @@ const STATUS_BY_ERROR: Record<string, number> = {
   AI_OUTPUT_INVALID: 502,
   // Mock kill-switch active and no real AI provider configured (Phase 0).
   AI_MOCK_DISABLED: 503,
+  // Spec version lock (Phase 2): a ChangePlan is PENDING — content-manager
+  // saves and version restores must wait until it is applied/discarded,
+  // otherwise the plan's ops (computed against the older spec) would clobber
+  // them silently at apply time.
+  PENDING_PLAN_LOCK: 409,
+  // Media pipeline (Phase 2)
+  MEDIA_TYPE_NOT_ALLOWED: 415,
+  MEDIA_TOO_LARGE: 413,
+  MEDIA_EMPTY: 400,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */

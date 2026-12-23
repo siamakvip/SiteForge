@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteMediaStatus } from "@/modules/media/service";
+import { db } from "@/lib/db";
 import { ContentManager, type ContentTypeUI } from "@/components/content-manager";
+import { MediaStatusBar } from "@/components/media-status";
 import Link from "next/link";
 import { History } from "lucide-react";
 
@@ -15,6 +18,11 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec || site.status !== "READY") notFound();
+
+  // Spec version lock (Phase 2): a PENDING ChangePlan freezes content-manager
+  // saves so applying the plan later cannot silently overwrite these edits.
+  const pendingPlans = await db.changePlan.count({ where: { siteId: site.id, status: "PENDING" } });
+  const mediaStatus = await getSiteMediaStatus(site.id);
 
   const contentTypes: ContentTypeUI[] = (spec.contentTypes ?? []).map((ct) => ({
     name: ct.name,
@@ -44,7 +52,8 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
           {t("sites.preview")}
         </Link>
       </div>
-      <ContentManager siteId={site.id} locale={locale} contentTypes={contentTypes} />
+      <MediaStatusBar siteId={site.id} locale={locale} status={mediaStatus} locked={pendingPlans > 0} />
+      <ContentManager siteId={site.id} locale={locale} contentTypes={contentTypes} locked={pendingPlans > 0} />
     </div>
   );
 }

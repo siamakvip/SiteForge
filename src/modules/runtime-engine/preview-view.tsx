@@ -215,7 +215,7 @@ export async function PreviewView({
             : "This content was produced by the built-in sample generator, not a real AI model."}
         </div>
       ) : null}
-      <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${activePageSlug}` : activePageSlug} basePath={basePath} />
+      <SiteRenderer spec={spec} activeSlug={activePageSlug} basePath={basePath} />
       {isOwner ? (
         <ChatPanel
           siteId={site.id}

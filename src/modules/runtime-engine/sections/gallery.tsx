@@ -1,10 +1,14 @@
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import { getObjList, getStr, gradientFor, hexAlpha, itemStr, radiusOf, sectionPad, headingStack, headingStyle, designOf } from "../helpers";
+import { SfImage } from "../media";
 
 /**
  * Gallery — two layout variants (Phase 1):
  * - mosaic: feature tiles, first item spans two columns (visual rhythm)
  * - rows: uniform grid (previous look, tightened)
+ * Phase 2 (S4): tiles render their per-item image (content-derived, aspect
+ * follows the variant: feature 4:3 / rest 1:1) and fall back to the brand
+ * gradient when a tile has no (valid) asset yet.
  */
 export function Gallery({ section, spec }: { section: SiteSpecSection; spec: SiteSpec }) {
   const variant = section.variant ?? "rows";
@@ -26,6 +30,7 @@ export function Gallery({ section, spec }: { section: SiteSpecSection; spec: Sit
         {items.map((item, i) => {
           const caption = itemStr(item, "caption", `Item ${i + 1}`);
           const gradient = typeof item.gradient === "string" && item.gradient ? item.gradient : gradientFor(caption, spec, i);
+          const isFeature = variant === "mosaic" && i === 0;
           return (
             <figure key={i} className="group overflow-hidden"
               style={{
@@ -33,12 +38,16 @@ export function Gallery({ section, spec }: { section: SiteSpecSection; spec: Sit
                 background: spec.brand.colors.surface,
                 borderRadius: radiusOf(spec, "lg"),
               }}>
-              <div className={variant === "mosaic" && i === 0 ? "relative h-72 sm:h-full sm:min-h-[420px] transition-transform duration-300 group-hover:scale-[1.02]" : "relative h-52 transition-transform duration-300 group-hover:scale-[1.02]"} style={{ background: gradient }} aria-hidden="true">
-                <span className="absolute bottom-3 end-3 grid h-10 w-10 place-items-center rounded-full text-sm font-bold text-white"
-                  style={{ background: hexAlpha("#000000", 0.25) }}>
-                  {caption.slice(0, 1)}
-                </span>
-              </div>
+              <SfImage
+                refValue={item.image}
+                alt={caption}
+                seed={caption}
+                seedIndex={i}
+                aspect={isFeature ? "4 / 3" : "1 / 1"}
+                gradient={gradient}
+                className={isFeature ? "transition-transform duration-300 group-hover:scale-[1.02]" : "h-52 transition-transform duration-300 group-hover:scale-[1.02]"}
+                style={isFeature ? { minHeight: 280 } : undefined}
+              />
               <figcaption className="px-4 py-3 text-sm font-medium">{caption}</figcaption>
             </figure>
           );

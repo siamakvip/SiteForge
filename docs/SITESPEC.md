@@ -107,11 +107,11 @@ weight/tracking there.
 
 | type          | renderer file  | notable props                                                        |
 |---------------|----------------|----------------------------------------------------------------------|
-| hero          | hero.tsx       | title, subtitle, ctaLabel, ctaHref, secondaryLabel, secondaryHref, stats? |
+| hero          | hero.tsx       | title, subtitle, ctaLabel, ctaHref, secondaryLabel, secondaryHref, stats?, image? (sf-media ref, split panel), imageQuery? |
 | features      | features.tsx   | title, subtitle?, items: { title, desc, icon? }[]                    |
 | services      | services.tsx   | title, items: { title, desc, price? }[]                              |
 | about         | about.tsx      | title, body: string[] (paragraphs)                                   |
-| gallery       | gallery.tsx    | title, items: { caption? }[] — gradients only, NO external images    |
+| gallery       | gallery.tsx    | title, items: { caption?, image? (sf-media ref), imageQuery? }[]     |
 | testimonials  | testimonials   | title, items: { quote, author, role? }[]                             |
 | pricing       | pricing.tsx    | title, plans: { name, price, period?, features[], featured? }[]      |
 | cta           | cta.tsx        | title, subtitle, ctaLabel, ctaHref                                   |
@@ -122,10 +122,36 @@ weight/tracking there.
 | content-list  | content-list   | title, subtitle?, contentType: string (must match a ContentType.name)|
 | text          | text.tsx       | title?, body: string[]                                               |
 
+## Images (Phase 2 — scenario S4)
+
+Image slots (hero split panel, gallery tiles, content-list thumbs of types
+with an `image` field) are filled by the platform image pipeline during the
+build — NEVER by the planner/model. Specs reference images as opaque refs:
+
+```
+"image": "sf-media:<id>"        // section prop (hero panel) or item field
+"imageQuery": "espresso closeup" // optional planner HINT (motif words only)
+```
+
+- `sf-media:<id>` resolves to `GET /api/media/<id>`; the renderer accepts
+  ONLY this exact shape — external URLs, data: URIs or legacy labels can
+  never render, so a prompt-injected spec cannot smuggle remote content.
+- A missing/failed/invalid ref falls back to the brand gradient of that slot
+  (identical layout, nothing breaks).
+- `imageQuery` is free text the planner MAY add; the image pipeline uses it
+  as the content-aware selection hint. Models never emit URLs.
+- Content-type items: the field with `type: "image"` holds the same ref
+  (pipeline writes generated refs there; the content manager can replace
+  them with user uploads).
+
+Full pipeline architecture: `docs/IMAGES.md`.
+
 ## Hard rules (enforced by sanitizeSpec + diff.ts)
 
-- **No external images anywhere.** Image slots render CSS gradients with a
-  first-letter placeholder (`gradientFor()` in runtime-engine/helpers.ts).
+- **Images come from the platform, not from the model.** Models may add
+  `imageQuery` motif hints but never URLs; the only renderable image value is
+  an `sf-media:<id>` ref produced by the image pipeline or a user upload
+  (Phase 2 — see the Images section above).
 - Colors must be `#RRGGBB`; invalid values fall back to theme defaults.
 - Duplicate page slugs are dropped (later duplicate loses) — slugs can never
   shadow each other at render time.

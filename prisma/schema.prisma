@@ -64,6 +64,22 @@ enum ChangePlanStatus {
   REJECTED
 }
 
+// Where a media asset came from:
+// - GENERATED: produced by the image pipeline during a build (Phase 2)
+// - UPLOADED:  uploaded by the user through the media upload route
+enum MediaAssetKind {
+  GENERATED
+  UPLOADED
+}
+
+// READY: file on disk, safe to reference from the spec (sf-media:<id>).
+// FAILED: generation/upload did not produce a usable file — the renderer
+// falls back to the brand gradient and the slot can be retried.
+enum MediaAssetStatus {
+  READY
+  FAILED
+}
+
 // Values are lowercase on purpose — matches what the app writes today.
 enum MessageRole {
   user
@@ -115,15 +131,15 @@ model Plan {
   agentTokenQuota Int // monthly AI token quota
   sitesLimit      Int
   // JSON array of feature keys/strings, e.g. ["feat.ssl","feat.support"]
-  featuresJson Json
-  active       Boolean @default(true)
+  featuresJson    Json
+  active          Boolean @default(true)
 
   subscriptions Subscription[]
   payments      Payment[]
 }
 
 model Subscription {
-  id     String @id @default(cuid())
+  id     String             @id @default(cuid())
   userId String
   planId String
   status SubscriptionStatus @default(ACTIVE)
@@ -138,7 +154,7 @@ model Subscription {
 }
 
 model Site {
-  id      String @id @default(cuid())
+  id      String     @id @default(cuid())
   ownerId String
   name    String
   slug    String
@@ -149,13 +165,13 @@ model Site {
   published    Boolean    @default(false)
   previewToken String     @unique @default(cuid())
   // SiteSpec JSON payload — shape owned by ai-gateway/spec.ts (SiteSpec).
-  specJson Json?
+  specJson     Json?
   // Original wizard intake JSON (used for plan regeneration)
-  intakeJson Json?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  intakeJson   Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
-  owner       User           @relation(fields: [ownerId], references: [id])
+  owner       User            @relation(fields: [ownerId], references: [id])
   buildJobs   BuildJob[]
   uploads     Upload[]
   changePlans ChangePlan[]
@@ -163,6 +179,7 @@ model Site {
   aiCalls     AiCall[]
   tickets     SupportTicket[]
   versions    SiteVersion[]
+  mediaAssets MediaAsset[]
 
   @@unique([ownerId, slug])
   @@index([ownerId])
@@ -188,7 +205,7 @@ model SiteVersion {
 }
 
 model BuildJob {
-  id     String  @id @default(cuid())
+  id     String    @id @default(cuid())
   siteId String
   type   JobType
   status JobStatus @default(QUEUED)
@@ -198,9 +215,9 @@ model BuildJob {
   // Result payload (counts / error info)
   resultJson Json?
   // Human-readable pipeline log: [{ ts, phase, msg }]
-  logJson   Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  logJson    Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   site Site @relation(fields: [siteId], references: [id])
 
@@ -208,32 +225,32 @@ model BuildJob {
 }
 
 model AiCall {
-  id      String  @id @default(cuid())
-  userId  String?
-  siteId  String?
-  purpose String // e.g. "planning" | "build" | "revision" | "chat"
-  model   String
-  provider String
-  inputTokens  Int @default(0)
-  outputTokens Int @default(0)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String?
+  siteId       String?
+  purpose      String // e.g. "planning" | "build" | "revision" | "chat"
+  model        String
+  provider     String
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
 
-  user User?  @relation(fields: [userId], references: [id])
-  site Site?  @relation(fields: [siteId], references: [id])
+  user User? @relation(fields: [userId], references: [id])
+  site Site? @relation(fields: [siteId], references: [id])
 
   @@index([userId, createdAt])
   @@index([siteId])
 }
 
 model Upload {
-  id      String  @id @default(cuid())
-  ownerId String
-  siteId  String?
-  filename String
+  id         String   @id @default(cuid())
+  ownerId    String
+  siteId     String?
+  filename   String
   storedPath String
-  mime    String
-  size    Int
-  createdAt DateTime @default(now())
+  mime       String
+  size       Int
+  createdAt  DateTime @default(now())
 
   owner User? @relation(fields: [ownerId], references: [id])
   site  Site? @relation(fields: [siteId], references: [id])
@@ -243,29 +260,85 @@ model Upload {
 
 model Setting {
   // Singleton row: id is always "system".
-  id        String  @id @default("system")
-  aiBaseUrl String?
-  aiApiKey  String?
-  aiModel   String?
-  aiMaxTokensPerJob Int     @default(200000)
-  umamiUrl    String?
-  umamiSiteId String?
-  mockPayment Boolean @default(true)
+  id                String   @id @default("system")
+  aiBaseUrl         String?
+  aiApiKey          String?
+  aiModel           String?
+  aiMaxTokensPerJob Int      @default(200000)
+  umamiUrl          String?
+  umamiSiteId       String?
+  mockPayment       Boolean  @default(true)
   // Kill-switch (Phase 0, problem 5): when true, the deterministic mock
   // generators are refused everywhere with a transparent AI_MOCK_DISABLED
   // error instead of silently producing demo content.
-  aiMockDisabled Boolean @default(false)
+  aiMockDisabled    Boolean  @default(false)
+  // Phase 2 (roadmap): image pipeline.
+  // imageProvider: "local" = deterministic built-in generator (no external
+  // calls); "openai" = OpenAI-compatible images endpoint (requires aiBaseUrl/
+  // aiApiKey to be configured). "openai" falls back to "local" per-slot when
+  // the remote call fails, and the renderer falls back to gradients anyway.
+  imageProvider     String   @default("local")
+  // Per-build budget: at most this many images are generated in one build
+  // (priority order hero > gallery > content-list; the rest stay gradients).
+  maxImagesPerBuild Int      @default(24)
+  // Model name for the OpenAI-compatible images endpoint (imageProvider =
+  // "openai"). Null → the openai provider is not usable and the pipeline
+  // falls back to local generation per slot.
+  imageModel        String?
+  updatedAt         DateTime @updatedAt
+}
+
+// One binary image asset + its slot metadata (Phase 2, scenario S4).
+// Referenced from the spec as the opaque ref "sf-media:<id>" — specs stay
+// portable and never embed absolute URLs. (siteId, slotKey) is unique so
+// rebuilds upsert per slot and a READY asset with the same contentHash is
+// reused instead of regenerated (build cost control).
+model MediaAsset {
+  id     String           @id @default(cuid())
+  siteId String
+  kind   MediaAssetKind
+  status MediaAssetStatus
+
+  // Slot descriptor: which spot of the spec this asset fills.
+  slotType    String // "hero" | "gallery" | "content-list" | "upload"
+  pageSlug    String // "-" for site-wide uploads
+  sectionId   String?
+  slotKey     String
+  // Hash of (content text + palette + aspect). Same hash → reuse asset.
+  contentHash String
+
+  // Accessibility + pipeline transparency.
+  alt        String
+  prompt     String? // derived selection prompt/query (what and why)
+  error      String? // last failure reason when status = FAILED
+  provider   String  @default("local-svg") // "local-svg" | "openai-images" | "user-upload"
+  retryCount Int     @default(0)
+
+  mime       String
+  size       Int
+  width      Int
+  height     Int
+  // Server-generated file name inside storage/media/<siteId>/ — never a
+  // user-controlled path (same policy as uploads.ts).
+  storedPath String
+
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, slotKey])
+  @@index([siteId, status])
 }
 
 model Payment {
-  id     String @id @default(cuid())
-  userId String
-  planId String
+  id        String        @id @default(cuid())
+  userId    String
+  planId    String
   amountUsd Int // cents
-  provider String @default("MOCK")
+  provider  String        @default("MOCK")
   status    PaymentStatus @default(PENDING)
-  createdAt DateTime @default(now())
+  createdAt DateTime      @default(now())
 
   user User @relation(fields: [userId], references: [id])
   plan Plan @relation(fields: [planId], references: [id])
@@ -274,27 +347,27 @@ model Payment {
 }
 
 model Showcase {
-  id          String @id @default(cuid())
-  title       String
-  slug        String @unique
-  description String
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  description   String
   // CSS gradient string, e.g. "linear-gradient(135deg,#6366F1,#8B5CF6)"
   coverGradient String
-  tags       String // comma separated
-  locale     String @default("en")
+  tags          String // comma separated
+  locale        String   @default("en")
   // Sample SiteSpec (shape owned by ai-gateway/spec.ts)
-  specJson Json
-  featured Boolean @default(false)
-  createdAt DateTime @default(now())
+  specJson      Json
+  featured      Boolean  @default(false)
+  createdAt     DateTime @default(now())
 }
 
 // Revision-chat messages for a site (chat panel on the preview page).
 model Message {
-  id      String @id @default(cuid())
-  siteId  String
-  role    MessageRole
-  content String
-  createdAt DateTime @default(now())
+  id        String      @id @default(cuid())
+  siteId    String
+  role      MessageRole
+  content   String
+  createdAt DateTime    @default(now())
 
   site Site @relation(fields: [siteId], references: [id])
 
@@ -305,17 +378,17 @@ model Message {
 // "Report a problem" button on the build progress page (which attaches the
 // failed build job's context automatically). Handled in /admin/tickets.
 model SupportTicket {
-  id         String   @id @default(cuid())
-  userId     String
-  siteId     String?
-  buildJobId String?
-  subject    String
-  message    String   @default("")
-  status     TicketStatus @default(OPEN)
+  id          String       @id @default(cuid())
+  userId      String
+  siteId      String?
+  buildJobId  String?
+  subject     String
+  message     String       @default("")
+  status      TicketStatus @default(OPEN)
   // Reported context (error code/message, build log tail, site + job metadata)
   contextJson Json?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   user User  @relation(fields: [userId], references: [id])
   site Site? @relation(fields: [siteId], references: [id])
@@ -327,13 +400,13 @@ model SupportTicket {
 // AI-proposed change plans (chat edits). Applied via the versioning service so
 // every apply lands as a CHAT_APPLY version.
 model ChangePlan {
-  id     String @id @default(cuid())
-  siteId String
-  summary String
+  id        String           @id @default(cuid())
+  siteId    String
+  summary   String
   // ChangePlanDiff payload (see ai-gateway/spec.ts)
-  diffJson Json
-  status   ChangePlanStatus @default(PENDING)
-  createdAt DateTime @default(now())
+  diffJson  Json
+  status    ChangePlanStatus @default(PENDING)
+  createdAt DateTime         @default(now())
 
   site Site @relation(fields: [siteId], references: [id])
 

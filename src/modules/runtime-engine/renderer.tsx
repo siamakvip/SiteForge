@@ -31,6 +31,11 @@ function applyBasePath(spec: SiteSpec, basePath: string): SiteSpec {
 }
 
 export function SiteRenderer({ spec, activeSlug, basePath = "" }: { spec: SiteSpec; activeSlug: string; basePath?: string }) {
+  // activeSlug is the DECODED page slug (preview-view 404s unknown slugs
+  // before calling us). Phase 2 note: this used to receive the full prefixed
+  // path (/preview/{owner}/{slug}/gallery), which matched no page slug — so
+  // every subpage silently rendered the first page's body (S1 regression
+  // class "silent first-page fallback", caught by the Phase 2 S4 smoke).
   const page = spec.pages.find((p) => p.slug === activeSlug) ?? spec.pages[0];
   const themed = applyBasePath(spec, basePath);
 

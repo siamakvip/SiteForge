@@ -1,6 +1,7 @@
 // content-list: renders items from a contentType defined in the spec.
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import { getStr, gradientFor, hexAlpha } from "../helpers";
+import { SfImage } from "../media";
 
 export function ContentList({ section, spec }: { section: SiteSpecSection; spec: SiteSpec }) {
   const title = getStr(section, "title");
@@ -27,6 +28,10 @@ export function ContentList({ section, spec }: { section: SiteSpecSection; spec:
               ? String(item[titleField?.name ?? "title"])
               : `${ct?.label ?? "Item"} ${i + 1}`;
             const imageField = ct?.fields.find((f) => f.type === "image");
+            // Phase 2 (S4): the image field holds a sf-media ref (pipeline-
+            // generated or user-uploaded); anything else is a legacy text
+            // label → gradient placeholder keeps the old look.
+            const imageValue = imageField && typeof item[imageField.name] === "string" ? (item[imageField.name] as string) : "";
             const imageLabel = imageField && typeof item[imageField.name] === "string" ? String(item[imageField.name]) : titleVal;
             const descField = ct?.fields.find((f) => f.type === "textarea");
             const descVal = descField && typeof item[descField.name] === "string" ? String(item[descField.name]) : "";
@@ -37,7 +42,15 @@ export function ContentList({ section, spec }: { section: SiteSpecSection; spec:
             return (
               <article key={i} className="overflow-hidden rounded-2xl transition-transform duration-200 hover:-translate-y-1"
                 style={{ background: spec.brand.colors.surface, border: `1px solid ${hexAlpha(spec.brand.colors.muted, 0.16)}` }}>
-                <div className="relative h-36" style={{ background: gradientFor(titleVal, spec, i) }} aria-hidden="true">
+                <SfImage
+                  refValue={imageField ? imageValue : null}
+                  alt={titleVal}
+                  seed={titleVal}
+                  seedIndex={i}
+                  aspect="4 / 3"
+                  gradient={gradientFor(titleVal, spec, i)}
+                  className="h-36"
+                >
                   <span className="absolute bottom-3 start-3 rounded-lg px-2.5 py-1 text-xs font-bold text-white" style={{ background: "rgba(0,0,0,0.3)" }}>
                     {imageLabel.slice(0, 1)}
                   </span>
@@ -49,7 +62,7 @@ export function ContentList({ section, spec }: { section: SiteSpecSection; spec:
                       </span>
                     ) : null
                   )}
-                </div>
+                </SfImage>
                 <div className="p-5">
                   <h3 className="text-base font-semibold leading-snug">{titleVal}</h3>
                   {descVal ? <p className="mt-2 line-clamp-3 text-sm leading-relaxed" style={{ color: spec.brand.colors.muted }}>{descVal}</p> : null}
