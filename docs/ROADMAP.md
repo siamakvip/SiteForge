@@ -30,24 +30,33 @@ product owner **before implementation starts**.
   (default standard), rendered as CSS-only scroll-reveal + hover/idle effects
   with native scroll-driven animations; reduced-motion always disables.
 
-## 1.5 Media pipeline — NEXT
+## 1.5 Media pipeline — IN PROGRESS (foundation shipped)
 
 Approved decisions (owner, Dec 2026):
-- Pexels stock imagery: YES — owner obtains a free API key; store it in
-  `/admin/settings`.
+- Stock imagery with provider adapters. NOTE Dec 2026: **Pexels paused new API
+  key issuance** ("New API key issuance is currently paused"), so it is
+  deferred — an adapter joins `STOCK_PROVIDERS` the day keys return.
+- Shipped instead: **Openverse** (keyless; optional free OAuth2 client
+  credentials — instant self-service registration — lift the tiny anonymous
+  quota) and **Pixabay** (free key, still being issued, 100 req/min).
 - **Asset cache is a hard requirement**: every fetched/generated image is kept
-  in an asset library with metadata (source, photographer/credit, tags, topic,
-  dimensions, mime, checksum) and reused before any new fetch.
-- User image uploads: in this phase (per-site storage; quota TBD).
-- AI image generation: in this phase as a seam — OpenAI-images-compatible
-  adapter (`POST {base}/images/generations`), provider configurable in admin
-  settings, generated images land in the same asset library with metadata
-  (prompt, model) for reuse.
+  in the `Asset` library with metadata (source, provider, photographer/credit,
+  license + license URL, tags, dimensions, mime, sha256 checksum, search
+  query, prompt + model for AI) and reused before any new fetch. Files are
+  content-addressed under `uploads/media/<yyyy>/<mm>/<sha256>.<ext>` and
+  served via `/api/media/<id>` (immutable cache headers).
+- User image uploads: in this phase (`saveUploadAsset` + Asset.source=UPLOAD
+  ready; UI wiring next).
+- AI image generation: adapter shipped (`generateAiAsset` →
+  `POST {aiBaseUrl}/images/generations`, model default `glm-image`, Z.ai links
+  expire ~30 days so files are always downloaded); endpoint + model
+  configurable in `/admin/settings`.
 
-Build order: (1) `Asset` model + storage service + metadata, (2) user uploads
-per site, (3) Pexels adapter (search → download-or-hotlink → dedupe → library),
-(4) AI image adapter + generation hooks in the build pipeline, (5) wizard
-image preferences (stock vs AI vs user's own).
+Build order: (1) ✅ `Asset` model + storage service + metadata, (2) admin
+media library UI (search → grid → save) on the shipped
+`/api/admin/media/{search,save}` routes, (3) wizard/generator image sourcing
+(stock vs AI vs user uploads, reuse before fetch), (4) upload UI, (5) Pexels
+adapter when key issuance reopens.
 
 ## 1. Deployment strategy (Plesk) — NOW
 

@@ -24,7 +24,12 @@ export async function PUT(req: NextRequest) {
     aiBaseUrl?: string | null;
     aiApiKey?: string | null;
     aiModel?: string | null;
+    aiImageUrl?: string | null;
+    aiImageModel?: string | null;
     aiMaxTokensPerJob?: number;
+    pixabayApiKey?: string | null;
+    openverseClientId?: string | null;
+    openverseClientSecret?: string | null;
     umamiUrl?: string | null;
     umamiSiteId?: string | null;
     mockPayment?: boolean;
@@ -46,7 +51,12 @@ async function updateSettings(body: {
   aiBaseUrl?: string | null;
   aiApiKey?: string | null;
   aiModel?: string | null;
+  aiImageUrl?: string | null;
+  aiImageModel?: string | null;
   aiMaxTokensPerJob?: number;
+  pixabayApiKey?: string | null;
+  openverseClientId?: string | null;
+  openverseClientSecret?: string | null;
   umamiUrl?: string | null;
   umamiSiteId?: string | null;
   mockPayment?: boolean;
@@ -60,7 +70,12 @@ async function updateSettings(body: {
     aiBaseUrl: body.aiBaseUrl ?? null,
     aiApiKey: body.aiApiKey ?? null,
     aiModel: body.aiModel ?? null,
+    aiImageUrl: body.aiImageUrl ?? null,
+    aiImageModel: body.aiImageModel ?? null,
     aiMaxTokensPerJob: maxTokens,
+    pixabayApiKey: body.pixabayApiKey ?? null,
+    openverseClientId: body.openverseClientId ?? null,
+    openverseClientSecret: body.openverseClientSecret ?? null,
     umamiUrl: body.umamiUrl ?? null,
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,

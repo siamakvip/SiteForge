@@ -12,7 +12,12 @@ type SettingsPayload = {
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;
+  aiImageUrl: string;
+  aiImageModel: string;
   aiMaxTokensPerJob: number;
+  pixabayApiKey: string;
+  openverseClientId: string;
+  openverseClientSecret: string;
   umamiUrl: string;
   umamiSiteId: string;
   mockPayment: boolean;
@@ -22,7 +27,12 @@ const empty: SettingsPayload = {
   aiBaseUrl: "",
   aiApiKey: "",
   aiModel: "",
+  aiImageUrl: "",
+  aiImageModel: "",
   aiMaxTokensPerJob: 200000,
+  pixabayApiKey: "",
+  openverseClientId: "",
+  openverseClientSecret: "",
   umamiUrl: "",
   umamiSiteId: "",
   mockPayment: true,
@@ -71,7 +81,12 @@ export function AdminSettingsForm() {
           aiBaseUrl: form.aiBaseUrl || null,
           aiApiKey: form.aiApiKey || null,
           aiModel: form.aiModel || null,
+          aiImageUrl: form.aiImageUrl || null,
+          aiImageModel: form.aiImageModel || null,
           aiMaxTokensPerJob: Number(form.aiMaxTokensPerJob) || 200000,
+          pixabayApiKey: form.pixabayApiKey || null,
+          openverseClientId: form.openverseClientId || null,
+          openverseClientSecret: form.openverseClientSecret || null,
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
           mockPayment: form.mockPayment,
@@ -143,6 +158,43 @@ export function AdminSettingsForm() {
               value={form.aiMaxTokensPerJob}
               onChange={(e) => set("aiMaxTokensPerJob", Number(e.target.value))}
             />
+          </div>
+          <div>
+            <Label htmlFor="aiImageUrl">Image endpoint (optional)</Label>
+            <Input id="aiImageUrl" value={form.aiImageUrl ?? ""} onChange={(e) => set("aiImageUrl", e.target.value)} placeholder="https://api.z.ai/api/paas/v4/images/generations" />
+            <p className="mt-1 text-[11px] text-slate-500">Defaults to base URL + /images/generations</p>
+          </div>
+          <div>
+            <Label htmlFor="aiImageModel">Image model</Label>
+            <Input id="aiImageModel" value={form.aiImageModel ?? ""} onChange={(e) => set("aiImageModel", e.target.value)} placeholder="glm-image" />
+          </div>
+        </div>
+      </div>
+
+      {/* Stock images */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Stock images</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Openverse works without any key, but its anonymous quota is tiny —
+          register free credentials (instant, self-service) for reliable
+          limits. A free Pixabay key adds a second, higher-quality photo
+          source (pixabay.com/api/docs — key issuance is still open there,
+          unlike Pexels). Every image is downloaded once and cached in the
+          media library with its metadata.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="pixabayApiKey">Pixabay API key (optional)</Label>
+            <Input id="pixabayApiKey" type="password" value={form.pixabayApiKey ?? ""} onChange={(e) => set("pixabayApiKey", e.target.value)} placeholder="leave empty to use Openverse only" />
+          </div>
+          <div />
+          <div>
+            <Label htmlFor="openverseClientId">Openverse client ID (optional)</Label>
+            <Input id="openverseClientId" value={form.openverseClientId ?? ""} onChange={(e) => set("openverseClientId", e.target.value)} placeholder="api.openverse.org/v1/auth_tokens/register/" />
+          </div>
+          <div>
+            <Label htmlFor="openverseClientSecret">Openverse client secret</Label>
+            <Input id="openverseClientSecret" type="password" value={form.openverseClientSecret ?? ""} onChange={(e) => set("openverseClientSecret", e.target.value)} placeholder="…" />
           </div>
         </div>
       </div>

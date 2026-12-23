@@ -95,7 +95,18 @@ Once logged in, change email/password any time from **Dashboard → Settings**
   can leave a job stuck in RUNNING — check `/admin/jobs` and re-trigger from the
   site's plan page. The queue interface is BullMQ-ready; a Redis worker is the
   production hardening step.
-- **Backups**: back up `prisma/dev.db` (or the Postgres dump) and `storage/`.
+- **Media library (stock / AI images)**: images are cached under
+  `uploads/media/…` (content-addressed) and served through `/api/media/<id>`.
+  Provider keys live in `/admin/settings` → "Stock images": Openverse works
+  keyless (register free client credentials for reliable limits — the
+  anonymous quota is very small), an optional free Pixabay key adds a second
+  source. Pexels is not configurable right now because Pexels paused new API
+  key issuance (Dec 2026). AI image generation uses the AI gateway settings
+  (optional image endpoint + model, default `{aiBaseUrl}/images/generations`
+  with `glm-image`). **Back up `uploads/` together with the database** — the
+  `Asset` rows reference files in it.
+- **Backups**: back up `prisma/dev.db` (or the Postgres dump), `storage/` and
+  `uploads/`.
 - **Logs**: `log/` under the app root via Passenger; watch for AI gateway errors.
 - **Updates**: `git pull --ff-only origin dev` then `bash scripts/deploy.sh`
   (see the Updates section below).

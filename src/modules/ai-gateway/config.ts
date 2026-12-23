@@ -16,7 +16,14 @@ export type SystemSettings = {
   aiBaseUrl: string | null;
   aiApiKey: string | null;
   aiModel: string | null;
+  // Image generation (optional): explicit endpoint + model override.
+  aiImageUrl: string | null;
+  aiImageModel: string | null;
   aiMaxTokensPerJob: number;
+  // Stock image providers.
+  pixabayApiKey: string | null;
+  openverseClientId: string | null;
+  openverseClientSecret: string | null;
   umamiUrl: string | null;
   umamiSiteId: string | null;
   mockPayment: boolean;
