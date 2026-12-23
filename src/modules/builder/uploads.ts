@@ -13,22 +13,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/lib/db";
+import { ALLOWED_MIME, resolveUploadMime } from "./upload-mime";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_OPEN_UPLOADS_PER_USER = 8;
 
-// mime → file extension (also the response content-type when serving).
-const ALLOWED_MIME: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "application/pdf": ".pdf",
-};
-
-export function allowedMimeList(): string[] {
-  return Object.keys(ALLOWED_MIME);
-}
+export { resolveUploadMime };
 
 function storageDir(): string {
   // PROJECT ROOT — uploads module lives at src/modules/builder/uploads.ts
@@ -56,9 +46,9 @@ export type StoredUpload = {
  * row only — never on disk), and enforces the per-user cap.
  */
 export async function saveUpload(userId: string, file: File): Promise<StoredUpload> {
-  const mime = (file.type || "").toLowerCase();
+  const mime = resolveUploadMime(file.type, file.name);
+  if (!mime) throw new UploadValidationError("UPLOAD_TYPE_NOT_ALLOWED");
   const ext = ALLOWED_MIME[mime];
-  if (!ext) throw new UploadValidationError("UPLOAD_TYPE_NOT_ALLOWED");
   if (file.size <= 0) throw new UploadValidationError("UPLOAD_EMPTY");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadValidationError("UPLOAD_TOO_LARGE");
 

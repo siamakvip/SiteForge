@@ -28,6 +28,7 @@ import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import { commitSpec } from "@/modules/builder/versioning";
 import { validateAndRepairCoverage } from "@/modules/builder/coverage";
+import { readUpload } from "@/modules/builder/uploads";
 import { registerJobExecutor, withSiteLock } from "@/modules/jobs/queue";
 
 export const PLAN_PHASES: { key: string; label: string }[] = [
@@ -114,6 +115,41 @@ registerJobExecutor("PLAN", {
   },
 });
 
+/**
+ * Extract text from the site's uploaded txt/md reference files so the planner
+ * can actually use the user's material (production incident 2026-12-23: files
+ * were attached to the site row but their content never reached the model —
+ * "file as content" was cosmetic only). PDFs are NOT extracted (no parser in
+ * the dependency budget) — they still attach, but contribute no text.
+ * Caps: first 3 text files, 6000 chars each, 18000 total — keeps the plan
+ * prompt within a sane input budget alongside the intake JSON.
+ */
+const REFERENCE_MAX_FILES = 3;
+const REFERENCE_MAX_CHARS_PER_FILE = 6000;
+const REFERENCE_MAX_CHARS_TOTAL = 18000;
+
+export async function loadReferenceText(siteId: string, ownerId: string): Promise<string | null> {
+  const rows = await db.upload.findMany({
+    where: { siteId, mime: { in: ["text/plain", "text/markdown"] } },
+    orderBy: { createdAt: "asc" },
+    take: REFERENCE_MAX_FILES,
+  });
+  if (rows.length === 0) return null;
+  const parts: string[] = [];
+  let total = 0;
+  for (const row of rows) {
+    const file = await readUpload(row.id, { id: ownerId, role: "USER" });
+    if (!file) continue;
+    const text = file.bytes.toString("utf8").trim();
+    if (!text) continue;
+    const slice = text.slice(0, REFERENCE_MAX_CHARS_PER_FILE);
+    parts.push(`--- ${row.filename} ---\n${slice}${text.length > slice.length ? " …[truncated]" : ""}`);
+    total += slice.length;
+    if (total >= REFERENCE_MAX_CHARS_TOTAL) break;
+  }
+  return parts.length > 0 ? parts.join("\n\n") : null;
+}
+
 async function failPlanJob(job: BuildJobRow, code: PlanJobErrorCode, message: string) {
   const jobId = job.id;
   const siteId = job.siteId;
@@ -193,7 +229,16 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
 
   // Phase 3: content — the actual AI gateway call (real API may be slow here).
   await setPhase(jobId, 2, "RUNNING");
-  const rawSpec = await gatewayPlan(userId, siteId, intake, showcaseSpec);
+  // "File as content": uploaded txt/md text feeds the planner (null when the
+  // user attached none — the prompt stays identical to the pre-upload shape).
+  const referenceText = await loadReferenceText(siteId, userId).catch((e) => {
+    log.warn("plan-runner", "reference text extraction failed — planning without it", {
+      siteId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return null;
+  });
+  const rawSpec = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText);
   await setPhase(jobId, 2, "DONE");
 
   // Phase 4: finalize — REAL work: coverage repair (S1: every confirmed page

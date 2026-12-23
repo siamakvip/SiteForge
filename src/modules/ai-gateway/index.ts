@@ -26,11 +26,12 @@ import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
 import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
+import { effectiveMaxTokens, MAX_OUTPUT_TOKENS_HARD_CAP } from "./token-budget";
 import { log } from "@/lib/logger";
 
 export { QuotaExceededError };
 export { AiApiError, AiOutputInvalidError, MockDisabledError };
-export { extractJson };
+export { extractJson, effectiveMaxTokens };
 export { generateSiteSpec, planRevision, planContentType };
 export type { Intake };
 export type { SiteSpec, ChangePlanDiff };
@@ -64,6 +65,8 @@ export type ChatResult = {
   inputTokens: number;
   outputTokens: number;
   provider: string;
+  /** "stop" | "length" | … — "length" means the output was cut off mid-generation. */
+  finishReason?: string | null;
 };
 
 // Per-call timeout comes from admin settings (Setting.aiTimeoutMs, Phase 3)
@@ -153,6 +156,8 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       });
       throw new AiApiError(`AI API returned a non-JSON response (HTTP ${res.status})`);
     }
+    type OpenAiFinish = { finish_reason?: string | null };
+    const finishReason = (data.choices?.[0] as OpenAiFinish | undefined)?.finish_reason ?? null;
     const text = data.choices?.[0]?.message?.content ?? "";
     log.info("ai-gateway", "real API call ok", {
       purpose: args.purpose,
@@ -160,12 +165,14 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       durationMs: Date.now() - startedAt,
       inputTokens: data.usage?.prompt_tokens,
       outputTokens: data.usage?.completion_tokens,
+      finishReason,
     });
     return {
       text,
       inputTokens: data.usage?.prompt_tokens ?? estimateTokens(JSON.stringify(args.messages)),
       outputTokens: data.usage?.completion_tokens ?? estimateTokens(text),
       provider: settings.aiModel!,
+      finishReason,
     };
   } finally {
     clearTimeout(timer);
@@ -248,11 +255,27 @@ async function realOutputOrThrow<T>(
     return null;
   }
 
-  const parsed = extractJson(result.text);
+  let parsed = extractJson(result.text);
+  // Truncation self-heal: finish_reason="length" means the model hit the token
+  // cap mid-JSON (often after burning tokens on reasoning). One retry with a
+  // doubled cap — still bounded by the hard ceiling.
+  if (parsed === null && result.finishReason === "length" && args.maxTokens < MAX_OUTPUT_TOKENS_HARD_CAP) {
+    const retryTokens = Math.min(args.maxTokens * 2, MAX_OUTPUT_TOKENS_HARD_CAP);
+    log.warn("ai-gateway", "output truncated at max_tokens — retrying with a doubled cap", {
+      purpose,
+      maxTokens: args.maxTokens,
+      retryTokens,
+      outputTokens: result.outputTokens,
+    });
+    result = await chat({ userId, siteId, purpose, ...args, maxTokens: retryTokens });
+    parsed = extractJson(result.text);
+  }
   if (parsed === null) {
     log.error("ai-gateway", "no parsable JSON in real-API output", {
       purpose,
       head: result.text.slice(0, 120).replace(/\s+/g, " "),
+      finishReason: result.finishReason,
+      outputTokens: result.outputTokens,
     });
     throw new AiOutputInvalidError();
   }
@@ -269,7 +292,13 @@ async function realOutputOrThrow<T>(
 
 // ---------- purpose-level helpers ----------
 
-export async function gatewayPlan(userId: string, siteId: string | undefined, intake: Intake, showcaseSpec?: unknown): Promise<SiteSpec> {
+export async function gatewayPlan(
+  userId: string,
+  siteId: string | undefined,
+  intake: Intake,
+  showcaseSpec?: unknown,
+  referenceText?: string | null
+): Promise<SiteSpec> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
     const spec = await realOutputOrThrow(
@@ -278,10 +307,10 @@ export async function gatewayPlan(userId: string, siteId: string | undefined, in
       siteId,
       {
         jsonMode: true,
-        maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
+        maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
-          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null) },
+          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null, referenceText) },
         ],
       },
       (parsed) => sanitizeSpec(parsed)
@@ -321,7 +350,7 @@ export async function gatewayRevision(
       siteId,
       {
         jsonMode: true,
-        maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
+        maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "diff"),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
           { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList, recentMessages) },
@@ -354,7 +383,7 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
       siteId,
       {
         jsonMode: true,
-        maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
+        maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "diff"),
         messages: [
           { role: "system", content: EXTEND_SYSTEM },
           { role: "user", content: extendUserPrompt(spec, description) },
@@ -388,7 +417,7 @@ export async function gatewayBuildEnrich(userId: string, siteId: string, spec: S
       siteId,
       {
         jsonMode: true,
-        maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
+        maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
         messages: [
           { role: "system", content: BUILD_SYSTEM },
           { role: "user", content: JSON.stringify(spec) },

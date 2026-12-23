@@ -158,6 +158,9 @@ export function AdminSettingsForm() {
               value={form.aiMaxTokensPerJob}
               onChange={(e) => set("aiMaxTokensPerJob", Number(e.target.value))}
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Baseline only — plan/build calls are clamped to 12K–32K so a low value can never truncate multi-page sites.
+            </p>
           </div>
           <div>
             <Label htmlFor="aiTimeoutMs">Per-call timeout (ms)</Label>
@@ -229,9 +232,12 @@ export function AdminSettingsForm() {
               id="imageModel"
               value={form.imageModel ?? ""}
               onChange={(e) => set("imageModel", e.target.value)}
-              placeholder="gpt-image-1 / dall-e-3"
+              placeholder="glm-image (Z.ai) / gpt-image-1 (OpenAI)"
               disabled={form.imageProvider !== "openai"}
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Z.ai models (glm-image, cogview-*) automatically get the Z.ai request shape.
+            </p>
           </div>
           <div>
             <Label htmlFor="maxImagesPerBuild">Max images per build</Label>
