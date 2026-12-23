@@ -55,7 +55,8 @@ GLM, Kimi, DeepSeek, OpenAI, or any OpenAI-compatible router.
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module layout, contracts, roadmap
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module layout, contracts
+- [docs/ROADMAP.md](docs/ROADMAP.md) — development plan and feature backlog
 - [docs/SITESPEC.md](docs/SITESPEC.md) — the portable JSON site contract
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Plesk/Passenger test-server setup, PostgreSQL migration path
 

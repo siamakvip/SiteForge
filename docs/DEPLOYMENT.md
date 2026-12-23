@@ -80,54 +80,49 @@ request through `server.js`.
   production hardening step.
 - **Backups**: back up `prisma/dev.db` (or the Postgres dump) and `storage/`.
 - **Logs**: `log/` under the app root via Passenger; watch for AI gateway errors.
-- **Updates**:
-  ```bash
-  git fetch && git checkout dev && git pull
-  npm ci && npx prisma db push && npm run build
-  ```
-  then restart in Plesk.
+- **Updates**: `git pull --ff-only origin dev` then `bash scripts/deploy.sh`
+  (see the Updates section below).
 
 ## Updates
 
-Two supported paths. **Plesk's own git deploy task should stay DISABLED** — it
-exits with code 243 on this setup and can leave a half-deployed tree; the
-in-app updater replaces it.
+Primary path = **the standard Plesk pipeline** (pull + deploy script). The
+in-app updater stays as a status page / no-SSH fallback — see below.
 
-### A) One-click in-app updater (recommended, no SSH)
+### A) Plesk pipeline (recommended)
 
-Open `/admin/system` as an admin and press **Update now**. Requirements:
+1. **Pull** — either Plesk → Git extension (add the GitHub repo, press
+   *Update*, or enable auto-pull), or manually:
+   ```bash
+   cd /var/www/vhosts/<domain>/httpdocs
+   git fetch && git pull --ff-only origin dev
+   ```
+2. **Deploy** — run the repo's deploy script (idempotent, auto-detects
+   Plesk's Node):
+   ```bash
+   bash scripts/deploy.sh
+   ```
+   It does: `npm ci` → `npx prisma db push` → `npm run build` →
+   `touch tmp/restart.txt` (Passenger restarts by itself).
+3. Verify: `git log --oneline -1` shows the new commit and `/admin/system`
+   reports *up to date*.
 
-- The deployment directory must be a **git checkout of the public repo**
-  (`git remote -v` shows origin). The repo is public, so **no git credentials
-  are needed** — the updater only fetches/pulls.
-- The work tree should be clean; the updater pulls with `--ff-only`, so local
-  conflicting changes make the job fail (with the git output visible in the
-  live log). Re-deploy from a fresh clone if that happens.
+> Important: the build (`npm run build`) is what actually ships a new version
+> — a `git pull` alone changes nothing for Passenger. The "deploy actions"
+> field of Plesk's Git extension can run `bash scripts/deploy.sh` after every
+> pull, making it a true one-click pipeline. If Plesk's git task exits 243 on
+> your setup, do the pull manually and keep step 2 as-is.
 
-What it does (each step streams output to the live log):
+### B) In-app updater (fallback, no SSH)
 
-1. `git pull --ff-only origin dev`
-2. `npm ci`
-3. `npx prisma db push`
-4. `npm run build`
-5. `mkdir -p tmp && touch tmp/restart.txt`
+Open `/admin/system` as an admin. The page always shows **current vs remote
+commit** (whether the deployment is behind). Pressing **Update now** runs the
+same pipeline as `deploy.sh` in-process (git pull --ff-only → npm ci →
+prisma db push → next build → restart signal), streaming output to a live
+log. Requirements: git checkout of the public repo (no credentials needed —
+repo is public), clean work tree (`--ff-only` fails on local conflicts).
 
-The `tmp/restart.txt` file is the **Passenger restart signal**: when the file's
-mtime changes, Passenger restarts the Node app on its own — no Plesk click
-needed. (On Passenger versions without restart.txt support, just click
-**Restart app** in Plesk → Node.js after the job shows DONE; the file is
-harmless otherwise.) The deployment branch is `dev` (constant `UPDATE_BRANCH`
-in `src/modules/admin/system-update.ts`).
-
-### B) SSH fallback
-
-```bash
-cd siteforge
-git fetch && git checkout dev && git pull --ff-only
-npm ci && npx prisma db push && npm run build
-```
-
-then restart the app in Plesk (or `touch tmp/restart.txt`).
+Use this when you have no SSH handy; prefer path A on shared hosting (build
+memory/time limits are friendlier outside the Passenger process).
 
 ## Roadmap to production (cloud)
 
