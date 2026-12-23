@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/unit/*.test.ts",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "seed": "tsx prisma/seed.ts",
@@ -14,6 +15,7 @@
     "db:down": "bash scripts/db-down.sh",
     "db:migrate": "prisma migrate dev",
     "smoke:versioning": "tsx scripts/smoke-versioning.ts",
+    "smoke:mock": "tsx scripts/smoke-mock-kill-switch.ts",
     "verify:transfer": "tsx scripts/verify-transfer.ts",
     "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"
   },

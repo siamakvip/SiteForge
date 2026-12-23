@@ -25,3 +25,17 @@ export class AiOutputInvalidError extends Error {
     this.name = "AiOutputInvalidError";
   }
 }
+
+/**
+ * Mock generation was requested but the admin kill-switch (Setting.aiMockDisabled)
+ * forbids it. Surfaced to clients as `AI_MOCK_DISABLED` (HTTP 503) with a
+ * transparent message — production must never silently fall back to demo
+ * content (roadmap Phase 0, problem 5).
+ */
+export class MockDisabledError extends Error {
+  code = "AI_MOCK_DISABLED";
+  constructor(message = "AI generation is unavailable: no real AI provider is configured and the built-in sample generator is disabled. Please try again later.") {
+    super(message);
+    this.name = "MockDisabledError";
+  }
+}

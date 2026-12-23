@@ -55,7 +55,12 @@ src/
    it; the apply response carries `opsApplied` / `opsRejected`.
 4. **AiCall purposes** — exactly `plan | build | chat | extend`. Every AI call
    (mock or real) writes a ledger row; monthly usage is enforced against the
-   user's plan quota (`Free 50k / Starter 300k / Pro 1M`).
+   user's plan quota (`Free 50k / Starter 300k / Pro 1M`). Mock rows
+   (`provider = "mock"`) never consume quota — demo content is free — and are
+   refused with a transparent `AI_MOCK_DISABLED` (503) error when the admin
+   kill-switch (Settings → "Disable the built-in sample generator") is on.
+   Mock-generated sites show an honest "sample generator" banner to their
+   owner on the preview page.
 5. **AI provider** — OpenAI-compatible `chat/completions`. Provider, model,
    key live in the admin Settings singleton; swapping providers (GLM, Kimi,
    OpenAI, a router) is configuration, not code.
@@ -86,8 +91,17 @@ Wizard ──► ai-gateway(plan) ──► Site (PLANNING) + SiteVersion v1 (BU
   `npm run db:transfer -- <legacy.sqlite> [--dry-run]` migrates a Phase-A
   SQLite database (jsonb conversion + version-ledger bootstrap, idempotent,
   proven by `scripts/verify-transfer.ts`).
-- Smoke checks: `npm run smoke:versioning` (S3 mechanics, service level) and
-  `node scripts/e2e-smoke.mjs` (HTTP round-trip against a running dev server).
+- Tests & smoke checks:
+  - `npm test` — unit tests for `sanitizeSpec` / `sanitizeDiff` / `safeSlug`
+    (incl. Persian slugs) / `applyOps` / `extractJson`
+  - `npm run smoke:versioning` — S3 versioning mechanics, service level
+  - `npm run smoke:mock` — mock quota exemption + kill-switch reversibility
+  - `node scripts/e2e-smoke.mjs` — HTTP round-trip against a running dev
+    server (wizard → build → chat → apply → versions → restore, uploads,
+    Persian slugs)
+  - `npx tsx scripts/transfer-sqlite-to-pg.ts <file> --dry-run` +
+    `npx tsx scripts/verify-transfer.ts` — legacy data migration proof (run
+    the trio against a fresh `prisma migrate reset --skip-seed` database)
 
 ## Distribution path (when needed)
 

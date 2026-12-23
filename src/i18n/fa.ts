@@ -180,6 +180,7 @@ export const fa: Record<TranslationKey, string> = {
   "usage.of": "از",
   "usage.mockSplit": "محتوای دمو (ساختگی):",
   "usage.realTokens": "هوش مصنوعی واقعی",
+  "usage.mockFree": "محتوای دمو از سهمیه شما کم نمی‌کند",
 
   // ---------- Billing ----------
   "bill.title": "صورتحساب",

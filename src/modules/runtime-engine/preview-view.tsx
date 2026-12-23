@@ -131,8 +131,22 @@ export async function PreviewView({
 
   const uiLocale = await getLocale();
 
+  // Mock transparency (Phase 0, problem 5): when this site's content came from
+  // the deterministic sample generator, the owner sees an honest banner. The
+  // ledger row always exists for mock-generated sites (provider = "mock").
+  const mockGenerated = isOwner
+    ? (await db.aiCall.findFirst({ where: { siteId: site.id, provider: "mock" }, select: { id: true } })) !== null
+    : false;
+
   return (
     <>
+      {mockGenerated ? (
+        <div className="sticky top-0 z-40 border-b border-amber-400/25 bg-amber-500/[0.08] px-4 py-2 text-center text-xs font-medium text-amber-200 backdrop-blur">
+          {uiLocale === "fa"
+            ? "این محتوا با مولد نمونه‌ی داخلی ساخته شده است، نه هوش مصنوعی واقعی."
+            : "This content was produced by the built-in sample generator, not a real AI model."}
+        </div>
+      ) : null}
       <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${activePageSlug}` : activePageSlug} basePath={basePath} />
       {isOwner ? (
         <ChatPanel

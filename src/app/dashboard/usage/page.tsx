@@ -15,8 +15,10 @@ export default async function UsagePage() {
   const usage = await getUserMonthUsage(user.id);
   const numLocale = locale === "fa" ? "fa-IR" : "en-US";
 
-  const pct = usage.quota > 0 ? Math.round((usage.totalTokens / usage.quota) * 100) : 0;
-  const overQuota = usage.totalTokens > usage.quota;
+  // Quota accounting (Phase 0, problem 5): only REAL AI tokens are billable —
+  // mock tokens are shown separately below and never count against the quota.
+  const pct = usage.quota > 0 ? Math.round((usage.realTokens / usage.quota) * 100) : 0;
+  const overQuota = usage.realTokens > usage.quota;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -32,7 +34,7 @@ export default async function UsagePage() {
             <Zap className="h-3.5 w-3.5" /> {t("usage.total")}
           </div>
           <p className="mt-3 text-3xl font-extrabold text-white">
-            {formatNumber(usage.totalTokens, numLocale)}
+            {formatNumber(usage.realTokens, numLocale)}
             <span className="ms-2 text-sm font-medium text-slate-500">
               {t("usage.of")} {formatNumber(usage.quota, numLocale)}
             </span>
@@ -57,6 +59,8 @@ export default async function UsagePage() {
                   : null}
                 {" · "}
                 {t("usage.realTokens")}: {formatNumber(usage.realTokens, numLocale)}
+                {" · "}
+                {t("usage.mockFree")}
               </p>
             </div>
           ) : null}

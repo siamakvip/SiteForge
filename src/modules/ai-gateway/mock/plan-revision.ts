@@ -156,14 +156,14 @@ export function planRevision(
     });
   }
 
-  // 6. contact intent
+  // 6. contact intent — self-describing placeholders, never fabricated data
+  // (Phase 0, problem 12): the user is meant to replace these right away.
   if (wantsContact) {
-    const h = hashStr(userMessage + "contact");
     ops.push({
       type: "updateContact",
       params: {
-        phone: `+1 (555) ${h % 900 + 100}-${Math.floor(h / 13) % 9000 + 1000}`,
-        hours: locale === "fa" ? "شنبه تا پنج‌شنبه، ۹ تا ۱۸" : "Sat–Thu, 9:00–18:00",
+        phone: locale === "fa" ? "شماره تماس شما" : "Your phone number",
+        hours: locale === "fa" ? "ساعات کاری خود را وارد کنید" : "Your business hours",
       },
     });
   }

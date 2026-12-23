@@ -20,6 +20,8 @@ export type SystemSettings = {
   umamiUrl: string | null;
   umamiSiteId: string | null;
   mockPayment: boolean;
+  /** Kill-switch: refuse mock generation with a transparent error (Phase 0). */
+  aiMockDisabled: boolean;
 };
 
 export async function getSystemSettings() {

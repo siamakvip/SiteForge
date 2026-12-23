@@ -10,6 +10,9 @@
 //   → AiOutputInvalidError ("AI_OUTPUT_INVALID", HTTP 502). NEVER a silent
 //   mock fallback — users pay for the real model and must not be charged
 //   mock results.
+// - Mock generation never consumes the monthly quota (quota.ts ignores
+//   provider="mock" ledger rows) and is refused entirely when the admin
+//   kill-switch is on (MockDisabledError, "AI_MOCK_DISABLED", HTTP 503).
 // - Quota errors always propagate.
 
 import { db } from "@/lib/db";
@@ -22,10 +25,10 @@ import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
-import { AiApiError, AiOutputInvalidError } from "./errors";
+import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
 
 export { QuotaExceededError };
-export { AiApiError, AiOutputInvalidError };
+export { AiApiError, AiOutputInvalidError, MockDisabledError };
 export { extractJson };
 export { generateSiteSpec, planRevision, planContentType };
 export type { Intake };
@@ -79,6 +82,10 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
   if (!args.forceMock && isRealAiConfigured(settings)) {
     result = await callRealApi(args, settings!);
   } else {
+    // Kill-switch (Phase 0): when the admin disables mock generation, refuse
+    // with a transparent error instead of producing demo content — including
+    // the transport-failure fallback path (forceMock).
+    if (settings?.aiMockDisabled) throw new MockDisabledError();
     result = callMock(args);
   }
 

@@ -21,8 +21,11 @@ export class QuotaExceededError extends Error {
 }
 
 export async function getUserQuota(userId: string): Promise<{ used: number; quota: number; remaining: number }> {
+  // Mock rows (provider = "mock") are ledger bookkeeping only — the mock
+  // generator costs the platform nothing and demo content must never eat the
+  // user's real monthly quota (roadmap Phase 0, problem 5 / acceptance 4).
   const agg = await db.aiCall.aggregate({
-    where: { userId, createdAt: { gte: monthStart() } },
+    where: { userId, provider: { not: "mock" }, createdAt: { gte: monthStart() } },
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (agg._sum.inputTokens ?? 0) + (agg._sum.outputTokens ?? 0);

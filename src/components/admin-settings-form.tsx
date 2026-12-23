@@ -16,6 +16,7 @@ type SettingsPayload = {
   umamiUrl: string;
   umamiSiteId: string;
   mockPayment: boolean;
+  aiMockDisabled: boolean;
 };
 
 const empty: SettingsPayload = {
@@ -26,6 +27,7 @@ const empty: SettingsPayload = {
   umamiUrl: "",
   umamiSiteId: "",
   mockPayment: true,
+  aiMockDisabled: false,
 };
 
 export function AdminSettingsForm() {
@@ -75,6 +77,7 @@ export function AdminSettingsForm() {
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
           mockPayment: form.mockPayment,
+          aiMockDisabled: form.aiMockDisabled,
         }),
       });
       if (res.ok) {
@@ -145,6 +148,30 @@ export function AdminSettingsForm() {
             />
           </div>
         </div>
+        <label className="mt-5 flex cursor-pointer items-start gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.aiMockDisabled}
+            onClick={() => set("aiMockDisabled", !form.aiMockDisabled)}
+            className={cn(
+              "relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors",
+              form.aiMockDisabled ? "bg-red-500/70" : "bg-white/10"
+            )}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                form.aiMockDisabled ? "start-[22px]" : "start-0.5"
+              }`}
+            />
+          </button>
+          <span className="text-sm text-slate-300">
+            Disable the built-in sample generator (mock kill-switch).
+            <span className="mt-1 block text-xs text-slate-500">
+              When on, AI jobs fail with a transparent error instead of producing demo content while no real AI provider is configured. Mock calls never consume user quota either way.
+            </span>
+          </span>
+        </label>
       </div>
 
       {/* Umami */}

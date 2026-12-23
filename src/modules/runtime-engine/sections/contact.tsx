@@ -29,6 +29,17 @@ export function Contact({ section, spec }: { section: SiteSpecSection; spec: Sit
             <p className="mt-2 text-sm font-medium">{value}</p>
           </div>
         ))}
+        {rows.length === 0 ? (
+          // Mock-generated sites leave contact fields empty on purpose (no
+          // fabricated data) — show an honest hint instead of an empty block.
+          <div className="rounded-2xl p-5 sm:col-span-2" style={{ background: hexAlpha(spec.brand.colors.muted, 0.06), border: `1px dashed ${hexAlpha(spec.brand.colors.muted, 0.3)}` }}>
+            <p className="text-sm" style={{ color: spec.brand.colors.muted }}>
+              {spec.locale === "fa"
+                ? "اطلاعات تماس هنوز ثبت نشده است — ایمیل، تلفن و نشانی را از مدیریت محتوا یا چت ویرایش اضافه کنید."
+                : "Contact details are not set yet — add your email, phone and address from the content manager or the edit chat."}
+            </p>
+          </div>
+        ) : null}
       </div>
       <form className="mx-auto mt-8 max-w-3xl rounded-2xl p-6" style={{ background: spec.brand.colors.surface, border: `1px solid ${hexAlpha(spec.brand.colors.muted, 0.16)}` }} action="#" method="post">
         <div className="grid gap-4 sm:grid-cols-2">

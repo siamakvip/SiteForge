@@ -251,6 +251,10 @@ model Setting {
   umamiUrl    String?
   umamiSiteId String?
   mockPayment Boolean @default(true)
+  // Kill-switch (Phase 0, problem 5): when true, the deterministic mock
+  // generators are refused everywhere with a transparent AI_MOCK_DISABLED
+  // error instead of silently producing demo content.
+  aiMockDisabled Boolean @default(false)
   updatedAt DateTime @updatedAt
 }
 

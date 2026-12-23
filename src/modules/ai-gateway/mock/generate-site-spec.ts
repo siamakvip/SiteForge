@@ -1063,6 +1063,9 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
   }
 
   // CONTACT
+  // Contact fields are left EMPTY on purpose (Phase 0, problem 12): fabricated
+  // phone numbers / addresses looked real but were fake. The contact section
+  // renders an explicit hint for empty fields instead.
   if (has("contact")) {
     addPage("contact", [
       {
@@ -1070,10 +1073,10 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
         props: {
           title: L(knownLabels.contact),
           subtitle: L(tpl.contactSub),
-          email: `hello@${(intake.customDomain || brandName.toLowerCase().replace(/[^a-z0-9]+/g, "") || "site").slice(0, 24)}.com`,
-          phone: `+1 (555) ${String(hashStr(intake.siteName + type) % 900 + 100)}-${String(hashStr(intake.siteName + "p") % 9000 + 1000)}`,
-          address: locale === "fa" ? "خیابان اصلی، پلاک ۱۲، طبقه دوم" : "12 Main Street, Second Floor",
-          hours: locale === "fa" ? "شنبه تا پنج‌شنبه، ۹ تا ۱۸" : "Sat–Thu, 9:00–18:00",
+          email: "",
+          phone: "",
+          address: "",
+          hours: "",
         },
       },
     ]);
@@ -1158,7 +1161,6 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
           title: locale === "fa" ? "ارتباط" : "Connect",
           links: [
             { label: locale === "fa" ? "تماس با ما" : "Contact", href: has("contact") ? "/contact" : "#" },
-            { label: "Email", href: `mailto:hello@${(intake.customDomain || "site").replace(/[^a-z0-9.-]/g, "")}` },
             { label: locale === "fa" ? "شبکه‌های اجتماعی" : "Social", href: "#" },
           ],
         },

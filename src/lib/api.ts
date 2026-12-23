@@ -37,6 +37,8 @@ const STATUS_BY_ERROR: Record<string, number> = {
   TICKET_JOB_NOT_FOUND: 404,
   // Real AI output could not be parsed into a valid spec/diff.
   AI_OUTPUT_INVALID: 502,
+  // Mock kill-switch active and no real AI provider configured (Phase 0).
+  AI_MOCK_DISABLED: 503,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */

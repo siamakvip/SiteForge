@@ -179,6 +179,7 @@ export const en = {
   "usage.of": "of",
   "usage.mockSplit": "Demo (mock) content:",
   "usage.realTokens": "Real AI",
+  "usage.mockFree": "demo content does not consume your quota",
 
   // ---------- Billing ----------
   "bill.title": "Billing",

@@ -10,7 +10,7 @@ export async function GET() {
   try {
     return ok({ settings: await getSystemSettings() });
   } catch (e) {
-    // e.g. missing tables or unwritable SQLite file — surface the cause
+    // e.g. missing tables or DB permission problems — surface the cause
     console.error("[admin/settings] GET failed:", e);
     return errorResponse(e);
   }
@@ -28,12 +28,13 @@ export async function PUT(req: NextRequest) {
     umamiUrl?: string | null;
     umamiSiteId?: string | null;
     mockPayment?: boolean;
+    aiMockDisabled?: boolean;
   } | null;
 
   if (!body) return bad("Invalid payload.");
 
-  // NOTE: wrapped so that infrastructure failures (SQLite readonly, missing
-  // table, disk full…) reach the admin UI as a readable toast message.
+  // NOTE: wrapped so that infrastructure failures (DB permission errors,
+  // missing table, disk full…) reach the admin UI as a readable toast message.
   try {
     return ok({ settings: await updateSettings(body) });
   } catch (e) {
@@ -50,6 +51,7 @@ async function updateSettings(body: {
   umamiUrl?: string | null;
   umamiSiteId?: string | null;
   mockPayment?: boolean;
+  aiMockDisabled?: boolean;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
@@ -64,5 +66,6 @@ async function updateSettings(body: {
     umamiUrl: body.umamiUrl ?? null,
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,
+    aiMockDisabled: body.aiMockDisabled ?? false,
   });
 }
