@@ -10,6 +10,7 @@ import {
   Globe,
   LayoutDashboard,
   LayoutTemplate,
+  LifeBuoy,
   RefreshCw,
   Settings,
   Users,
@@ -29,6 +30,7 @@ const icons = {
   template: LayoutTemplate,
   activity: Activity,
   refresh: RefreshCw,
+  ticket: LifeBuoy,
 } as const;
 
 export type NavItem = { href: string; label: string; icon: keyof typeof icons };

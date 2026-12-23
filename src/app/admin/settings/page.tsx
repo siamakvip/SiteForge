@@ -1,8 +1,9 @@
 import { requirePageAdmin } from "@/lib/auth";
 import { AdminSettingsForm } from "@/components/admin-settings-form";
+import { SettingsForms } from "@/components/settings-forms";
 
 export default async function AdminSettingsPage() {
-  await requirePageAdmin();
+  const admin = await requirePageAdmin();
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
@@ -12,6 +13,10 @@ export default async function AdminSettingsPage() {
         </p>
       </div>
       <AdminSettingsForm />
+      <div className="border-t border-line pt-6">
+        <h2 className="mb-4 text-lg font-semibold text-white">Your admin account</h2>
+        <SettingsForms locale={admin.locale} user={{ name: admin.name, email: admin.email }} />
+      </div>
     </div>
   );
 }

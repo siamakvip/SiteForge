@@ -26,6 +26,9 @@ const STATUS_BY_ERROR: Record<string, number> = {
   PLAN_IN_PROGRESS: 409,
   BUILD_NOT_ALLOWED: 403,
   USER_NOT_FOUND: 404,
+  TICKET_NOT_FOUND: 404,
+  INVALID_TICKET_STATUS: 400,
+  TICKET_JOB_NOT_FOUND: 404,
   // Real AI output could not be parsed into a valid spec/diff.
   AI_OUTPUT_INVALID: 502,
 };
