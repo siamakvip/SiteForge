@@ -26,6 +26,7 @@ import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
 import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
+import { log } from "@/lib/logger";
 
 export { QuotaExceededError };
 export { AiApiError, AiOutputInvalidError, MockDisabledError };
@@ -65,7 +66,9 @@ export type ChatResult = {
   provider: string;
 };
 
-const TIMEOUT_MS = 120_000;
+// Per-call timeout comes from admin settings (Setting.aiTimeoutMs, Phase 3)
+// with this floor as fallback for rows predating the column.
+const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
  * Core gateway call.
@@ -117,7 +120,8 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
   if (args.jsonMode) body.response_format = { type: "json_object" };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), settings.aiTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const startedAt = Date.now();
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",
@@ -143,12 +147,20 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       data = JSON.parse(raw) as OpenAiEnvelope;
     } catch {
       // First ~120 chars of the raw body go to SERVER LOGS ONLY — never to users.
-      console.error(
-        `[ai-gateway] non-JSON response from AI API (HTTP ${res.status}): ${raw.slice(0, 120).replace(/\s+/g, " ")}`
-      );
+      log.error("ai-gateway", "non-JSON response from AI API", {
+        httpStatus: res.status,
+        head: raw.slice(0, 120).replace(/\s+/g, " "),
+      });
       throw new AiApiError(`AI API returned a non-JSON response (HTTP ${res.status})`);
     }
     const text = data.choices?.[0]?.message?.content ?? "";
+    log.info("ai-gateway", "real API call ok", {
+      purpose: args.purpose,
+      model: settings.aiModel,
+      durationMs: Date.now() - startedAt,
+      inputTokens: data.usage?.prompt_tokens,
+      outputTokens: data.usage?.completion_tokens,
+    });
     return {
       text,
       inputTokens: data.usage?.prompt_tokens ?? estimateTokens(JSON.stringify(args.messages)),
@@ -229,25 +241,27 @@ async function realOutputOrThrow<T>(
     if (e instanceof QuotaExceededError) throw e;
     if (e instanceof AiOutputInvalidError) throw e;
     // AiApiError (or unexpected transport failure) → mock fallback downstream.
-    console.error(
-      `[ai-gateway] ${purpose}: real API call failed — using mock fallback:`,
-      e instanceof Error ? e.message : e
-    );
+    log.warn("ai-gateway", "real API call failed — using mock fallback", {
+      purpose,
+      error: e instanceof Error ? e.message : String(e),
+    });
     return null;
   }
 
   const parsed = extractJson(result.text);
   if (parsed === null) {
-    console.error(
-      `[ai-gateway] ${purpose}: no parsable JSON in real-API output — head: ${result.text.slice(0, 120).replace(/\s+/g, " ")}`
-    );
+    log.error("ai-gateway", "no parsable JSON in real-API output", {
+      purpose,
+      head: result.text.slice(0, 120).replace(/\s+/g, " "),
+    });
     throw new AiOutputInvalidError();
   }
   const sanitized = sanitize(parsed);
   if (!sanitized) {
-    console.error(
-      `[ai-gateway] ${purpose}: JSON extracted but failed ${purpose === "build" || purpose === "plan" ? "sanitizeSpec" : "sanitizeDiff"} validation — head: ${result.text.slice(0, 120).replace(/\s+/g, " ")}`
-    );
+    log.error("ai-gateway", "JSON extracted but failed validation", {
+      purpose,
+      head: result.text.slice(0, 120).replace(/\s+/g, " "),
+    });
     throw new AiOutputInvalidError();
   }
   return sanitized;

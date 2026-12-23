@@ -8,11 +8,13 @@ on:
 
 jobs:
   build:
-    name: Migrate, Typecheck & Build
+    name: Migrate, Typecheck, Build + Acceptance E2E (S1–S4)
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/siteforge_ci"
       AUTH_SECRET: "ci-only-secret-not-used-in-production"
+      JOB_WORKER: inline
+      LOG_FORMAT: json
     services:
       postgres:
         image: postgres:16-alpine
@@ -45,8 +47,35 @@ jobs:
       - name: Prisma migrate deploy (validate migration history)
         run: npx prisma migrate deploy
 
+      - name: Unit tests
+        run: npm test
+
       - name: Typecheck
         run: npm run typecheck
 
       - name: Build
         run: npm run build
+
+      # ---- Automated acceptance scenarios (roadmap Phase 3, criterion 3):
+      # S1/S2 → e2e-phase1, S3/S4 → e2e-phase2, queue/load/gateway → phase3.
+      - name: Seed (plans + admin)
+        run: npm run seed
+
+      - name: Start app (inline worker)
+        run: |
+          npm start &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/auth/me || true)
+            if [ "$code" = "200" ]; then echo "app ready"; exit 0; fi
+            sleep 1
+          done
+          echo "app did not become ready" && exit 1
+
+      - name: E2E — phase 1 (S1 complete pages, S2 chat)
+        run: node scripts/e2e-phase1.mjs
+
+      - name: E2E — phase 2 (S3 versions, S4 images)
+        run: node scripts/e2e-phase2.mjs
+
+      - name: E2E — phase 3 (queue sweep, 10x load, gateway fake server)
+        run: npx tsx scripts/e2e-phase3.mjs
