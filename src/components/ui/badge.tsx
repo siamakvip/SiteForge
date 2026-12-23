@@ -6,6 +6,7 @@ const tones: Record<string, string> = {
   BUILDING: "border-cyan-400/25 bg-cyan-500/10 text-cyan-300",
   READY: "border-emerald-400/25 bg-emerald-500/10 text-emerald-300",
   FAILED: "border-red-400/25 bg-red-500/10 text-red-300",
+  DELETED: "border-slate-400/25 bg-slate-500/10 text-slate-400 line-through",
   ACTIVE: "border-emerald-400/25 bg-emerald-500/10 text-emerald-300",
   CANCELED: "border-slate-400/25 bg-slate-500/10 text-slate-300",
   PAST_DUE: "border-amber-400/25 bg-amber-500/10 text-amber-300",

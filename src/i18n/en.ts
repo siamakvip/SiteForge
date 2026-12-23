@@ -161,6 +161,7 @@ export const en = {
   "status.BUILDING": "Building",
   "status.READY": "Ready",
   "status.FAILED": "Failed",
+  "status.DELETED": "Deleted",
 
   // ---------- Subscription status ----------
   "sub.ACTIVE": "Active",
@@ -387,6 +388,11 @@ export const en = {
   "sites.progress": "Progress",
   "sites.preview": "Preview",
   "sites.content": "Content",
+  "sites.delete": "Delete",
+  "sites.deleteTitle": "Delete this site?",
+  "sites.deleteBody": "The site disappears from your dashboard and stops counting toward your plan's site limit. Its data is kept — an admin can restore it later.",
+  "sites.deleteConfirm": "Delete site",
+  "sites.deleteDone": "Site deleted.",
 
   // ---------- Revision chat ----------
   "chat.title": "AI Chat",

@@ -7,6 +7,49 @@ export async function listPlans() {
   return db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } });
 }
 
+// ---------- effective limits (management essentials) ----------
+
+export type EffectiveLimits = {
+  /** Max simultaneously active (non-deleted) sites the user may own. */
+  sitesLimit: number;
+  /** Monthly AI token (credit) allowance enforced by the gateway quota. */
+  tokenQuota: number;
+  planName: string;
+  /** Where each limit comes from — "override" beats "plan". */
+  sitesLimitSource: "plan" | "override";
+  tokenQuotaSource: "plan" | "override";
+};
+
+/**
+ * The one authoritative place where per-user limits are computed.
+ * Precedence: User.sitesLimitOverride / User.tokenQuotaOverride (admin-set)
+ * over the active plan's sitesLimit / agentTokenQuota; plan-less users fall
+ * back to the Free defaults. Every enforcement point (site creation, quota,
+ * usage dashboard, admin detail) MUST read through this helper.
+ */
+export async function getEffectiveLimits(userId: string): Promise<EffectiveLimits> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { sitesLimitOverride: true, tokenQuotaOverride: true },
+  });
+  const sub = await getCurrentSubscription(userId);
+  const planSitesLimit = sub?.plan.sitesLimit ?? 1;
+  const planTokenQuota = sub?.plan.agentTokenQuota ?? DEFAULT_FREE_TOKEN_QUOTA;
+
+  const sitesLimit = user?.sitesLimitOverride ?? planSitesLimit;
+  const tokenQuota = user?.tokenQuotaOverride ?? planTokenQuota;
+  return {
+    sitesLimit,
+    tokenQuota,
+    planName: sub?.plan.name ?? "Free",
+    sitesLimitSource: user?.sitesLimitOverride != null ? "override" : "plan",
+    tokenQuotaSource: user?.tokenQuotaOverride != null ? "override" : "plan",
+  };
+}
+
+/** Free-plan fallback (kept in sync with ai-gateway/quota DEFAULT_QUOTA). */
+const DEFAULT_FREE_TOKEN_QUOTA = 50_000;
+
 export async function getPlanBySlug(slug: string) {
   return db.plan.findUnique({ where: { slug } });
 }

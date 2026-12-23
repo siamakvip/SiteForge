@@ -25,6 +25,10 @@ const STATUS_BY_ERROR: Record<string, number> = {
   BUILD_IN_PROGRESS: 409,
   PLAN_IN_PROGRESS: 409,
   BUILD_NOT_ALLOWED: 403,
+  // Management essentials (soft delete + per-user limits)
+  SITE_DELETED: 409,
+  SITE_NOT_DELETED: 400,
+  INVALID_LIMIT: 400,
   VERSION_NOT_FOUND: 404,
   USER_NOT_FOUND: 404,
   // Upload pipeline (Phase 0)

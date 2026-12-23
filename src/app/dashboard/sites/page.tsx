@@ -4,14 +4,17 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { statusKey } from "@/i18n/client";
+import { DeleteSiteButton } from "@/components/delete-site-button";
 import { Eye, ExternalLink, FileText, History } from "lucide-react";
 import Link from "next/link";
 
 export default async function SitesPage() {
   const user = await requirePageUser();
   const { t, locale } = await getT();
+  // Management essentials: soft-deleted sites are invisible to the owner —
+  // they 404 on every owner route and don't count toward the plan limit.
   const sites = await db.site.findMany({
-    where: { ownerId: user.id },
+    where: { ownerId: user.id, status: { not: "DELETED" } },
     orderBy: { createdAt: "desc" },
   });
 
@@ -121,6 +124,7 @@ export default async function SitesPage() {
                             </Link>
                           )
                         ) : null}
+                        <DeleteSiteButton siteId={s.id} locale={locale} />
                       </div>
                     </td>
                   </tr>

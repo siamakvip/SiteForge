@@ -111,3 +111,54 @@ purge is provider-blind on purpose.
 | 3. S1–S4 automated in CI | CI runs `e2e-phase1/2/3` on every push (see `.github/workflows/ci.yml`) |
 | 4. fake-server gateway test: mock fallback only on transport errors; invalid JSON = `AI_OUTPUT_INVALID` | `scripts/e2e-phase3.mjs` section D |
 | 5. regression | phase1/phase2 smokes stay green |
+
+## 7. Management essentials (soft delete + per-user limits)
+
+### Soft delete — what "delete" really does
+
+Deleting a site (owner: `DELETE /api/sites/{id}`; admin: sites panel) is
+**soft**: `Site.status → DELETED`, `deletedAt` stamped, `published → false`.
+Nothing is removed — spec, versions, chat, media assets and job history all
+stay, so the site is restorable from `/admin/sites` (Restore button).
+
+Effects to remember when debugging "where did the site go":
+
+- The **owner** loses all access instantly — every owner route and the
+  preview return `SITE_NOT_FOUND`/404 (`getSiteForOwnerOrAdmin` hides
+  DELETED sites from non-admins).
+- The site **stops counting** toward the owner's plan site limit, dashboard
+  stats and the admin users table (`_count` filters `status != DELETED`).
+- **Queued** build/plan jobs are cancelled at delete time
+  (`resultJson = { error: "SITE_DELETED" }`). A job already **RUNNING**
+  finishes but its result is discarded without a version commit or status
+  flip (`runner.ts` / `plan-runner.ts` deleted-site guards) — a late job can
+  never resurrect a deleted site.
+- Publishing a deleted site is refused (`SITE_DELETED`); restore first.
+
+Restore (admin-only): `PATCH /api/admin/sites { siteId, action: "restore" }`
+→ status `READY` (spec exists) or `DRAFT` (plan never finished), `deletedAt`
+cleared, still unpublished — republishing is a deliberate act.
+
+### Per-user limits (admin overrides)
+
+`/admin/users → click a user → Limits & credits`:
+
+| Field | Column | NULL means |
+|---|---|---|
+| Free sites | `User.sitesLimitOverride` | follow the active plan `sitesLimit` |
+| AI tokens / month | `User.tokenQuotaOverride` | follow the active plan `agentTokenQuota` |
+
+- One source of truth: `billing.getEffectiveLimits(userId)` — used by site
+  creation, the gateway quota gate and the usage dashboard alike. Overrides
+  take effect immediately, no restart.
+- `0` is legal (e.g. block new sites without suspending). Negative /
+  non-integer values are refused (`INVALID_LIMIT`).
+- API: `PATCH /api/admin/users { userId, action: "setLimits", sitesLimit,
+  tokenQuota }` — send `null` to clear an override ("Use plan" button).
+
+### Acceptance proof
+
+`npm run smoke:management` (`scripts/e2e-management.mjs`) — 39 checks across
+owner/admin soft delete, restore, guard rails (no build/publish/chat on
+deleted sites, queued jobs cancelled) and per-user overrides (effective
+values, negative refused, clear → back to plan).

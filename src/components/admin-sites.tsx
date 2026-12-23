@@ -11,6 +11,7 @@ type AdminSiteRow = {
   name: string;
   status: string;
   published: boolean;
+  deletedAt: string | null;
   createdAt: string;
   ownerId: string;
   slug: string;
@@ -22,6 +23,8 @@ export function AdminSitesPanel() {
   const [loadError, setLoadError] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [showDeleted, setShowDeleted] = useState(true);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -63,8 +66,37 @@ export function AdminSitesPanel() {
     }
   }
 
+  // Management essentials: undo a soft delete — the site returns to READY
+  // (or DRAFT if it never finished planning), still unpublished.
+  async function restore(siteId: string) {
+    setRestoringId(siteId);
+    try {
+      await fetch("/api/admin/sites", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteId, action: "restore" }),
+      });
+      await load();
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
+  const visible = (sites ?? []).filter((s) => showDeleted || s.status !== "DELETED");
+
   return (
     <>
+      <div className="flex items-center justify-between pb-4">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+          <input
+            type="checkbox"
+            checked={showDeleted}
+            onChange={(e) => setShowDeleted(e.target.checked)}
+            className="h-4 w-4 rounded border-line bg-white/5 accent-indigo-500"
+          />
+          Show deleted sites ({(sites ?? []).filter((s) => s.status === "DELETED").length})
+        </label>
+      </div>
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/60">
         {sites === null ? (
           loadError ? (
@@ -93,9 +125,16 @@ export function AdminSitesPanel() {
                 </tr>
               </thead>
               <tbody>
-                {sites.map((s) => (
+                {visible.map((s) => (
                   <tr key={s.id} className="border-b border-line/60 transition-colors last:border-0 hover:bg-white/[0.02]">
-                    <td className="px-5 py-3.5 font-medium text-white">{s.name}</td>
+                    <td className="px-5 py-3.5 font-medium text-white">
+                      {s.name}
+                      {s.status === "DELETED" && s.deletedAt ? (
+                        <span className="ms-2 text-xs font-normal text-slate-500">
+                          deleted {formatDate(new Date(s.deletedAt), "en")}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-5 py-3.5 text-slate-400">{s.ownerEmail}</td>
                     <td className="px-5 py-3.5">
                       <Badge tone={s.status}>{s.status}</Badge>
@@ -131,14 +170,46 @@ export function AdminSitesPanel() {
                             View
                           </a>
                         ) : null}
-                        <Button size="sm" variant="danger" onClick={() => setConfirmId(s.id)}>
-                          <Trash2 className="h-3.5 w-3.5" /> Delete
-                        </Button>
+                        {s.status === "DELETED" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => restore(s.id)}
+                            disabled={restoringId === s.id}
+                          >
+                            {restoringId === s.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : null}
+                            Restore
+                          </Button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={s.published}
+                              aria-label={`Toggle published for ${s.name}`}
+                              onClick={() => togglePublished(s)}
+                              className={`relative h-6 w-11 rounded-full transition-colors ${
+                                s.published ? "bg-emerald-500/70" : "bg-white/10"
+                              }`}
+                            >
+                              <span
+                                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                                  s.published ? "start-[22px]" : "start-0.5"
+                                }`}
+                              />
+                            </button>
+                            <Button size="sm" variant="danger" onClick={() => setConfirmId(s.id)}>
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
                 ))}
-                {sites.length === 0 ? (
+                {visible.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-500">
                       No sites yet.
@@ -167,7 +238,9 @@ export function AdminSitesPanel() {
               </button>
             </div>
             <p className="mt-2 text-sm text-slate-400">
-              This permanently removes the site and its build jobs. This cannot be undone.
+              The site is soft-deleted: it disappears from its owner's dashboard, stops counting
+              toward their plan limit, and its data is kept. You can restore it from this panel at
+              any time.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirmId(null)}>

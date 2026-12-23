@@ -2,6 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { getEffectiveLimits } from "@/modules/billing/billing-service";
 
 // Service errors are thrown as bare Error codes; route handlers map them to
 // HTTP responses (see src/lib/api.ts STATUS_BY_ERROR and route-level maps).
@@ -110,7 +111,9 @@ export async function listUsers(q?: string) {
       role: true,
       suspended: true,
       createdAt: true,
-      _count: { select: { sites: true } },
+      // Management essentials: soft-deleted sites don't count as the user's
+      // sites (filtered relation count, Prisma ≥ 4.16).
+      _count: { select: { sites: { where: { status: { not: "DELETED" } } } } },
     },
   });
 }
@@ -145,6 +148,40 @@ export async function setUserRole(
   });
 }
 
+/**
+ * Admin-set per-user limits (management essentials). Passing null clears the
+ * override (the user falls back to their active plan). Values must be
+ * non-negative integers; 0 is legal (e.g. sitesLimitOverride = 0 blocks new
+ * sites without suspending the account).
+ */
+export async function setUserLimits(
+  userId: string,
+  limits: { sitesLimit?: number | null; tokenQuota?: number | null }
+) {
+  const target = await db.user.findUnique({ where: { id: userId } });
+  if (!target) throw new Error("USER_NOT_FOUND");
+
+  const data: { sitesLimitOverride?: number | null; tokenQuotaOverride?: number | null } = {};
+  if (limits.sitesLimit !== undefined) {
+    if (limits.sitesLimit !== null && (!Number.isInteger(limits.sitesLimit) || limits.sitesLimit < 0)) {
+      throw new Error("INVALID_LIMIT");
+    }
+    data.sitesLimitOverride = limits.sitesLimit;
+  }
+  if (limits.tokenQuota !== undefined) {
+    if (limits.tokenQuota !== null && (!Number.isInteger(limits.tokenQuota) || limits.tokenQuota < 0)) {
+      throw new Error("INVALID_LIMIT");
+    }
+    data.tokenQuotaOverride = limits.tokenQuota;
+  }
+
+  return db.user.update({
+    where: { id: userId },
+    data,
+    select: { id: true, sitesLimitOverride: true, tokenQuotaOverride: true },
+  });
+}
+
 export async function getUserDetail(userId: string) {
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -156,6 +193,8 @@ export async function getUserDetail(userId: string) {
       suspended: true,
       locale: true,
       createdAt: true,
+      sitesLimitOverride: true,
+      tokenQuotaOverride: true,
       sites: {
         orderBy: { createdAt: "desc" },
         select: { id: true, name: true, status: true, published: true, createdAt: true },
@@ -170,11 +209,23 @@ export async function getUserDetail(userId: string) {
     _count: true,
   });
 
+  // Effective limits + plan defaults for the admin limits editor.
+  const limits = await getEffectiveLimits(userId);
+  const activeSites = user.sites.filter((s) => s.status !== "DELETED").length;
+
   return {
-    user,
+    user: { ...user, sites: user.sites },
     usage: {
       tokens: (usage._sum.inputTokens ?? 0) + (usage._sum.outputTokens ?? 0),
       calls: usage._count,
+    },
+    limits: {
+      sitesLimit: limits.sitesLimit,
+      tokenQuota: limits.tokenQuota,
+      planName: limits.planName,
+      sitesLimitSource: limits.sitesLimitSource,
+      tokenQuotaSource: limits.tokenQuotaSource,
+      activeSites,
     },
   };
 }

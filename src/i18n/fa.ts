@@ -162,6 +162,7 @@ export const fa: Record<TranslationKey, string> = {
   "status.BUILDING": "در حال ساخت",
   "status.READY": "آماده",
   "status.FAILED": "ناموفق",
+  "status.DELETED": "حذف‌شده",
 
   // ---------- Subscription status ----------
   "sub.ACTIVE": "فعال",
@@ -387,6 +388,11 @@ export const fa: Record<TranslationKey, string> = {
   "sites.progress": "پیشرفت",
   "sites.preview": "پیش‌نمایش",
   "sites.content": "محتوا",
+  "sites.delete": "حذف",
+  "sites.deleteTitle": "این سایت حذف شود؟",
+  "sites.deleteBody": "سایت از داشبورد شما محو می‌شود و دیگر در شمارش سقف سایت‌های پلن‌تان حساب نمی‌شود. داده‌ها نگه داشته می‌شوند — مدیر بعداً می‌تواند آن را برگرداند.",
+  "sites.deleteConfirm": "حذف سایت",
+  "sites.deleteDone": "سایت حذف شد.",
 
   // ---------- Revision chat ----------
   "chat.title": "گفت‌وگو با هوش مصنوعی",

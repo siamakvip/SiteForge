@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { deleteSite, getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { softDeleteSite, getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
 
 /** Site metadata for owner/admin (no spec payload — use the page data for that). */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -36,7 +36,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const { id } = await params;
-    await deleteSite(id, guard.user);
+    // Soft delete (management essentials): status → DELETED, data kept, the
+    // owner's site count drops; an admin can restore the site later.
+    await softDeleteSite(id, guard.user);
     return ok({ success: true });
   } catch (e) {
     return errorResponse(e);

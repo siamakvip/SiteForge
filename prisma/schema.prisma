@@ -32,6 +32,10 @@ enum SiteStatus {
   BUILDING
   READY
   FAILED
+  // Management essentials: soft delete. A DELETED site keeps every row
+  // (restorable by an admin) but is hidden from its owner, excluded from the
+  // owner's site-count/plan-limit math, and can no longer be built or edited.
+  DELETED
 }
 
 enum DomainMode {
@@ -115,6 +119,12 @@ model User {
   suspended    Boolean  @default(false)
   createdAt    DateTime @default(now())
 
+  // Management essentials — per-user limit overrides (admin editable).
+  // NULL = follow the active plan. A non-null value wins over the plan for
+  // this user only (extra free sites / granted AI token credit).
+  sitesLimitOverride Int?
+  tokenQuotaOverride Int?
+
   sites          Site[]
   subscriptions  Subscription[]
   payments       Payment[]
@@ -164,6 +174,8 @@ model Site {
   customDomain String?
   published    Boolean    @default(false)
   previewToken String     @unique @default(cuid())
+  // Soft delete (management essentials): stamp time; NULL = active.
+  deletedAt    DateTime?
   // SiteSpec JSON payload — shape owned by ai-gateway/spec.ts (SiteSpec).
   specJson     Json?
   // Original wizard intake JSON (used for plan regeneration)

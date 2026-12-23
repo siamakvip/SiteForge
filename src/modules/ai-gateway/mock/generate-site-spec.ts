@@ -947,7 +947,10 @@ function pickDesign(seedSource: string): DesignPick {
     motion: at(["none", "subtle", "expressive", "subtle"] as const, 6),
     align: at(["center", "start"] as const, 9),
     buttonStyle: at(["solid", "gradient", "outline", "solid"] as const, 12),
-    heroVariant: at(["centered", "split", "minimal", "split"] as const, 15),
+    // split weighted 2/4: the split hero is the layout that carries the real
+    // hero image slot (S4) — centered/minimal heroes stay image-free, so a
+    // 50% split share is the sweet spot between variety and image coverage.
+    heroVariant: at(["split", "split", "centered", "minimal"] as const, 15),
     featuresVariant: at(["grid", "list", "strip", "grid"] as const, 18),
     galleryVariant: at(["mosaic", "rows"] as const, 21),
     testimonialsVariant: at(["cards", "quotes"] as const, 24),

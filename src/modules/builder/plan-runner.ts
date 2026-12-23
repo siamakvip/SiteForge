@@ -68,6 +68,8 @@ async function setPhase(jobId: string, index: number, status: BuildPhase["status
 export async function enqueuePlanJob(siteId: string, _userId: string): Promise<{ id: string }> {
   const site = await db.site.findUnique({ where: { id: siteId } });
   if (!site) throw new Error("SITE_NOT_FOUND");
+  // Management essentials: a soft-deleted site can never re-enter planning.
+  if (site.status === "DELETED") throw new Error("SITE_DELETED");
   const ctx = { previousStatus: site.status, hadSpec: Boolean(site.specJson) };
 
   return withSiteLock(siteId, async (tx) => {
@@ -132,6 +134,10 @@ async function failPlanJob(job: BuildJobRow, code: PlanJobErrorCode, message: st
   // Keep the site retryable: shells become FAILED (visible in the sites list,
   // retry lives on /planning); sites that already have a spec keep their old
   // status so regenerated plans never destroy existing content.
+  // Management essentials: a soft-deleted site keeps DELETED regardless —
+  // a late plan failure must not resurrect it in the owner's lists.
+  const siteNow = await db.site.findUnique({ where: { id: siteId }, select: { status: true } }).catch(() => null);
+  if (!siteNow || siteNow.status === "DELETED") return;
   if (hadSpec) {
     await db.site.update({ where: { id: siteId }, data: { status: previousStatus as Prisma.SiteUpdateInput["status"] } }).catch(() => undefined);
   } else {
@@ -195,6 +201,20 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
   await setPhase(jobId, 3, "RUNNING");
   const coverage = validateAndRepairCoverage(intake, rawSpec);
   const spec = sanitizeSpec(coverage.spec) ?? rawSpec;
+  // Management essentials: if the site was soft-deleted while the plan was in
+  // flight, discard the result — no version commit, no status flip; the site
+  // stays DELETED (admin-restorable).
+  const siteNow = await db.site.findUnique({ where: { id: siteId }, select: { status: true } });
+  if (siteNow?.status === "DELETED") {
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: {
+        status: "DONE",
+        resultJson: { discarded: "SITE_DELETED", durationMs: Date.now() - startedAt },
+      },
+    });
+    return;
+  }
   // Commit the plan draft as a version; a regeneration over an existing spec
   // is a REBUILD, so the replaced state stays recoverable (S3).
   await commitSpec(siteId, spec, hadSpec ? "REBUILD" : "BUILD", {
