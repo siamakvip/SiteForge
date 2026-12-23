@@ -8,6 +8,9 @@ import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
 import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
 import { isRealAiConfigured } from "@/modules/ai-gateway/config";
+import { Prisma } from "@prisma/client";
+
+const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
 type TicketBody = {
   siteId?: string;
@@ -30,9 +33,9 @@ export async function POST(req: Request) {
       id: string;
       type: string;
       status: string;
-      resultJson: string | null;
-      phasesJson: string;
-      logJson: string;
+      resultJson: Prisma.JsonValue | null;
+      phasesJson: Prisma.JsonValue;
+      logJson: Prisma.JsonValue;
       createdAt: Date;
     } | null = null;
 
@@ -65,14 +68,12 @@ export async function POST(req: Request) {
       let phases: unknown = null;
       let log: unknown = null;
       if (job) {
-        try {
-          jobError = job.resultJson ? (JSON.parse(job.resultJson) as { error?: string; code?: string }) : null;
-        } catch { /* keep null */ }
-        try { phases = JSON.parse(job.phasesJson); } catch { /* keep null */ }
-        try {
-          const parsed = JSON.parse(job.logJson) as unknown;
-          if (Array.isArray(parsed)) log = parsed.slice(-40);
-        } catch { /* keep null */ }
+        // jsonb columns arrive parsed — just validate shapes.
+        if (job.resultJson && typeof job.resultJson === "object") {
+          jobError = job.resultJson as { error?: string; code?: string };
+        }
+        phases = job.phasesJson ?? null;
+        if (Array.isArray(job.logJson)) log = job.logJson.slice(-40);
       }
       const settings = await db.setting.findUnique({ where: { id: "system" } }).catch(() => null);
       const aiConfigured = isRealAiConfigured(settings);
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
         subject: subject || defaultSubject,
         message,
         status: "OPEN",
-        contextJson: context ? JSON.stringify(context) : null,
+        contextJson: context ? asJson(context) : Prisma.DbNull,
       },
     });
 

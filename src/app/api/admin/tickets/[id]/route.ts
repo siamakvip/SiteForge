@@ -3,6 +3,7 @@
 import { requireApiAdmin } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
+import type { TicketStatus } from "@prisma/client";
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED"];
 
@@ -24,9 +25,10 @@ export async function GET(_req: Request, { params }: RouteParams) {
     if (!ticket) throw new Error("TICKET_NOT_FOUND");
 
     let context: Record<string, unknown> | null = null;
-    try {
-      context = ticket.contextJson ? (JSON.parse(ticket.contextJson) as Record<string, unknown>) : null;
-    } catch { /* keep null */ }
+    if (ticket.contextJson && typeof ticket.contextJson === "object" && !Array.isArray(ticket.contextJson)) {
+      // contextJson is jsonb — arrives parsed.
+      context = ticket.contextJson as Record<string, unknown>;
+    }
 
     return ok({ ticket: { ...ticket, context } });
   } catch (e) {
@@ -46,7 +48,7 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     }
     const ticket = await db.supportTicket.update({
       where: { id },
-      data: { status: body.status },
+      data: { status: body.status as TicketStatus },
     });
     return ok({ ticket: { id: ticket.id, status: ticket.status } });
   } catch (e) {

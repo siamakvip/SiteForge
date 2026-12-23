@@ -107,11 +107,14 @@ export async function PricingCards({
   );
 }
 
-function safeParseFeatures(json: string): string[] {
-  try {
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
+function safeParseFeatures(json: unknown): string[] {
+  // featuresJson is jsonb (an array); legacy string rows are still tolerated.
+  if (Array.isArray(json)) return json.map(String);
+  if (typeof json === "string") {
+    try {
+      const parsed = JSON.parse(json);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch { /* fall through */ }
   }
+  return [];
 }

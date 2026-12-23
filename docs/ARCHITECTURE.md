@@ -22,7 +22,7 @@ src/
 │  │   ├─ spec.ts           #   SiteSpec types + sanitizeSpec()/sanitizeDiff()
 │  │   ├─ prompts.ts        #   prompt templates (tuning point)
 │  │   └─ mock/             #   deterministic generators (no API key needed)
-│  ├─ builder/              # runner.ts (4-phase job pipeline), site-service.ts, diff.ts
+│  ├─ builder/              # runner.ts / plan-runner.ts (in-process job pipelines), site-service.ts, diff.ts, versioning.ts (spec ledger + rollback)
 │  ├─ runtime-engine/       # SiteSpec renderer + 14 section components
 │  └─ analytics/            # usage queries, Umami config
 ├─ lib/                     # db client, auth guards, i18n glue, utils
@@ -34,44 +34,76 @@ src/
 
 1. **SiteSpec** (see docs/SITESPEC.md) — the portable JSON description of a
    generated website. Produced by `ai-gateway` (`purpose="plan"`), stored in
-   `Site.specJson`, rendered by `runtime-engine`, mutated only via ChangePlan
-   ops (`builder/diff.ts`). Because sites are data, not code: edits cost
-   tokens ~100x less than codegen, previews are instant, and post-type
+   `Site.specJson` (jsonb), rendered by `runtime-engine`, mutated only via
+   ChangePlan ops (`builder/diff.ts`). Because sites are data, not code: edits
+   cost tokens ~100x less than codegen, previews are instant, and post-type
    extension is a schema change — not a rewrite.
-2. **ChangePlan ops** — `setBrandColor`, `setTheme`, `rewriteSectionText`,
+2. **Spec version ledger** (`SiteVersion` + `builder/versioning.ts`) — every
+   committed spec state is an append-only row tagged with its source:
+   `BUILD` (first generation), `REBUILD` (later wholesale regeneration),
+   `CHAT_APPLY` (applied ChangePlan), `MANUAL` (content-manager saves and
+   dashboard restores). Invariant: `Site.specJson` always equals the highest
+   `versionNo`'s spec — all writes go through `commitSpec()`, which inserts
+   the row and updates the site in one transaction and dedupes identical
+   content. Restore = append a `MANUAL` row with the old content, so rollback
+   is itself reversible and no user edit can be destroyed by a rebuild
+   (roadmap scenario S3).
+3. **ChangePlan ops** — `setBrandColor`, `setTheme`, `rewriteSectionText`,
    `addSection`, `updateContact`, `addContentType`. Every change to a live site
    is proposed as a plan (PENDING) and applied only on explicit user confirm.
-3. **AiCall purposes** — exactly `plan | build | chat | extend`. Every AI call
+   `applyOps` reports each rejected op with its reason instead of swallowing
+   it; the apply response carries `opsApplied` / `opsRejected`.
+4. **AiCall purposes** — exactly `plan | build | chat | extend`. Every AI call
    (mock or real) writes a ledger row; monthly usage is enforced against the
    user's plan quota (`Free 50k / Starter 300k / Pro 1M`).
-4. **AI provider** — OpenAI-compatible `chat/completions`. Provider, model,
+5. **AI provider** — OpenAI-compatible `chat/completions`. Provider, model,
    key live in the admin Settings singleton; swapping providers (GLM, Kimi,
    OpenAI, a router) is configuration, not code.
 
 ## Data flow
 
 ```
-Wizard ──► ai-gateway(plan) ──► Site (PLANNING) ──► user confirm
-      ──► builder runner (analyze→schema→content→assemble, in-process job)
-      ──► Site (READY, specJson) ──► /preview/{ownerId}/{slug}   [runtime engine]
-      ──► revision chat ──► ChangePlan(PENDING) ──► Apply ──► specJson mutated
-      ──► extend ──► addContentType op ──► content manager + new page
+Wizard ──► ai-gateway(plan) ──► Site (PLANNING) + SiteVersion v1 (BUILD)
+      ──► user confirm ──► builder runner (analyze→schema→content→assemble)
+      ──► Site (READY) + SiteVersion (REBUILD if content changed)
+      ──► /preview/{ownerId}/{slug}   [runtime engine]
+      ──► revision chat ──► ChangePlan(PENDING) ──► Apply ──► SiteVersion (CHAT_APPLY)
+      ──► content manager save ──► SiteVersion (MANUAL)
+      ──► dashboard "Version history" ──► restore ──► SiteVersion (MANUAL, reversible)
 ```
+
+## Database & local infrastructure (Phase 0 baseline)
+
+- **PostgreSQL** is the development/production baseline (SQLite was retired in
+  Phase 0). All state machines are real enums; JSON payloads (spec, intake,
+  job phases/log/result, diffs, ticket context, plan features) are native
+  `jsonb` columns.
+- Local dev boots an embedded PostgreSQL 17 via `npm run db:up`
+  (`scripts/db-up.sh`, data dir `.pgdata/`, port 5433) — no Docker needed.
+  `DATABASE_URL` lives in `.env` (see `.env.example`); `src/lib/db.ts`
+  ignores any foreign/file-based URL it inherits from the environment.
+- Migrations are real Prisma migrations (`npm run db:migrate`);
+  `npm run db:transfer -- <legacy.sqlite> [--dry-run]` migrates a Phase-A
+  SQLite database (jsonb conversion + version-ledger bootstrap, idempotent,
+  proven by `scripts/verify-transfer.ts`).
+- Smoke checks: `npm run smoke:versioning` (S3 mechanics, service level) and
+  `node scripts/e2e-smoke.mjs` (HTTP round-trip against a running dev server).
 
 ## Distribution path (when needed)
 
 | Split | How |
 |---|---|
 | API layer out | Route handlers are thin; move module services behind a standalone API (same repo → different deploy) |
-| DB out | All access via repositories; swap `DATABASE_URL` + provider (SQLite → PostgreSQL is a schema-level change, see DEPLOYMENT.md) |
+| DB out | All access via repositories; point `DATABASE_URL` at any PostgreSQL instance |
 | AI + builder out | `ai-gateway` + `builder` talk to the rest only via services and the BuildJob table → extractable as a worker service; job runner interface is BullMQ-ready |
 | Scale reads | Umami is already external; runtime engine is stateless |
 
 ## Security posture
 
-- Document Root = `public/` only; `.env`, `prisma/dev.db`, `storage/` are
-  outside the webroot and never served
+- Document Root = `public/` only; `.env`, `.pgdata/`, `storage/` are outside
+  the webroot and never served
 - Uploads stored outside public, served through authenticated routes
 - Sessions: signed JWT in httpOnly cookie; role guard middleware for
   `/dashboard` and `/admin`; suspended-user gating
 - AI outputs sanitized (`sanitizeSpec` / `sanitizeDiff`) before touching specJson
+- Version ledger access is owner/admin-only (`/api/sites/[id]/versions*`)

@@ -23,14 +23,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
     if (!job) return ok({ job: null, siteStatus: site.status });
 
-    let phases: { key: string; label: string; status: string }[] = [];
-    let result: Record<string, unknown> | null = null;
-    try {
-      phases = JSON.parse(job.phasesJson);
-    } catch { /* keep empty */ }
-    try {
-      result = job.resultJson ? JSON.parse(job.resultJson) : null;
-    } catch { /* keep null */ }
+    // jsonb columns arrive parsed — just validate shapes.
+    const phases = Array.isArray(job.phasesJson)
+      ? (job.phasesJson as { key: string; label: string; status: string }[])
+      : [];
+    const result = job.resultJson && typeof job.resultJson === "object" && !Array.isArray(job.resultJson)
+      ? (job.resultJson as Record<string, unknown>)
+      : null;
 
     return ok({
       job: {

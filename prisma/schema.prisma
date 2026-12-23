@@ -1,16 +1,92 @@
-// SiteForge — Phase A schema (SQLite).
-// NOTE ON ENUMS: SQLite does not support Prisma enums. Every field that is
-// logically an enum is a String with an allowed-value comment (see below).
-// When switching to PostgreSQL (provider change only), convert these String
-// fields to real Prisma enums — values are already normalized app-side.
+// SiteForge schema — PostgreSQL (Phase 0 of the completion roadmap).
+// - All state machines are real enums now (values match the strings the app
+//   has always written, so no app-side renames were needed).
+// - Every JSON payload column is a native jsonb column (`Json`), so readers
+//   get parsed values and writers pass objects — no more stringify/parse.
+// - `SiteVersion` is the append-only spec ledger powering snapshots and
+//   rollback (roadmap Phase 0, scenario S3).
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+}
+
+enum SiteStatus {
+  DRAFT
+  PLANNING
+  BUILDING
+  READY
+  FAILED
+}
+
+enum DomainMode {
+  SUBDOMAIN
+  CUSTOM
+}
+
+enum JobType {
+  PLAN
+  BUILD
+  REVISION
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+enum ChangePlanStatus {
+  PENDING
+  APPLIED
+  REJECTED
+}
+
+// Values are lowercase on purpose — matches what the app writes today.
+enum MessageRole {
+  user
+  assistant
+  system
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+// What produced a spec version:
+// - BUILD:      first-ever generation for the site (initial plan draft)
+// - REBUILD:    any later wholesale regeneration (plan regeneration, build run)
+// - CHAT_APPLY: applying a ChangePlan from the edit chat
+// - MANUAL:     content-manager saves and dashboard restores (rollbacks)
+enum SiteVersionSource {
+  BUILD
+  REBUILD
+  CHAT_APPLY
+  MANUAL
 }
 
 model User {
@@ -18,17 +94,16 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
-  // enum: ADMIN | USER
-  role     String  @default("USER")
-  locale   String  @default("en")
-  suspended Boolean @default(false)
-  createdAt DateTime @default(now())
+  role         Role     @default(USER)
+  locale       String   @default("en")
+  suspended    Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
-  sites         Site[]
-  subscriptions Subscription[]
-  payments      Payment[]
-  aiCalls       AiCall[]
-  uploads       Upload[]
+  sites          Site[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  aiCalls        AiCall[]
+  uploads        Upload[]
   supportTickets SupportTicket[]
 }
 
@@ -40,7 +115,7 @@ model Plan {
   agentTokenQuota Int // monthly AI token quota
   sitesLimit      Int
   // JSON array of feature keys/strings, e.g. ["feat.ssl","feat.support"]
-  featuresJson String
+  featuresJson Json
   active       Boolean @default(true)
 
   subscriptions Subscription[]
@@ -51,8 +126,8 @@ model Subscription {
   id     String @id @default(cuid())
   userId String
   planId String
-  // enum: ACTIVE | CANCELED | PAST_DUE
-  status           String   @default("ACTIVE")
+  status SubscriptionStatus @default(ACTIVE)
+
   currentPeriodEnd DateTime
   createdAt        DateTime @default(now())
 
@@ -67,69 +142,84 @@ model Site {
   ownerId String
   name    String
   slug    String
-  // enum: DRAFT | PLANNING | BUILDING | READY | FAILED
-  status String @default("DRAFT")
-  // enum: SUBDOMAIN | CUSTOM
-  domainMode   String  @default("SUBDOMAIN")
-  customDomain String?
-  published    Boolean @default(false)
-  previewToken String  @unique @default(cuid())
-  // SiteSpec JSON payload — its shape is owned by later phases.
-  // Stored as String because SQLite has no JSON column type.
-  specJson  String?
-  // Original wizard intake JSON (used for plan regeneration)
-  intakeJson String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  status  SiteStatus @default(DRAFT)
 
-  owner     User       @relation(fields: [ownerId], references: [id])
-  buildJobs BuildJob[]
-  uploads   Upload[]
+  domainMode   DomainMode @default(SUBDOMAIN)
+  customDomain String?
+  published    Boolean    @default(false)
+  previewToken String     @unique @default(cuid())
+  // SiteSpec JSON payload — shape owned by ai-gateway/spec.ts (SiteSpec).
+  specJson Json?
+  // Original wizard intake JSON (used for plan regeneration)
+  intakeJson Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  owner       User           @relation(fields: [ownerId], references: [id])
+  buildJobs   BuildJob[]
+  uploads     Upload[]
   changePlans ChangePlan[]
-  messages  Message[]
-  aiCalls   AiCall[]
-  tickets   SupportTicket[]
+  messages    Message[]
+  aiCalls     AiCall[]
+  tickets     SupportTicket[]
+  versions    SiteVersion[]
 
   @@unique([ownerId, slug])
   @@index([ownerId])
 }
 
-model BuildJob {
-  id     String @id @default(cuid())
-  siteId String
-  // enum: BUILD | REVISION | PLAN
-  type String
-  // enum: QUEUED | RUNNING | DONE | FAILED
-  status String @default("QUEUED")
-  // JSON array of { key, label, status } — pipeline phases (later phases own shape)
-  phasesJson String @default("[]")
-  // JSON result payload (later phases own shape)
-  resultJson String?
-  // JSON array of { ts, phase, msg } — human-readable pipeline log for the
-  // build progress page (collapsible "technical log" section) and support
-  // tickets.
-  logJson String @default("[]")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+// Append-only ledger of every committed spec state (see SiteVersionSource).
+// Invariant: Site.specJson always equals the spec of the highest versionNo.
+model SiteVersion {
+  id           String            @id @default(cuid())
+  siteId       String
+  versionNo    Int
+  spec         Json
+  source       SiteVersionSource
+  label        String?
+  changePlanId String?
+  buildJobId   String?
+  createdAt    DateTime          @default(now())
 
-  site     Site       @relation(fields: [siteId], references: [id])
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, versionNo])
+  @@index([siteId, createdAt])
+}
+
+model BuildJob {
+  id     String  @id @default(cuid())
+  siteId String
+  type   JobType
+  status JobStatus @default(QUEUED)
+
+  // Pipeline phases: [{ key, label, status }]
+  phasesJson Json
+  // Result payload (counts / error info)
+  resultJson Json?
+  // Human-readable pipeline log: [{ ts, phase, msg }]
+  logJson   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id])
 
   @@index([siteId, status])
 }
 
 model AiCall {
-  id     String  @id @default(cuid())
-  userId String?
-  siteId String?
+  id      String  @id @default(cuid())
+  userId  String?
+  siteId  String?
   purpose String // e.g. "planning" | "build" | "revision" | "chat"
-  model    String
+  model   String
   provider String
   inputTokens  Int @default(0)
   outputTokens Int @default(0)
   createdAt DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id])
-  site Site? @relation(fields: [siteId], references: [id])
+  user User?  @relation(fields: [userId], references: [id])
+  site Site?  @relation(fields: [siteId], references: [id])
 
   @@index([userId, createdAt])
   @@index([siteId])
@@ -145,8 +235,8 @@ model Upload {
   size    Int
   createdAt DateTime @default(now())
 
-  owner User?  @relation(fields: [ownerId], references: [id])
-  site  Site?  @relation(fields: [siteId], references: [id])
+  owner User? @relation(fields: [ownerId], references: [id])
+  site  Site? @relation(fields: [siteId], references: [id])
 
   @@index([ownerId])
 }
@@ -170,8 +260,7 @@ model Payment {
   planId String
   amountUsd Int // cents
   provider String @default("MOCK")
-  // enum: PENDING | PAID | FAILED
-  status    String   @default("PENDING")
+  status    PaymentStatus @default(PENDING)
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id])
@@ -189,8 +278,8 @@ model Showcase {
   coverGradient String
   tags       String // comma separated
   locale     String @default("en")
-  // Sample SiteSpec JSON (later phases own the shape)
-  specJson String
+  // Sample SiteSpec (shape owned by ai-gateway/spec.ts)
+  specJson Json
   featured Boolean @default(false)
   createdAt DateTime @default(now())
 }
@@ -199,8 +288,7 @@ model Showcase {
 model Message {
   id      String @id @default(cuid())
   siteId  String
-  // enum: user | assistant | system
-  role    String
+  role    MessageRole
   content String
   createdAt DateTime @default(now())
 
@@ -219,11 +307,9 @@ model SupportTicket {
   buildJobId String?
   subject    String
   message    String   @default("")
-  // enum: OPEN | IN_PROGRESS | RESOLVED
-  status     String   @default("OPEN")
-  // JSON snapshot of the reported context (error code/message, build log tail,
-  // site + job metadata) so the admin sees exactly what happened.
-  contextJson String?
+  status     TicketStatus @default(OPEN)
+  // Reported context (error code/message, build log tail, site + job metadata)
+  contextJson Json?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -234,15 +320,15 @@ model SupportTicket {
   @@index([userId])
 }
 
-// Reserved for a later phase (AI-proposed change plans). No routes yet.
+// AI-proposed change plans (chat edits). Applied via the versioning service so
+// every apply lands as a CHAT_APPLY version.
 model ChangePlan {
   id     String @id @default(cuid())
   siteId String
   summary String
-  // JSON diff payload (later phase owns shape)
-  diffJson String
-  // enum: PENDING | APPLIED | REJECTED
-  status    String   @default("PENDING")
+  // ChangePlanDiff payload (see ai-gateway/spec.ts)
+  diffJson Json
+  status   ChangePlanStatus @default(PENDING)
   createdAt DateTime @default(now())
 
   site Site @relation(fields: [siteId], references: [id])

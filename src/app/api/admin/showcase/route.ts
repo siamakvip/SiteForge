@@ -46,11 +46,11 @@ export async function POST(req: NextRequest) {
         tags: body.tags ?? "",
         locale: body.locale === "fa" ? "fa" : "en",
         featured: body.featured ?? false,
-        specJson: JSON.stringify({
+        specJson: {
           brand: { name: body.title.trim(), tagline: body.description ?? "" },
           locale: body.locale === "fa" ? "fa" : "en",
           note: "placeholder",
-        }),
+        },
       },
     });
     return ok({ item }, 201);

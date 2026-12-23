@@ -16,20 +16,37 @@ function sectionId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function applyOps(spec: SiteSpec, ops: ChangePlanOp[]): { spec: SiteSpec; applied: number } {
+export type ApplyOpsFailure = { index: number; type: string; reason: string };
+
+export type ApplyOpsReport = {
+  spec: SiteSpec;
+  /** Ops applied successfully. */
+  applied: number;
+  /** Ops skipped, with the reason each one was rejected (problem 11 fix). */
+  failed: ApplyOpsFailure[];
+};
+
+export function applyOps(spec: SiteSpec, ops: ChangePlanOp[]): ApplyOpsReport {
   let current: SiteSpec = JSON.parse(JSON.stringify(spec));
   let applied = 0;
+  const failed: ApplyOpsFailure[] = [];
 
-  for (const op of ops) {
+  ops.forEach((op, index) => {
     try {
       current = applyOne(current, op);
       applied += 1;
-    } catch {
-      // A failing op is skipped; others still apply.
+    } catch (e) {
+      // A failing op is skipped; others still apply — but the rejection is
+      // reported to the caller instead of being swallowed silently.
+      failed.push({
+        index,
+        type: typeof op?.type === "string" ? op.type : "unknown",
+        reason: e instanceof Error ? e.message : "unknown error",
+      });
     }
-  }
+  });
 
-  return { spec: current, applied };
+  return { spec: current, applied, failed };
 }
 
 function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {

@@ -4,6 +4,7 @@ import { getT } from "@/i18n";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
 import { ContentManager, type ContentTypeUI } from "@/components/content-manager";
 import Link from "next/link";
+import { History } from "lucide-react";
 
 export default async function ContentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -29,6 +30,13 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
           <h1 className="text-2xl font-bold text-white sm:text-3xl">{t("cm.title")} — {site.name}</h1>
           <p className="mt-1.5 text-sm text-slate-400">{t("cm.subtitle")}</p>
         </div>
+        <Link
+          href={`/dashboard/sites/${site.id}/versions`}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white/[0.02] px-4 text-sm text-slate-200 hover:bg-white/[0.06]"
+        >
+          <History className="h-4 w-4" />
+          {t("ver.title")}
+        </Link>
         <Link
           href={`/preview/${site.ownerId}/${site.slug}`}
           className="btn-grad inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold text-white"

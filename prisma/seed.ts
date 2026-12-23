@@ -1,13 +1,15 @@
 /* eslint-disable no-console */
 // SiteForge seed — run with: npx tsx prisma/seed.ts
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, Prisma, SiteStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const db = new PrismaClient();
 
+const asJson = (v: unknown) => v as Prisma.InputJsonValue;
+
 function spec(name: string, tagline: string, locale = "en") {
   // Placeholder SiteSpec shape — the real spec engine ships in a later phase.
-  return JSON.stringify({ brand: { name, tagline }, locale, note: "placeholder" });
+  return { brand: { name, tagline }, locale, note: "placeholder" };
 }
 
 async function main() {
@@ -44,7 +46,7 @@ async function main() {
       priceUsd: 0,
       agentTokenQuota: 50_000,
       sitesLimit: 1,
-      featuresJson: JSON.stringify(["feat.subdomain", "feat.showcase"]),
+      featuresJson: ["feat.subdomain", "feat.showcase"],
     },
     {
       name: "Starter",
@@ -52,12 +54,12 @@ async function main() {
       priceUsd: 1900,
       agentTokenQuota: 300_000,
       sitesLimit: 3,
-      featuresJson: JSON.stringify([
+      featuresJson: [
         "feat.subdomain",
         "feat.customDomain",
         "feat.anal",
         "feat.support",
-      ]),
+      ],
     },
     {
       name: "Pro",
@@ -65,14 +67,14 @@ async function main() {
       priceUsd: 4900,
       agentTokenQuota: 1_000_000,
       sitesLimit: 10,
-      featuresJson: JSON.stringify([
+      featuresJson: [
         "feat.subdomain",
         "feat.customDomain",
         "feat.anal",
         "feat.support",
         "feat.priority",
         "feat.api",
-      ]),
+      ],
     },
   ];
   for (const p of plans) {
@@ -172,19 +174,44 @@ async function main() {
           ownerId: demo.id,
           name: s.name,
           slug: s.slug,
-          status: s.status,
+          status: s.status as SiteStatus,
           published: s.published,
           previewToken: s.previewToken,
           domainMode: "SUBDOMAIN",
-          specJson: JSON.stringify(s.spec),
+          specJson: asJson(s.spec),
         },
       });
-    } else if (!existing.specJson || existing.specJson.includes('"note":"placeholder"') || existing.specJson.includes('"note": "placeholder"')) {
+      // Bootstrap the version ledger so every seeded site has at least v1.
+      await db.siteVersion.create({
+        data: {
+          siteId: (await db.site.findUniqueOrThrow({ where: { previewToken: s.previewToken }, select: { id: true } })).id,
+          versionNo: 1,
+          spec: asJson(s.spec),
+          source: "BUILD",
+          label: "seed",
+        },
+      });
+    } else if (!existing.specJson || JSON.stringify(existing.specJson).includes('"note":"placeholder"') || JSON.stringify(existing.specJson).includes('"note": "placeholder"')) {
       // Refresh placeholder specs from Phase A with real generated specs.
+      const siteRow = await db.site.findUniqueOrThrow({
+        where: { previewToken: s.previewToken },
+        select: { id: true, versions: { take: 1, select: { id: true } } },
+      });
       await db.site.update({
         where: { previewToken: s.previewToken },
-        data: { specJson: JSON.stringify(s.spec) },
+        data: { specJson: asJson(s.spec) },
       });
+      if (siteRow.versions.length === 0) {
+        await db.siteVersion.create({
+          data: {
+            siteId: siteRow.id,
+            versionNo: 1,
+            spec: asJson(s.spec),
+            source: "BUILD",
+            label: "seed",
+          },
+        });
+      }
     }
   }
 
@@ -198,7 +225,7 @@ async function main() {
       tags: "SaaS,Landing,Dark",
       locale: "en",
       featured: true,
-      specJson: spec("Nova Analytics", "Metrics that matter"),
+      specJson: asJson(spec("Nova Analytics", "Metrics that matter")),
     },
     {
       title: "Ember Coffee",
@@ -208,7 +235,7 @@ async function main() {
       tags: "Cafe,Portfolio",
       locale: "en",
       featured: false,
-      specJson: spec("Ember Coffee", "Slow-roasted, small batch"),
+      specJson: asJson(spec("Ember Coffee", "Slow-roasted, small batch")),
     },
     {
       title: "Pulse Fitness",
@@ -218,7 +245,7 @@ async function main() {
       tags: "Fitness,Landing",
       locale: "en",
       featured: false,
-      specJson: spec("Pulse Fitness", "Train louder than doubt"),
+      specJson: asJson(spec("Pulse Fitness", "Train louder than doubt")),
     },
     {
       title: "Atlas Studio",
@@ -228,7 +255,7 @@ async function main() {
       tags: "Agency,Portfolio",
       locale: "en",
       featured: true,
-      specJson: spec("Atlas Studio", "Design with intention"),
+      specJson: asJson(spec("Atlas Studio", "Design with intention")),
     },
     {
       title: "Lumen Portfolio",
@@ -238,7 +265,7 @@ async function main() {
       tags: "Portfolio,Personal,Bilingual",
       locale: "fa",
       featured: false,
-      specJson: spec("Lumen", "Light, framed", "fa"),
+      specJson: asJson(spec("Lumen", "Light, framed", "fa")),
     },
     {
       title: "Orbit Startup",
@@ -248,7 +275,7 @@ async function main() {
       tags: "Startup,Landing",
       locale: "en",
       featured: true,
-      specJson: spec("Orbit", "Ship into orbit"),
+      specJson: asJson(spec("Orbit", "Ship into orbit")),
     },
   ];
   for (const s of showcases) {

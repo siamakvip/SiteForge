@@ -426,6 +426,21 @@ export const en = {
   "cm.confirmDelete": "Delete this item?",
   "cm.imageHint": "Image label (rendered as a gradient placeholder)",
 
+  // ---------- Version history (Phase 0 — S3) ----------
+  "ver.title": "Version history",
+  "ver.subtitle": "Every plan, build, chat apply and manual edit is recorded here. Restoring never destroys anything — the current state is kept as a new version.",
+  "ver.empty": "No versions yet — they appear as soon as a plan is generated.",
+  "ver.current": "Current",
+  "ver.restore": "Restore",
+  "ver.restoreConfirm": "Restore this version? The current state stays in the history as a new version.",
+  "ver.restored": "Version restored.",
+  "ver.restoreFailed": "Restore failed. Please try again.",
+  "ver.source.BUILD": "First generation",
+  "ver.source.REBUILD": "Regeneration",
+  "ver.source.CHAT_APPLY": "Chat apply",
+  "ver.source.MANUAL": "Manual edit",
+  "ver.versions": "History",
+
   // ---------- Dashboard ----------
   "dash.createNow": "The wizard plans everything first — you confirm before the build.",
   "dash.aiPowered": "Powered by the SiteForge AI agent",

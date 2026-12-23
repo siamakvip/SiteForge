@@ -9,7 +9,12 @@
     "typecheck": "tsc --noEmit",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "db:up": "bash scripts/db-up.sh",
+    "db:down": "bash scripts/db-down.sh",
+    "db:migrate": "prisma migrate dev",
+    "smoke:versioning": "tsx scripts/smoke-versioning.ts",
+    "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -27,6 +32,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@embedded-postgres/linux-x64": "^17.12.0-beta.19",
     "@tailwindcss/postcss": "^4.1.11",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",

@@ -19,19 +19,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     if (!job) return ok({ job: null, siteStatus: site.status });
 
-    let phases: { key: string; label: string; status: string }[] = [];
-    let result: Record<string, unknown> | null = null;
-    let log: { ts: string; phase: string; msg: string }[] = [];
-    try {
-      phases = JSON.parse(job.phasesJson);
-    } catch { /* keep empty */ }
-    try {
-      result = job.resultJson ? JSON.parse(job.resultJson) : null;
-    } catch { /* keep null */ }
-    try {
-      const parsedLog = JSON.parse(job.logJson) as unknown;
-      if (Array.isArray(parsedLog)) log = parsedLog as typeof log;
-    } catch { /* keep empty */ }
+    // jsonb columns arrive parsed — just validate shapes.
+    const phases = Array.isArray(job.phasesJson)
+      ? (job.phasesJson as { key: string; label: string; status: string }[])
+      : [];
+    const result = job.resultJson && typeof job.resultJson === "object" && !Array.isArray(job.resultJson)
+      ? (job.resultJson as Record<string, unknown>)
+      : null;
+    const log = Array.isArray(job.logJson) ? (job.logJson as { ts: string; phase: string; msg: string }[]) : [];
 
     return ok({
       job: {

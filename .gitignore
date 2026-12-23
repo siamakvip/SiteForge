@@ -25,3 +25,6 @@ storage
 
 # passenger restart signal (created by the in-app updater)
 tmp
+
+# local PostgreSQL data dir (embedded dev server)
+.pgdata/
