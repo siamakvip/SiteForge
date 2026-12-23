@@ -8,11 +8,25 @@ on:
 
 jobs:
   build:
-    name: Typecheck & Build
+    name: Migrate, Typecheck & Build
     runs-on: ubuntu-latest
     env:
-      DATABASE_URL: "file:./ci.db"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/siteforge_ci"
       AUTH_SECRET: "ci-only-secret-not-used-in-production"
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: siteforge_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -28,8 +42,8 @@ jobs:
       - name: Prisma generate
         run: npx prisma generate
 
-      - name: Prisma db push (schema validity check)
-        run: npx prisma db push --skip-generate
+      - name: Prisma migrate deploy (validate migration history)
+        run: npx prisma migrate deploy
 
       - name: Typecheck
         run: npm run typecheck
