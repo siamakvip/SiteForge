@@ -128,7 +128,23 @@ export async function createRevisionPlan(
     .map((p) => `${p.slug}: ${p.sections.map((s) => s.type).join(", ")}`)
     .join(" | ");
 
-  const diff = await gatewayRevision(user.id, siteId, spec, message, sectionList);
+  // Phase 1 (S2, problem 4): hand the revision agent the actual conversation
+  // so follow-ups ("make it shorter", "also change the tone") work. Read
+  // BEFORE inserting the new user message; the last 8 entries are enough.
+  const previousMessages = await db.message.findMany({
+    where: { siteId },
+    orderBy: { createdAt: "desc" },
+    take: 8,
+    select: { role: true, content: true },
+  });
+  const recentMessages = previousMessages
+    .reverse()
+    .map((m) => ({
+      role: (m.role === "user" ? "user" : "assistant") as "user" | "assistant",
+      content: m.content,
+    }));
+
+  const diff = await gatewayRevision(user.id, siteId, spec, message, sectionList, recentMessages);
 
   await db.message.create({ data: { siteId, role: "user", content: message } });
   await db.message.create({ data: { siteId, role: "assistant", content: diff.summary } });

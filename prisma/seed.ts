@@ -7,11 +7,6 @@ const db = new PrismaClient();
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
-function spec(name: string, tagline: string, locale = "en") {
-  // Placeholder SiteSpec shape — the real spec engine ships in a later phase.
-  return { brand: { name, tagline }, locale, note: "placeholder" };
-}
-
 async function main() {
   // ---------- Users ----------
   const adminHash = await bcrypt.hash("Admin1234!", 10);
@@ -216,6 +211,10 @@ async function main() {
   }
 
   // ---------- Showcase ----------
+  // Phase 1 (problem 2): every entry carries a REAL generated SiteSpec (same
+  // deterministic engine the product uses), so wizard "start from showcase"
+  // style references consume complete specs — palette, theme, layout variants
+  // and content — instead of placeholder shells.
   const showcases = [
     {
       title: "Nova Analytics",
@@ -225,17 +224,36 @@ async function main() {
       tags: "SaaS,Landing,Dark",
       locale: "en",
       featured: true,
-      specJson: asJson(spec("Nova Analytics", "Metrics that matter")),
+      spec: generateSiteSpec({
+        siteName: "Nova Analytics",
+        businessType: "saas",
+        description: "Metrics that matter — product analytics without the noise",
+        audience: "Product teams",
+        pages: ["home", "about", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+      }),
     },
     {
       title: "Ember Coffee",
       slug: "ember-coffee",
       description: "Warm, artisan cafe site with menu, story and locations sections.",
       coverGradient: "linear-gradient(135deg,#7C2D12,#F59E0B)",
-      tags: "Cafe,Portfolio",
+      tags: "Cafe,Menu",
       locale: "en",
       featured: false,
-      specJson: asJson(spec("Ember Coffee", "Slow-roasted, small batch")),
+      spec: generateSiteSpec({
+        siteName: "Ember Coffee",
+        businessType: "cafe",
+        description: "Slow-roasted, small batch, served with a smile",
+        audience: "Neighborhood regulars",
+        pages: ["home", "about", "gallery", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "warm",
+      }),
     },
     {
       title: "Pulse Fitness",
@@ -245,7 +263,17 @@ async function main() {
       tags: "Fitness,Landing",
       locale: "en",
       featured: false,
-      specJson: asJson(spec("Pulse Fitness", "Train louder than doubt")),
+      spec: generateSiteSpec({
+        siteName: "Pulse Fitness",
+        businessType: "gym",
+        description: "Train louder than doubt",
+        audience: "People who take training seriously",
+        pages: ["home", "services", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "vivid",
+      }),
     },
     {
       title: "Atlas Studio",
@@ -255,7 +283,17 @@ async function main() {
       tags: "Agency,Portfolio",
       locale: "en",
       featured: true,
-      specJson: asJson(spec("Atlas Studio", "Design with intention")),
+      spec: generateSiteSpec({
+        siteName: "Atlas Studio",
+        businessType: "agency",
+        description: "Design with intention",
+        audience: "Founders and product leads",
+        pages: ["home", "about", "gallery", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "light",
+        vibe: "mono",
+      }),
     },
     {
       title: "Lumen Portfolio",
@@ -265,7 +303,17 @@ async function main() {
       tags: "Portfolio,Personal,Bilingual",
       locale: "fa",
       featured: false,
-      specJson: asJson(spec("Lumen", "Light, framed", "fa")),
+      spec: generateSiteSpec({
+        siteName: "لومن",
+        businessType: "portfolio",
+        description: "نور، قاب‌بندی‌شده — نمونه‌کارهای شخصی",
+        audience: "کارفرمایان و گالری‌ها",
+        pages: ["home", "gallery", "about", "contact"],
+        contentLocales: ["fa"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "earth",
+      }),
     },
     {
       title: "Orbit Startup",
@@ -275,11 +323,31 @@ async function main() {
       tags: "Startup,Landing",
       locale: "en",
       featured: true,
-      specJson: asJson(spec("Orbit", "Ship into orbit")),
+      spec: generateSiteSpec({
+        siteName: "Orbit",
+        businessType: "saas",
+        description: "Ship into orbit — the launch checklist for shipping teams",
+        audience: "Early adopters",
+        pages: ["home", "blog", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "cool",
+      }),
     },
   ];
   for (const s of showcases) {
-    await db.showcase.upsert({ where: { slug: s.slug }, update: s, create: s });
+    const row = {
+      title: s.title,
+      slug: s.slug,
+      description: s.description,
+      coverGradient: s.coverGradient,
+      tags: s.tags,
+      locale: s.locale,
+      featured: s.featured,
+      specJson: asJson(s.spec),
+    };
+    await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
   }
 
   console.log("Seed complete:");

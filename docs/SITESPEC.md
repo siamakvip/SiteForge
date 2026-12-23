@@ -15,6 +15,7 @@ type SiteSpec = {
   version: 1,                       // contract version, always 1 today
   locale: "en" | "fa",              // primary content locale (drives dir/rtl)
   contentLocales?: string[],        // e.g. ["en","fa"] when the user picked Both
+  design?: DesignTokens,            // Phase 1 — optional, falls back to defaults
   brand: {
     name: string,                   // display name (<=80 chars)
     tagline: string,
@@ -29,14 +30,40 @@ type SiteSpec = {
   footer: { columns: { title, links: { label, href }[] }[], copyright },
 }
 
-type Page = { slug: string, title: string, navLabel?: string, sections: Section[] }
+// Phase 1 — cross-cutting design tokens. Absent on legacy specs →
+// DEFAULT_DESIGN at render time ({ density: regular, radius: soft,
+// motion: subtle, align: center, buttonStyle: gradient }). Nothing breaks.
+type DesignTokens = {
+  density:   "compact" | "regular" | "airy",      // section padding scale
+  radius:    "sharp" | "soft" | "rounded",        // corner radius scale
+  motion:    "none" | "subtle" | "expressive",    // hover/entrance level
+  align:     "center" | "start",                  // default heading alignment
+  buttonStyle: "solid" | "gradient" | "outline",  // primary CTA treatment
+}
+
+type Page = {
+  slug: string,
+  title: string,
+  navLabel?: string,
+  seo?: {            // Phase 1 (S1) — per-page metadata, optional
+    title?: string,          // <=120 chars; falls back to "<page> | <brand>"
+    description?: string,    // <=300 chars; falls back to the tagline
+    ogTitle?: string,        // falls back to seo.title
+    ogDescription?: string,  // falls back to seo.description
+  },
+  sections: Section[],
+}
 
 type Section = {
   id: string,                       // stable id, referenced by rewriteSectionText
   type: SectionType,
+  variant?: string,                 // Phase 1 — layout variant, see table below
   props: Record<string, unknown>,   // free-form, per-type props
 }
+```
 
+```ts
+// (continued)
 type ContentType = {
   name: string,                     // slug, underscores allowed ("courses")
   label: string,
@@ -46,6 +73,35 @@ type ContentType = {
 
 type FieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean"
 ```
+
+## Section variants (Phase 1)
+
+Repeated section types have layout variants. Unknown/absent values render the
+default (first entry), so legacy specs are unaffected.
+
+| type          | variants                        | default     |
+|---------------|---------------------------------|-------------|
+| hero          | centered / split / minimal      | centered    |
+| features      | grid / list / strip             | grid        |
+| gallery       | mosaic / rows                   | rows        |
+| testimonials  | cards / quotes                  | cards       |
+
+The mock generator picks a whole per-site design identity (tokens + variants
++ home section order) deterministically from the intake, so two different
+intakes produce visibly different sites; the PLAN prompt instructs the real
+model to do the same.
+
+## Font stocks (Phase 1 — problem 14 fix)
+
+| font    | headings (en)             | body (en)                    | fa            |
+|---------|---------------------------|------------------------------|---------------|
+| modern  | Inter, weight 800         | Inter                        | Vazirmatn 800 |
+| elegant | Playfair Display, 600     | Inter                        | Vazirmatn 600 |
+| classic | Lora, 700                 | Georgia / Lora               | Vazirmatn 700 |
+
+Playfair Display + Lora are loaded via Google Fonts in the root layout.
+Persian has one loaded face (Vazirmatn) — the stocks differ by heading
+weight/tracking there.
 
 ## SectionType → renderer map (`src/modules/runtime-engine/sections/`)
 
@@ -71,11 +127,27 @@ type FieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean"
 - **No external images anywhere.** Image slots render CSS gradients with a
   first-letter placeholder (`gradientFor()` in runtime-engine/helpers.ts).
 - Colors must be `#RRGGBB`; invalid values fall back to theme defaults.
+- Duplicate page slugs are dropped (later duplicate loses) — slugs can never
+  shadow each other at render time.
 - `nav[].pageSlug` must reference an existing page slug (links get the preview
-  basePath `/preview/{ownerId}/{slug}` prefixed at render time).
-- FA locale → `dir="rtl"` + Vazirmatn font stack; en → Inter / Georgia per font.
+  basePath `/preview/{ownerId}/{slug}` prefixed at render time). The PLAN path
+  additionally guarantees nav presence for EVERY confirmed intake page
+  (coverage validator, `src/modules/builder/coverage.ts`).
+- FA locale → `dir="rtl"` + Vazirmatn font stack; en → Inter / Playfair / Lora
+  per font (see table above).
 - `content-list` sections require a matching contentType (applyOps throws if
   missing, so a plan can never produce a dangling section).
+- `rewriteSectionText` with an explicit `sectionId` that does not exist is
+  REJECTED (reported in the apply report) — no silent fallback to the hero.
+- `addSection` with an unknown `sectionType` is rejected the same way.
+
+## Preview metadata (Phase 1, S1)
+
+Both preview routes export `generateMetadata` reading the page's `seo` fields
+(`buildPreviewMetadata` in preview-view.tsx): title/description/openGraph per
+page, falling back to brand values. Unpublished sites are served with
+`robots: noindex, nofollow`. An unknown page slug 404s — only the bare home
+route falls back to the first page.
 
 ## ChangePlan diff ops (`ChangePlanDiff = { summary, ops[] }`)
 
@@ -85,10 +157,24 @@ Exactly six op types (validated by `sanitizeDiff`, applied by `applyOps`):
 |---------------------|------------------------------------------------------------------------|
 | `setBrandColor`     | `{ primary?: "#RRGGBB", secondary?: "#RRGGBB" }`                       |
 | `setTheme`          | `{ theme: "dark" \| "light" }` (also swaps bg/surface/text/muted)      |
-| `rewriteSectionText`| `{ pageSlug, sectionId?, title?, subtitle?, body?: string[] }`         |
-| `addSection`        | `{ pageSlug, pageTitle?, navLabel?, sectionType, props }`              |
+| `rewriteSectionText`| `{ pageSlug, sectionId?, title?, subtitle?, body?: string[] }` — explicit sectionIds must resolve |
+| `addSection`        | `{ pageSlug, pageTitle?, navLabel?, sectionType, props }` — sectionType must be known |
 | `updateContact`     | `{ email?, phone?, address?, hours? }` (hits every contact section)    |
 | `addContentType`    | `{ contentType: { name, label, fields[], items? } }` (replaces by name)|
+
+Rejected ops never disappear: `applyOps` returns an `{ applied, failed[] }
+report, the apply route surfaces it (`opsApplied` / `opsRejected[{type,
+reason}]`) and the chat panel renders the failures with reasons.
+
+## Revision-chat context (Phase 1, S2 — problem 4 fix)
+
+`revisionUserPrompt(spec, message, _sectionList, recentMessages)` embeds a full
+content digest (`buildSiteContentDigest`): brand + palette, then EVERY page
+with EVERY section's current text (truncated) and its `id`, plus the last ~6
+chat messages. The system prompt requires rewrites to improve the EXISTING
+text (never template copy) and to only reference real ids. The deterministic
+mock planner mirrors this: text-rewrite intents transform the current body
+(`professionalizeText`) and honor a "make it shorter" follow-up.
 
 Purpose strings on `AiCall` rows: exactly `plan` | `build` | `chat` | `extend`.
 Provider: `mock` or the configured model name.

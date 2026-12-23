@@ -6,11 +6,70 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getLocale } from "@/i18n";
 import { parseSpec } from "@/modules/builder/site-service";
+import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
 import { SiteRenderer } from "./renderer";
 import { ChatPanel } from "@/components/chat-panel";
 import { RetryBuildButton } from "@/components/retry-build-button";
 import { hexAlpha } from "./helpers";
 import { AlertTriangle } from "lucide-react";
+
+export type PreviewSiteLoad = {
+  site: NonNullable<Awaited<ReturnType<typeof db.site.findUnique>>>;
+  isOwner: boolean;
+  published: boolean;
+};
+
+/**
+ * Shared loader for the preview routes AND their generateMetadata — one DB
+ * round-trip per layer, identical access rules in both.
+ */
+export async function loadPreviewSite(ownerId: string, slug: string): Promise<PreviewSiteLoad | null> {
+  const siteSlug = decodeParam(slug);
+  const site = await db.site.findUnique({
+    where: { ownerId_slug: { ownerId, slug: siteSlug } },
+  });
+  if (!site) return null;
+  const session = await getSession();
+  const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
+  const hasKey = false; // key checks happen in PreviewView (search params)
+  void hasKey;
+  const allowed = isOwner || site.published;
+  if (!allowed) return null;
+  return { site, isOwner, published: site.published };
+}
+
+/** Build per-page Metadata from the spec (Phase 1, S1: independent SEO). */
+export async function buildPreviewMetadata(
+  ownerId: string,
+  slug: string,
+  pageParam: string
+): Promise<{ title: string; description: string; openGraph: { title: string; description: string; type: string }; robots: { index: boolean; follow: boolean } } | null> {
+  const loaded = await loadPreviewSite(ownerId, slug);
+  if (!loaded) return null;
+  const spec: SiteSpec | null = sanitizeSpec(loaded.site.specJson);
+  if (!spec) return null;
+  const requested = decodeParam(pageParam);
+  // The bare home route may fall back to the first page; an explicit unknown
+  // slug has no page and therefore no metadata (route 404s anyway).
+  const page: SiteSpecPage | undefined =
+    requested === "home" && !spec.pages.some((p) => p.slug === "home")
+      ? spec.pages[0]
+      : spec.pages.find((p) => p.slug === requested);
+  if (!page) return null;
+
+  const title = page.seo?.title ?? (page.slug === "home" ? `${spec.brand.name} — ${spec.brand.tagline}` : `${page.title} | ${spec.brand.name}`);
+  const description = page.seo?.description ?? spec.brand.tagline;
+  const ogTitle = page.seo?.ogTitle ?? title;
+  const ogDescription = page.seo?.ogDescription ?? description;
+  return {
+    title,
+    description,
+    openGraph: { title: ogTitle, description: ogDescription, type: "website" },
+    robots: loaded.published
+      ? { index: true, follow: true }
+      : { index: false, follow: false },
+  };
+}
 
 function safeOps(diffJson: unknown): { type: string; params: Record<string, unknown> }[] {
   // diffJson is jsonb ({ summary, ops }); legacy string rows are tolerated.
@@ -112,6 +171,15 @@ export async function PreviewView({
 
   const spec = await parseSpec(site);
   if (!spec) notFound();
+
+  // Phase 1 (S1): a slug that matches NO page is a hard 404 — the previous
+  // `?? spec.pages[0]` fallback silently rendered the first page for any
+  // garbage slug (bad for SEO and confusing for the user). Only the bare
+  // home route is allowed to fall back to the first page.
+  const pageExists =
+    spec.pages.some((p) => p.slug === activePageSlug) ||
+    (pageSlug === "home" && !spec.pages.some((p) => p.slug === "home"));
+  if (!pageExists) notFound();
 
   // Owner/admin chrome: revision chat with pending plan gate.
   let chatMessages: { role: "user" | "assistant"; content: string }[] = [];

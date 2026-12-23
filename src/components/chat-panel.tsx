@@ -102,9 +102,27 @@ export function ChatPanel({
     setBusy(true);
     try {
       const res = await fetch(`/api/sites/${siteId}/plans/${pendingPlan.id}/apply`, { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as { applied?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        applied?: boolean;
+        opsApplied?: number;
+        opsRejected?: { type: string; reason: string }[];
+        error?: string;
+      };
       if (res.ok && data.applied) {
-        toast({ title: t("common.success"), description: t("chat.applied"), variant: "success" });
+        const rejected = data.opsRejected ?? [];
+        if (rejected.length > 0) {
+          // Phase 1 (S2): rejected ops are shown WITH their reason instead of
+          // a bare success toast — the cycle stays transparent end to end.
+          const list = rejected
+            .map((r) => `${t((OP_KEYS[r.type] ?? "op.rewriteSectionText") as never)} — ${r.reason}`)
+            .join("\n");
+          const head = locale === "fa"
+            ? `${data.opsApplied ?? 0} تغییر اعمال شد، ${rejected.length} مورد رد شد:`
+            : `${data.opsApplied ?? 0} change(s) applied, ${rejected.length} rejected:`;
+          setNotice(`${head}\n${list}`);
+        } else {
+          toast({ title: t("common.success"), description: t("chat.applied"), variant: "success" });
+        }
         setPendingPlan(null);
         router.refresh();
       } else {

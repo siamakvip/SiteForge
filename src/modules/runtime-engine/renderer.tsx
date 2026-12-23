@@ -1,7 +1,7 @@
 // Full site renderer — chrome (nav/footer) + page sections, themed from the spec.
 
 import type { SiteSpec } from "@/modules/ai-gateway/spec";
-import { themeVars } from "./helpers";
+import { themeVars, motionClass } from "./helpers";
 import { SiteFooter, SiteNav } from "./site-chrome";
 import { SectionRenderer } from "./sections";
 
@@ -35,7 +35,7 @@ export function SiteRenderer({ spec, activeSlug, basePath = "" }: { spec: SiteSp
   const themed = applyBasePath(spec, basePath);
 
   return (
-    <div dir={themed.locale === "fa" ? "rtl" : "ltr"} lang={themed.locale} style={themeVars(themed)} className="min-h-screen">
+    <div dir={themed.locale === "fa" ? "rtl" : "ltr"} lang={themed.locale} style={themeVars(themed)} className={`min-h-screen ${motionClass(themed)}`}>
       <SiteNav spec={themed} activeSlug={basePath ? `${basePath}/${page.slug}` : page.slug} />
       <main>
         {page.sections.map((section) => (

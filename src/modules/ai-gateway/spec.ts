@@ -23,13 +23,69 @@ export type SiteSpecSection = {
   id: string;
   type: SiteSpecSectionType;
   props: Record<string, unknown>;
+  /** Layout variant (Phase 1) — validated against SECTION_VARIANTS[type].
+   *  Absent/unknown → renderer default, so old specs keep rendering. */
+  variant?: string;
+};
+
+export type SiteSpecPageSeo = {
+  title?: string;
+  description?: string;
+  ogTitle?: string;
+  ogDescription?: string;
 };
 
 export type SiteSpecPage = {
   slug: string;
   title: string;
   navLabel?: string;
+  /** Per-page SEO metadata (Phase 1, S1). Undefined → derived from the
+   *  page title / brand at render time (generateMetadata). */
+  seo?: SiteSpecPageSeo;
   sections: SiteSpecSection[];
+};
+
+// ---------- Design tokens (Phase 1, additive with fallbacks) ----------
+
+export type SiteSpecDesignDensity = "compact" | "regular" | "airy";
+export type SiteSpecDesignRadius = "sharp" | "soft" | "rounded";
+export type SiteSpecDesignMotion = "none" | "subtle" | "expressive";
+export type SiteSpecDesignAlign = "center" | "start";
+export type SiteSpecDesignButton = "solid" | "gradient" | "outline";
+
+export type SiteSpecDesign = {
+  /** Section padding scale. */
+  density: SiteSpecDesignDensity;
+  /** Corner radius scale for cards/buttons/images. */
+  radius: SiteSpecDesignRadius;
+  /** Animation level for hover/entrance effects. */
+  motion: SiteSpecDesignMotion;
+  /** Default heading alignment for sections. */
+  align: SiteSpecDesignAlign;
+  /** Primary button treatment. */
+  buttonStyle: SiteSpecDesignButton;
+};
+
+/** Layout variants per section type. "a" = current/default rendering. */
+export const SECTION_VARIANTS: Record<string, string[]> = {
+  hero: ["centered", "split", "minimal"],
+  features: ["grid", "list", "strip"],
+  gallery: ["mosaic", "rows"],
+  testimonials: ["cards", "quotes"],
+};
+
+export const DESIGN_DENSITIES: SiteSpecDesignDensity[] = ["compact", "regular", "airy"];
+export const DESIGN_RADII: SiteSpecDesignRadius[] = ["sharp", "soft", "rounded"];
+export const DESIGN_MOTIONS: SiteSpecDesignMotion[] = ["none", "subtle", "expressive"];
+export const DESIGN_ALIGNS: SiteSpecDesignAlign[] = ["center", "start"];
+export const DESIGN_BUTTONS: SiteSpecDesignButton[] = ["solid", "gradient", "outline"];
+
+export const DEFAULT_DESIGN: SiteSpecDesign = {
+  density: "regular",
+  radius: "soft",
+  motion: "subtle",
+  align: "center",
+  buttonStyle: "gradient",
 };
 
 export type SiteSpecFieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean";
@@ -68,6 +124,9 @@ export type SiteSpec = {
     font: "modern" | "elegant" | "classic";
     theme: "dark" | "light";
   };
+  /** Cross-cutting design tokens (Phase 1). Absent on legacy specs →
+   *  DEFAULT_DESIGN at render time (nothing breaks). */
+  design?: SiteSpecDesign;
   nav: { label: string; pageSlug: string }[];
   pages: SiteSpecPage[];
   contentTypes?: SiteSpecContentType[];
@@ -163,11 +222,54 @@ export function sanitizeSection(raw: unknown): SiteSpecSection | null {
   if (!isRecord(raw)) return null;
   const type = raw.type as SiteSpecSectionType;
   if (!SECTION_TYPES.includes(type)) return null;
-  return {
+  const section: SiteSpecSection = {
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 60) : `sec-${Math.random().toString(36).slice(2, 10)}`,
     type,
     props: isRecord(raw.props) ? raw.props : {},
   };
+  // Phase 1: layout variant — only whitelisted values survive; anything else
+  // (including legacy specs without a variant) falls back to the default.
+  const variant = raw.variant;
+  if (typeof variant === "string" && SECTION_VARIANTS[type]?.includes(variant)) {
+    section.variant = variant;
+  }
+  return section;
+}
+
+const cleanText = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+
+function sanitizePageSeo(raw: unknown): SiteSpecPageSeo | undefined {
+  if (!isRecord(raw)) return undefined;
+  const seo: SiteSpecPageSeo = {};
+  const title = cleanText(raw.title, 120);
+  const description = cleanText(raw.description, 300);
+  const ogTitle = cleanText(raw.ogTitle, 120);
+  const ogDescription = cleanText(raw.ogDescription, 300);
+  if (title) seo.title = title;
+  if (description) seo.description = description;
+  if (ogTitle) seo.ogTitle = ogTitle;
+  if (ogDescription) seo.ogDescription = ogDescription;
+  return Object.keys(seo).length > 0 ? seo : undefined;
+}
+
+function sanitizeDesign(raw: unknown): SiteSpecDesign | undefined {
+  if (!isRecord(raw)) return undefined;
+  const pick = <T extends string>(v: unknown, allowed: T[]): T | null =>
+    typeof v === "string" && (allowed as string[]).includes(v) ? (v as T) : null;
+  const design: SiteSpecDesign = { ...DEFAULT_DESIGN };
+  let touched = false;
+  const density = pick(raw.density, DESIGN_DENSITIES);
+  const radius = pick(raw.radius, DESIGN_RADII);
+  const motion = pick(raw.motion, DESIGN_MOTIONS);
+  const align = pick(raw.align, DESIGN_ALIGNS);
+  const buttonStyle = pick(raw.buttonStyle, DESIGN_BUTTONS);
+  if (density) { design.density = density; touched = true; }
+  if (radius) { design.radius = radius; touched = true; }
+  if (motion) { design.motion = motion; touched = true; }
+  if (align) { design.align = align; touched = true; }
+  if (buttonStyle) { design.buttonStyle = buttonStyle; touched = true; }
+  return touched ? design : undefined;
 }
 
 export function sanitizeSpec(raw: unknown): SiteSpec | null {
@@ -181,6 +283,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
   const theme: "dark" | "light" = brand.theme === "light" ? "light" : "dark";
 
   const pages: SiteSpecPage[] = [];
+  const seenSlugs = new Set<string>();
   for (const p of raw.pages) {
     if (!isRecord(p) || typeof p.slug !== "string") continue;
     const sections: SiteSpecSection[] = [];
@@ -188,10 +291,16 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
       const sec = sanitizeSection(s);
       if (sec) sections.push(sec);
     }
+    const slug = safeSlug(p.slug);
+    // Phase 1 (S1): duplicate page slugs would silently shadow each other at
+    // render time — drop the later duplicate instead of keeping ambiguity.
+    if (seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
     pages.push({
-      slug: safeSlug(p.slug),
+      slug,
       title: typeof p.title === "string" ? p.title : p.slug,
       navLabel: typeof p.navLabel === "string" ? p.navLabel : undefined,
+      seo: sanitizePageSeo(p.seo),
       sections,
     });
   }
@@ -256,6 +365,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
     contentLocales: Array.isArray(raw.contentLocales)
       ? raw.contentLocales.filter((l) => typeof l === "string").slice(0, 4)
       : undefined,
+    design: sanitizeDesign(raw.design),
     brand: {
       name: brand.name.slice(0, 80),
       tagline: typeof brand.tagline === "string" ? brand.tagline : "",

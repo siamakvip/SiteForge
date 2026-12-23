@@ -1,6 +1,6 @@
-// Unit tests for applyOps — the pure ChangePlan applier (roadmap Phase 0,
-// "basic tests": unit coverage for applyOps, including the rejected-ops report
-// that backs acceptance criterion 5).
+// Unit tests for applyOps — the pure ChangePlan applier.
+// Phase 1 additions: strict sectionId resolution and sectionType whitelist —
+// both feed the transparent rejected-ops report shown in the chat panel.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -41,12 +41,46 @@ describe("applyOps", () => {
     assert.equal(hero?.props.title, "New headline");
   });
 
+  it("rewriteSectionText with a VALID sectionId targets exactly that section", () => {
+    const r = applyOps(spec(), [
+      { type: "rewriteSectionText", params: { pageSlug: "home", sectionId: "feat-1", title: "New features title" } },
+    ]);
+    const features = r.spec.pages[0].sections.find((s) => s.id === "feat-1");
+    assert.equal(features?.props.title, "New features title");
+    const hero = r.spec.pages[0].sections.find((s) => s.type === "hero");
+    assert.equal(hero?.props.title, "Hello world"); // untouched
+  });
+
+  // Phase 1 (S2): an explicit sectionId that does not resolve is REJECTED —
+  // the old silent fallback-to-hero overwrote the wrong text unnoticed.
+  it("rewriteSectionText with an unknown sectionId is reported as failed", () => {
+    const r = applyOps(spec(), [
+      { type: "rewriteSectionText", params: { pageSlug: "home", sectionId: "ghost-9", title: "Wrong target" } },
+    ]);
+    assert.equal(r.applied, 0);
+    assert.equal(r.failed.length, 1);
+    assert.match(r.failed[0].reason, /sectionId "ghost-9" not found/);
+    // The spec is untouched by the failed op.
+    const hero = r.spec.pages[0].sections.find((s) => s.type === "hero");
+    assert.equal(hero?.props.title, "Hello world");
+  });
+
   it("addSection appends a section to an existing page", () => {
     const r = applyOps(spec(), [
       { type: "addSection", params: { pageSlug: "home", sectionType: "text", props: { title: "Extra" } } },
     ]);
     assert.equal(r.spec.pages[0].sections.length, 3);
     assert.equal(r.spec.pages[0].sections[2].type, "text");
+  });
+
+  it("addSection with an UNKNOWN sectionType is reported as failed", () => {
+    const r = applyOps(spec(), [
+      { type: "addSection", params: { pageSlug: "home", sectionType: "hologram", props: {} } },
+    ]);
+    assert.equal(r.applied, 0);
+    assert.equal(r.failed.length, 1);
+    assert.match(r.failed[0].reason, /unknown sectionType/);
+    assert.equal(r.spec.pages[0].sections.length, 2);
   });
 
   it("addSection creates a missing page AND nav entry", () => {

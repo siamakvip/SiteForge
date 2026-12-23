@@ -20,7 +20,7 @@ import { getSystemSettings, isRealAiConfigured } from "./config";
 import { assertQuota, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
-import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM } from "./prompts";
+import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, type RevisionChatMessage } from "./prompts";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
@@ -176,9 +176,9 @@ function callMock(args: ChatArgs): ChatResult {
       break;
     }
     case "chat": {
-      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string } | undefined;
+      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string; recentMessages?: { role: "user" | "assistant"; content: string }[] } | undefined;
       if (!payload?.spec) throw new Error("Mock chat call requires mockInput.spec");
-      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList });
+      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList, recentMessages: payload.recentMessages });
       text = JSON.stringify(diff);
       break;
     }
@@ -296,7 +296,8 @@ export async function gatewayRevision(
   siteId: string,
   spec: SiteSpec,
   userMessage: string,
-  sectionList: string
+  sectionList: string,
+  recentMessages: RevisionChatMessage[] = []
 ): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -309,7 +310,7 @@ export async function gatewayRevision(
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
-          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList) },
+          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList, recentMessages) },
         ],
       },
       (parsed) => sanitizeDiff(parsed)
@@ -321,7 +322,7 @@ export async function gatewayRevision(
     siteId,
     purpose: "chat",
     messages: [{ role: "user", content: userMessage }],
-    mockInput: { spec, userMessage, sectionList },
+    mockInput: { spec, userMessage, sectionList, recentMessages },
     forceMock: true,
   });
   const parsed = extractJson(result.text);

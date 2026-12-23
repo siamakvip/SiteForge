@@ -25,8 +25,6 @@ export const BUILD_PHASES: { key: string; label: string }[] = [
   { key: "assemble", label: "Assembling pages" },
 ];
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
 
 // Jsonb columns arrive already parsed — just validate the shape.
@@ -146,18 +144,20 @@ async function runJob(jobId: string, siteId: string, userId: string) {
     logCache.push(stamp("pipeline", `Build started for site "${site.name}" (${site.slug})`));
     await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
 
-    // Phase 1: analyze
+    // Phase 1: analyze — REAL work: spec presence + intake summary.
     phases[0].status = "RUNNING";
-    logCache.push(stamp("analyze", "Analyzing intake and requirements"));
+    logCache.push(stamp("analyze", `Analyzing spec: ${spec.pages.length} pages, ${spec.pages.reduce((a, p) => a + p.sections.length, 0)} sections`));
     await db.buildJob.update({
       where: { id: jobId },
       data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
-    await sleep(1200 + (spec.pages.length % 3) * 300);
+    const pageNavCoverage = spec.nav.length >= spec.pages.length ? "complete" : `${spec.nav.length}/${spec.pages.length}`;
+    logCache.push(stamp("analyze", `Navigation coverage: ${pageNavCoverage}`));
     phases[0].status = "DONE";
     await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
-    // Phase 2: schema — validate / normalize spec
+    // Phase 2: schema — REAL work: validate / normalize spec (also surfaces
+    // per-page SEO + design token stats, Phase 1 fields).
     phases[1].status = "RUNNING";
     logCache.push(stamp("schema", `Validating site spec (${spec.pages.length} pages)`));
     await db.buildJob.update({
@@ -165,7 +165,8 @@ async function runJob(jobId: string, siteId: string, userId: string) {
       data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
     spec = sanitizeSpec(spec) ?? spec;
-    await sleep(1300);
+    const seoCount = spec.pages.filter((p) => p.seo?.title || p.seo?.description).length;
+    logCache.push(stamp("schema", `Per-page SEO meta present on ${seoCount}/${spec.pages.length} pages`));
     phases[1].status = "DONE";
     await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
@@ -181,23 +182,20 @@ async function runJob(jobId: string, siteId: string, userId: string) {
     const enrichMs = Date.now() - enrichStart;
     logCache.push(stamp("content", `Content enriched in ${enrichMs} ms`));
     await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
-    await sleep(800);
     phases[2].status = "DONE";
     await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
-    // Phase 4: assemble
+    // Phase 4: assemble — REAL work: commit the final (enriched) spec as a
+    // version. The pre-build state is already in the ledger, so chat/content
+    // edits survive a rebuild via "restore to previous version" (S3). First
+    // version on the site → BUILD.
     phases[3].status = "RUNNING";
-    logCache.push(stamp("assemble", "Assembling pages and sections"));
+    logCache.push(stamp("assemble", "Assembling pages and committing version"));
     await db.buildJob.update({
       where: { id: jobId },
       data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
-    await sleep(1100);
-    phases[3].status = "DONE";
 
-    // Commit the final (enriched) spec as a version. The pre-build state is
-    // already in the ledger, so chat/content edits survive a rebuild via
-    // "restore to previous version" (S3). First version on the site → BUILD.
     const existingVersions = await db.siteVersion.count({ where: { siteId } });
     await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
       label: "build",
