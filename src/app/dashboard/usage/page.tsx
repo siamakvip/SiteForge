@@ -3,7 +3,7 @@ import { getT } from "@/i18n";
 import { getUserMonthUsage } from "@/modules/analytics/usage";
 import { formatNumber } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
-import { AlertTriangle, Zap } from "lucide-react";
+import { AlertTriangle, FlaskConical, Zap } from "lucide-react";
 
 function capitalize(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -15,8 +15,10 @@ export default async function UsagePage() {
   const usage = await getUserMonthUsage(user.id);
   const numLocale = locale === "fa" ? "fa-IR" : "en-US";
 
-  const pct = usage.quota > 0 ? Math.round((usage.totalTokens / usage.quota) * 100) : 0;
-  const overQuota = usage.totalTokens > usage.quota;
+  // Quota accounting (Phase 0, problem 5): only REAL AI tokens are billable —
+  // mock tokens are shown separately below and never count against the quota.
+  const pct = usage.quota > 0 ? Math.round((usage.realTokens / usage.quota) * 100) : 0;
+  const overQuota = usage.realTokens > usage.quota;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -32,7 +34,7 @@ export default async function UsagePage() {
             <Zap className="h-3.5 w-3.5" /> {t("usage.total")}
           </div>
           <p className="mt-3 text-3xl font-extrabold text-white">
-            {formatNumber(usage.totalTokens, numLocale)}
+            {formatNumber(usage.realTokens, numLocale)}
             <span className="ms-2 text-sm font-medium text-slate-500">
               {t("usage.of")} {formatNumber(usage.quota, numLocale)}
             </span>
@@ -41,6 +43,27 @@ export default async function UsagePage() {
           <p className={`mt-2 text-xs ${overQuota ? "text-amber-300" : "text-slate-500"}`}>
             {pct}% {t("usage.quotaLeft")} · {usage.planName}
           </p>
+          {/* Mock transparency (Phase 0): show the demo/real split whenever
+              any mock tokens were recorded this month. */}
+          {usage.mockTokens > 0 ? (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-500/[0.05] p-3">
+              <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <p className="text-xs leading-relaxed text-amber-200/90">
+                {t("usage.mockSplit")}
+                {" "}
+                <span className="font-semibold text-amber-200">
+                  {formatNumber(usage.mockTokens, numLocale)}
+                </span>
+                {usage.totalTokens > 0
+                  ? ` · ${Math.round((usage.mockTokens / usage.totalTokens) * 100)}%`
+                  : null}
+                {" · "}
+                {t("usage.realTokens")}: {formatNumber(usage.realTokens, numLocale)}
+                {" · "}
+                {t("usage.mockFree")}
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {/* Overage notice */}

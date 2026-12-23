@@ -7,7 +7,7 @@ import type {
   SiteSpecContentType,
   SiteSpecSection,
 } from "@/modules/ai-gateway/spec";
-import { SECTION_VARIANTS, safeSlug } from "@/modules/ai-gateway/spec";
+import { safeSlug, SECTION_TYPES } from "@/modules/ai-gateway/spec";
 
 const DARK = { bg: "#0C0C14", surface: "#15151F", text: "#ECECF1", muted: "#9CA3AF" };
 const LIGHT = { bg: "#FBFAF7", surface: "#FFFFFF", text: "#1C1B22", muted: "#6B7280" };
@@ -16,20 +16,37 @@ function sectionId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function applyOps(spec: SiteSpec, ops: ChangePlanOp[]): { spec: SiteSpec; applied: number } {
+export type ApplyOpsFailure = { index: number; type: string; reason: string };
+
+export type ApplyOpsReport = {
+  spec: SiteSpec;
+  /** Ops applied successfully. */
+  applied: number;
+  /** Ops skipped, with the reason each one was rejected (problem 11 fix). */
+  failed: ApplyOpsFailure[];
+};
+
+export function applyOps(spec: SiteSpec, ops: ChangePlanOp[]): ApplyOpsReport {
   let current: SiteSpec = JSON.parse(JSON.stringify(spec));
   let applied = 0;
+  const failed: ApplyOpsFailure[] = [];
 
-  for (const op of ops) {
+  ops.forEach((op, index) => {
     try {
       current = applyOne(current, op);
       applied += 1;
-    } catch {
-      // A failing op is skipped; others still apply.
+    } catch (e) {
+      // A failing op is skipped; others still apply — but the rejection is
+      // reported to the caller instead of being swallowed silently.
+      failed.push({
+        index,
+        type: typeof op?.type === "string" ? op.type : "unknown",
+        reason: e instanceof Error ? e.message : "unknown error",
+      });
     }
-  }
+  });
 
-  return { spec: current, applied };
+  return { spec: current, applied, failed };
 }
 
 function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
@@ -63,14 +80,19 @@ function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
     case "rewriteSectionText": {
       const pageSlug = safeSlug(String(op.params.pageSlug ?? "home"));
       const page = spec.pages.find((p) => p.slug === pageSlug) ?? spec.pages[0];
-      if (!page) return spec;
+      if (!page) throw new Error(`page "${pageSlug}" not found`);
       const sectionIdFilter = typeof op.params.sectionId === "string" ? op.params.sectionId : null;
       let section: SiteSpecSection | undefined;
       if (sectionIdFilter) {
+        // Phase 1 (S2): an explicit sectionId MUST resolve. The old behavior —
+        // silently falling back to the hero — let the model target a deleted
+        // or renamed section and overwrite the wrong text unnoticed.
         section = page.sections.find((s) => s.id === sectionIdFilter);
-      }
-      if (!section) {
-        // Default: hero of the page, else first section
+        if (!section) {
+          throw new Error(`sectionId "${sectionIdFilter}" not found on page "${pageSlug}"`);
+        }
+      } else {
+        // No id given: default to the hero of the page, else first section.
         section = page.sections.find((s) => s.type === "hero") ?? page.sections[0];
       }
       if (!section) return spec;
@@ -85,6 +107,11 @@ function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
     case "addSection": {
       const pageSlug = safeSlug(String(op.params.pageSlug ?? "home"));
       const sectionType = String(op.params.sectionType ?? "text");
+      // Phase 1 (S2): unknown section types previously slipped into the spec
+      // and rendered as an invisible empty node — reject them explicitly.
+      if (!SECTION_TYPES.includes(sectionType as SiteSpecSection["type"])) {
+        throw new Error(`unknown sectionType "${sectionType}"`);
+      }
       const props = (op.params.props as Record<string, unknown>) ?? {};
       let page = spec.pages.find((p) => p.slug === pageSlug);
       if (!page) {
@@ -95,13 +122,9 @@ function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
           spec.nav.push({ label: page.navLabel ?? pageTitle, pageSlug });
         }
       }
-      const variantRaw = typeof op.params.variant === "string" ? op.params.variant : undefined;
-      const allowed = SECTION_VARIANTS[sectionType as SiteSpecSection["type"]];
-      const variant = variantRaw && allowed?.includes(variantRaw) ? variantRaw : undefined;
       const section: SiteSpecSection = {
         id: sectionId(`${pageSlug}-${sectionType}`),
         type: sectionType as SiteSpecSection["type"],
-        ...(variant ? { variant } : {}),
         props,
       };
       // content-list sections must reference an existing contentType

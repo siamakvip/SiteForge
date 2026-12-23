@@ -3,6 +3,7 @@
 import { requireApiAdmin } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
+import type { TicketStatus } from "@prisma/client";
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED"];
 
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status");
-    const where = status && TICKET_STATUSES.includes(status) ? { status } : {};
+    const where = status && TICKET_STATUSES.includes(status) ? { status: status as TicketStatus } : {};
 
     const tickets = await db.supportTicket.findMany({
       where,

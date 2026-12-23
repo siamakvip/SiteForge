@@ -25,12 +25,29 @@ const STATUS_BY_ERROR: Record<string, number> = {
   BUILD_IN_PROGRESS: 409,
   PLAN_IN_PROGRESS: 409,
   BUILD_NOT_ALLOWED: 403,
+  VERSION_NOT_FOUND: 404,
   USER_NOT_FOUND: 404,
+  // Upload pipeline (Phase 0)
+  UPLOAD_TYPE_NOT_ALLOWED: 415,
+  UPLOAD_TOO_LARGE: 413,
+  UPLOAD_EMPTY: 400,
+  UPLOAD_LIMIT_REACHED: 409,
   TICKET_NOT_FOUND: 404,
   INVALID_TICKET_STATUS: 400,
   TICKET_JOB_NOT_FOUND: 404,
   // Real AI output could not be parsed into a valid spec/diff.
   AI_OUTPUT_INVALID: 502,
+  // Mock kill-switch active and no real AI provider configured (Phase 0).
+  AI_MOCK_DISABLED: 503,
+  // Spec version lock (Phase 2): a ChangePlan is PENDING — content-manager
+  // saves and version restores must wait until it is applied/discarded,
+  // otherwise the plan's ops (computed against the older spec) would clobber
+  // them silently at apply time.
+  PENDING_PLAN_LOCK: 409,
+  // Media pipeline (Phase 2)
+  MEDIA_TYPE_NOT_ALLOWED: 415,
+  MEDIA_TOO_LARGE: 413,
+  MEDIA_EMPTY: 400,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */

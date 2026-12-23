@@ -10,6 +10,9 @@
 //   → AiOutputInvalidError ("AI_OUTPUT_INVALID", HTTP 502). NEVER a silent
 //   mock fallback — users pay for the real model and must not be charged
 //   mock results.
+// - Mock generation never consumes the monthly quota (quota.ts ignores
+//   provider="mock" ledger rows) and is refused entirely when the admin
+//   kill-switch is on (MockDisabledError, "AI_MOCK_DISABLED", HTTP 503).
 // - Quota errors always propagate.
 
 import { db } from "@/lib/db";
@@ -17,15 +20,15 @@ import { getSystemSettings, isRealAiConfigured } from "./config";
 import { assertQuota, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
-import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM } from "./prompts";
+import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, type RevisionChatMessage } from "./prompts";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
-import { AiApiError, AiOutputInvalidError } from "./errors";
+import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
 
 export { QuotaExceededError };
-export { AiApiError, AiOutputInvalidError };
+export { AiApiError, AiOutputInvalidError, MockDisabledError };
 export { extractJson };
 export { generateSiteSpec, planRevision, planContentType };
 export type { Intake };
@@ -79,6 +82,10 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
   if (!args.forceMock && isRealAiConfigured(settings)) {
     result = await callRealApi(args, settings!);
   } else {
+    // Kill-switch (Phase 0): when the admin disables mock generation, refuse
+    // with a transparent error instead of producing demo content — including
+    // the transport-failure fallback path (forceMock).
+    if (settings?.aiMockDisabled) throw new MockDisabledError();
     result = callMock(args);
   }
 
@@ -169,9 +176,9 @@ function callMock(args: ChatArgs): ChatResult {
       break;
     }
     case "chat": {
-      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string } | undefined;
+      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string; recentMessages?: { role: "user" | "assistant"; content: string }[] } | undefined;
       if (!payload?.spec) throw new Error("Mock chat call requires mockInput.spec");
-      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList });
+      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList, recentMessages: payload.recentMessages });
       text = JSON.stringify(diff);
       break;
     }
@@ -260,7 +267,7 @@ export async function gatewayPlan(userId: string, siteId: string | undefined, in
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
-          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null, intake.preset) },
+          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null) },
         ],
       },
       (parsed) => sanitizeSpec(parsed)
@@ -289,7 +296,8 @@ export async function gatewayRevision(
   siteId: string,
   spec: SiteSpec,
   userMessage: string,
-  sectionList: string
+  sectionList: string,
+  recentMessages: RevisionChatMessage[] = []
 ): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -302,7 +310,7 @@ export async function gatewayRevision(
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 4000),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
-          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList) },
+          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList, recentMessages) },
         ],
       },
       (parsed) => sanitizeDiff(parsed)
@@ -314,7 +322,7 @@ export async function gatewayRevision(
     siteId,
     purpose: "chat",
     messages: [{ role: "user", content: userMessage }],
-    mockInput: { spec, userMessage, sectionList },
+    mockInput: { spec, userMessage, sectionList, recentMessages },
     forceMock: true,
   });
   const parsed = extractJson(result.text);

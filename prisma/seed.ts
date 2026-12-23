@@ -1,14 +1,11 @@
 /* eslint-disable no-console */
 // SiteForge seed — run with: npx tsx prisma/seed.ts
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, Prisma, SiteStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const db = new PrismaClient();
 
-function spec(name: string, tagline: string, locale = "en") {
-  // Placeholder SiteSpec shape — the real spec engine ships in a later phase.
-  return JSON.stringify({ brand: { name, tagline }, locale, note: "placeholder" });
-}
+const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
 async function main() {
   // ---------- Users ----------
@@ -44,7 +41,7 @@ async function main() {
       priceUsd: 0,
       agentTokenQuota: 50_000,
       sitesLimit: 1,
-      featuresJson: JSON.stringify(["feat.subdomain", "feat.showcase"]),
+      featuresJson: ["feat.subdomain", "feat.showcase"],
     },
     {
       name: "Starter",
@@ -52,12 +49,12 @@ async function main() {
       priceUsd: 1900,
       agentTokenQuota: 300_000,
       sitesLimit: 3,
-      featuresJson: JSON.stringify([
+      featuresJson: [
         "feat.subdomain",
         "feat.customDomain",
         "feat.anal",
         "feat.support",
-      ]),
+      ],
     },
     {
       name: "Pro",
@@ -65,14 +62,14 @@ async function main() {
       priceUsd: 4900,
       agentTokenQuota: 1_000_000,
       sitesLimit: 10,
-      featuresJson: JSON.stringify([
+      featuresJson: [
         "feat.subdomain",
         "feat.customDomain",
         "feat.anal",
         "feat.support",
         "feat.priority",
         "feat.api",
-      ]),
+      ],
     },
   ];
   for (const p of plans) {
@@ -172,23 +169,52 @@ async function main() {
           ownerId: demo.id,
           name: s.name,
           slug: s.slug,
-          status: s.status,
+          status: s.status as SiteStatus,
           published: s.published,
           previewToken: s.previewToken,
           domainMode: "SUBDOMAIN",
-          specJson: JSON.stringify(s.spec),
+          specJson: asJson(s.spec),
         },
       });
-    } else if (!existing.specJson || existing.specJson.includes('"note":"placeholder"') || existing.specJson.includes('"note": "placeholder"')) {
+      // Bootstrap the version ledger so every seeded site has at least v1.
+      await db.siteVersion.create({
+        data: {
+          siteId: (await db.site.findUniqueOrThrow({ where: { previewToken: s.previewToken }, select: { id: true } })).id,
+          versionNo: 1,
+          spec: asJson(s.spec),
+          source: "BUILD",
+          label: "seed",
+        },
+      });
+    } else if (!existing.specJson || JSON.stringify(existing.specJson).includes('"note":"placeholder"') || JSON.stringify(existing.specJson).includes('"note": "placeholder"')) {
       // Refresh placeholder specs from Phase A with real generated specs.
+      const siteRow = await db.site.findUniqueOrThrow({
+        where: { previewToken: s.previewToken },
+        select: { id: true, versions: { take: 1, select: { id: true } } },
+      });
       await db.site.update({
         where: { previewToken: s.previewToken },
-        data: { specJson: JSON.stringify(s.spec) },
+        data: { specJson: asJson(s.spec) },
       });
+      if (siteRow.versions.length === 0) {
+        await db.siteVersion.create({
+          data: {
+            siteId: siteRow.id,
+            versionNo: 1,
+            spec: asJson(s.spec),
+            source: "BUILD",
+            label: "seed",
+          },
+        });
+      }
     }
   }
 
   // ---------- Showcase ----------
+  // Phase 1 (problem 2): every entry carries a REAL generated SiteSpec (same
+  // deterministic engine the product uses), so wizard "start from showcase"
+  // style references consume complete specs — palette, theme, layout variants
+  // and content — instead of placeholder shells.
   const showcases = [
     {
       title: "Nova Analytics",
@@ -198,17 +224,36 @@ async function main() {
       tags: "SaaS,Landing,Dark",
       locale: "en",
       featured: true,
-      specJson: spec("Nova Analytics", "Metrics that matter"),
+      spec: generateSiteSpec({
+        siteName: "Nova Analytics",
+        businessType: "saas",
+        description: "Metrics that matter — product analytics without the noise",
+        audience: "Product teams",
+        pages: ["home", "about", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+      }),
     },
     {
       title: "Ember Coffee",
       slug: "ember-coffee",
       description: "Warm, artisan cafe site with menu, story and locations sections.",
       coverGradient: "linear-gradient(135deg,#7C2D12,#F59E0B)",
-      tags: "Cafe,Portfolio",
+      tags: "Cafe,Menu",
       locale: "en",
       featured: false,
-      specJson: spec("Ember Coffee", "Slow-roasted, small batch"),
+      spec: generateSiteSpec({
+        siteName: "Ember Coffee",
+        businessType: "cafe",
+        description: "Slow-roasted, small batch, served with a smile",
+        audience: "Neighborhood regulars",
+        pages: ["home", "about", "gallery", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "warm",
+      }),
     },
     {
       title: "Pulse Fitness",
@@ -218,7 +263,17 @@ async function main() {
       tags: "Fitness,Landing",
       locale: "en",
       featured: false,
-      specJson: spec("Pulse Fitness", "Train louder than doubt"),
+      spec: generateSiteSpec({
+        siteName: "Pulse Fitness",
+        businessType: "gym",
+        description: "Train louder than doubt",
+        audience: "People who take training seriously",
+        pages: ["home", "services", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "vivid",
+      }),
     },
     {
       title: "Atlas Studio",
@@ -228,7 +283,17 @@ async function main() {
       tags: "Agency,Portfolio",
       locale: "en",
       featured: true,
-      specJson: spec("Atlas Studio", "Design with intention"),
+      spec: generateSiteSpec({
+        siteName: "Atlas Studio",
+        businessType: "agency",
+        description: "Design with intention",
+        audience: "Founders and product leads",
+        pages: ["home", "about", "gallery", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "light",
+        vibe: "mono",
+      }),
     },
     {
       title: "Lumen Portfolio",
@@ -238,7 +303,17 @@ async function main() {
       tags: "Portfolio,Personal,Bilingual",
       locale: "fa",
       featured: false,
-      specJson: spec("Lumen", "Light, framed", "fa"),
+      spec: generateSiteSpec({
+        siteName: "لومن",
+        businessType: "portfolio",
+        description: "نور، قاب‌بندی‌شده — نمونه‌کارهای شخصی",
+        audience: "کارفرمایان و گالری‌ها",
+        pages: ["home", "gallery", "about", "contact"],
+        contentLocales: ["fa"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "earth",
+      }),
     },
     {
       title: "Orbit Startup",
@@ -248,11 +323,31 @@ async function main() {
       tags: "Startup,Landing",
       locale: "en",
       featured: true,
-      specJson: spec("Orbit", "Ship into orbit"),
+      spec: generateSiteSpec({
+        siteName: "Orbit",
+        businessType: "saas",
+        description: "Ship into orbit — the launch checklist for shipping teams",
+        audience: "Early adopters",
+        pages: ["home", "blog", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "cool",
+      }),
     },
   ];
   for (const s of showcases) {
-    await db.showcase.upsert({ where: { slug: s.slug }, update: s, create: s });
+    const row = {
+      title: s.title,
+      slug: s.slug,
+      description: s.description,
+      coverGradient: s.coverGradient,
+      tags: s.tags,
+      locale: s.locale,
+      featured: s.featured,
+      specJson: asJson(s.spec),
+    };
+    await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
   }
 
   console.log("Seed complete:");

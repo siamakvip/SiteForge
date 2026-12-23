@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import { makeT } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ export type ContentFieldType = "text" | "textarea" | "number" | "image" | "date"
 export type ContentField = { name: string; label: string; type: ContentFieldType };
 export type ContentTypeUI = { name: string; label: string; fields: ContentField[]; items: Record<string, unknown>[] };
 
-export function ContentManager({ siteId, locale, contentTypes }: { siteId: string; locale: string; contentTypes: ContentTypeUI[] }) {
+export function ContentManager({ siteId, locale, contentTypes, locked = false }: { siteId: string; locale: string; contentTypes: ContentTypeUI[]; locked?: boolean }) {
   const t = makeT(locale);
   const router = useRouter();
   const { toast } = useToast();
@@ -38,6 +38,10 @@ export function ContentManager({ siteId, locale, contentTypes }: { siteId: strin
   }
 
   async function persist(nextItems: Record<string, unknown>[]) {
+    if (locked) {
+      toast({ title: t("common.error"), description: t("cm.lock.banner"), variant: "error" });
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/sites/${siteId}/content`, {
@@ -45,13 +49,15 @@ export function ContentManager({ siteId, locale, contentTypes }: { siteId: strin
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ typeName: active.name, items: nextItems }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
       if (res.ok) {
         setTypes((prev) => prev.map((ct) => (ct.name === active.name ? { ...ct, items: nextItems } : ct)));
         toast({ title: t("common.success"), description: t("common.saved"), variant: "success" });
         setEditing(null);
         setCreating(false);
         router.refresh();
+      } else if (data.code === "PENDING_PLAN_LOCK") {
+        toast({ title: t("common.error"), description: t("cm.lock.banner"), variant: "error" });
       } else {
         toast({ title: t("common.error"), description: data.error ?? t("auth.err.generic"), variant: "error" });
       }
@@ -87,6 +93,18 @@ export function ContentManager({ siteId, locale, contentTypes }: { siteId: strin
 
   return (
     <div className="space-y-5">
+      {/* Spec version lock banner (Phase 2) — a PENDING ChangePlan would
+          otherwise overwrite these edits when applied. */}
+      {locked ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+          <div>
+            <p className="text-sm font-semibold text-amber-200">{t("cm.lock.locked")}</p>
+            <p className="mt-1 text-xs leading-relaxed text-amber-200/80">{t("cm.lock.banner")}</p>
+          </div>
+        </div>
+      ) : null}
+
       {/* Type tabs */}
       <div className="flex flex-wrap gap-2">
         {types.map((ct) => (
@@ -109,7 +127,7 @@ export function ContentManager({ siteId, locale, contentTypes }: { siteId: strin
       <div className="rounded-2xl border border-line bg-surface/60">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <h2 className="text-sm font-semibold text-white">{active.label}</h2>
-          <Button size="sm" onClick={openCreate}>
+          <Button size="sm" onClick={openCreate} disabled={locked}>
             <Plus className="h-3.5 w-3.5" /> {t("cm.newItem")}
           </Button>
         </div>
@@ -163,14 +181,14 @@ export function ContentManager({ siteId, locale, contentTypes }: { siteId: strin
             </div>
             <div className="mt-5 space-y-4">
               {active.fields.map((f) => (
-                <FieldInput key={f.name} field={f} value={draft[f.name]} onChange={(v) => setDraft((d) => ({ ...d, [f.name]: v }))} locale={locale} />
+                <FieldInput key={f.name} field={f} value={draft[f.name]} onChange={(v) => setDraft((d) => ({ ...d, [f.name]: v }))} locale={locale} siteId={siteId} />
               ))}
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <Button variant="outline" onClick={() => { setCreating(false); setEditing(null); }} disabled={saving}>
                 {t("common.cancel")}
               </Button>
-              <Button onClick={save} disabled={saving}>
+              <Button onClick={save} disabled={saving || locked} title={locked ? t("cm.lock.locked") : undefined}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {t("common.save")}
               </Button>
@@ -206,7 +224,7 @@ function renderCell(value: unknown, type: ContentFieldType): string {
   }
 }
 
-function FieldInput({ field, value, onChange, locale }: { field: ContentField; value: unknown; onChange: (v: unknown) => void; locale: string }) {
+function FieldInput({ field, value, onChange, locale, siteId }: { field: ContentField; value: unknown; onChange: (v: unknown) => void; locale: string; siteId: string }) {
   const t = makeT(locale);
   const label = `${field.label} (${field.type})`;
   if (field.type === "boolean") {
@@ -242,12 +260,7 @@ function FieldInput({ field, value, onChange, locale }: { field: ContentField; v
     <div>
       <Label>{label}</Label>
       {field.type === "image" ? (
-        <div className="flex items-center gap-3">
-          <Input value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value)} placeholder={t("cm.imageHint")} />
-          <span className="grid h-11 w-14 shrink-0 place-items-center rounded-xl border border-line text-lg font-bold text-white btn-grad">
-            {typeof value === "string" && value ? value.slice(0, 1) : "•"}
-          </span>
-        </div>
+        <ImageFieldInput siteId={siteId} locale={locale} value={value} onChange={onChange} />
       ) : (
         <Input
           type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
@@ -255,6 +268,82 @@ function FieldInput({ field, value, onChange, locale }: { field: ContentField; v
           onChange={(e) => onChange(field.type === "number" ? Number(e.target.value) : e.target.value)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Image field (Phase 2): upload → the file becomes a site MediaAsset and the
+ * field stores its opaque "sf-media:<id>" ref, exactly what the site renderer
+ * resolves. Legacy plain-text labels still render as gradients.
+ */
+function ImageFieldInput({ siteId, locale, value, onChange }: { siteId: string; locale: string; value: unknown; onChange: (v: unknown) => void }) {
+  const t = makeT(locale);
+  const { toast } = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const current = typeof value === "string" && value ? value : "";
+  const previewUrl = current.startsWith("sf-media:") ? `/api/media/${current.slice("sf-media:".length)}` : null;
+
+  async function upload(file: File) {
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch(`/api/sites/${siteId}/media`, { method: "POST", body });
+      const data = (await res.json().catch(() => ({}))) as { media?: { ref: string }; error?: string; code?: string };
+      if (res.ok && data.media?.ref) {
+        onChange(data.media.ref);
+        toast({ title: t("common.success"), description: t("cm.image.replaced"), variant: "success" });
+      } else if (data.code === "MEDIA_TYPE_NOT_ALLOWED") {
+        toast({ title: t("common.error"), description: t("cm.image.errType"), variant: "error" });
+      } else if (data.code === "MEDIA_TOO_LARGE") {
+        toast({ title: t("common.error"), description: t("cm.image.errSize"), variant: "error" });
+      } else {
+        toast({ title: t("common.error"), description: t("cm.image.errGeneric"), variant: "error" });
+      }
+    } catch {
+      toast({ title: t("common.error"), description: t("cm.image.errGeneric"), variant: "error" });
+    } finally {
+      setUploading(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3">
+        {previewUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={previewUrl} alt="" className="h-14 w-20 shrink-0 rounded-lg border border-line object-cover" />
+        ) : (
+          <span className="grid h-14 w-20 shrink-0 place-items-center rounded-lg border border-line text-lg font-bold text-white btn-grad">
+            {current ? current.slice(0, 1) : "•"}
+          </span>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void upload(f);
+            }}
+          />
+          <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => inputRef.current?.click()}>
+            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+            {uploading ? t("cm.image.uploading") : t("cm.image.upload")}
+          </Button>
+          {current ? (
+            <Button type="button" size="sm" variant="danger" disabled={uploading} onClick={() => onChange("")}>
+              <X className="h-3.5 w-3.5" /> {t("cm.image.clear")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">{t("cm.image.hint")}</p>
     </div>
   );
 }

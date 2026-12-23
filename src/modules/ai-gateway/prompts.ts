@@ -2,13 +2,6 @@
 // Kept in one file for future tuning. Mock mode never reads these.
 
 import type { SiteSpec } from "./spec";
-import { SECTION_VARIANTS } from "./spec";
-import { getPreset } from "@/modules/runtime-engine/theme-presets";
-
-/** Compact variant whitelist for prompts, e.g. "hero: centered|split|minimal". */
-const VARIANT_DOC = (Object.keys(SECTION_VARIANTS) as (keyof typeof SECTION_VARIANTS)[])
-  .map((t) => `${t}: ${SECTION_VARIANTS[t].join(" | ")}`)
-  .join("; ");
 
 export const PLAN_SYSTEM = `You are the planning agent of SiteForge, an AI website builder.
 Return ONLY a JSON object with this exact shape (no markdown fences):
@@ -16,12 +9,14 @@ Return ONLY a JSON object with this exact shape (no markdown fences):
   "version": 1,
   "locale": "en" | "fa",
   "contentLocales": ["en"],
+  "design": { "density": "compact"|"regular"|"airy", "radius": "sharp"|"soft"|"rounded", "motion": "none"|"subtle"|"expressive", "align": "center"|"start", "buttonStyle": "solid"|"gradient"|"outline" },
   "brand": { "name": string, "tagline": string, "logoText": string (max 3 chars),
     "colors": { "primary": "#RRGGBB", "secondary": "#RRGGBB", "bg": "#RRGGBB", "surface": "#RRGGBB", "text": "#RRGGBB", "muted": "#RRGGBB" },
-    "font": "modern" | "elegant" | "classic", "headingFont": "sans" | "display" | "serif", "theme": "dark" | "light", "motion": "subtle" | "standard" | "lively" },
+    "font": "modern" | "elegant" | "classic", "theme": "dark" | "light" },
   "nav": [{ "label": string, "pageSlug": string }],
   "pages": [{ "slug": string, "title": string, "navLabel": string,
-    "sections": [{ "id": string, "type": SectionType, "variant": string, "props": object }] }],
+    "seo": { "title": string, "description": string },
+    "sections": [{ "id": string, "type": SectionType, "variant"?: string, "props": object }] }],
   "contentTypes": [{ "name": string, "label": string,
     "fields": [{ "name": string, "label": string, "type": "text"|"textarea"|"number"|"image"|"date"|"boolean" }],
     "items": [object] }],
@@ -29,30 +24,49 @@ Return ONLY a JSON object with this exact shape (no markdown fences):
 }
 SectionType is one of: hero, features, services, about, gallery, testimonials,
 pricing, cta, contact, faq, stats, blog-list, content-list, text.
-Every section MUST set "variant" to exactly one layout id for its type:
-${VARIANT_DOC}.
-Pick variants that fit the content and vary the page rhythm (do not default
-everything to the first id). Copy brand.motion verbatim from the intake's
-motion field (subtle | standard | lively; default standard).
-Rules: realistic multi-sentence copy in the requested content locale(s); Persian
-copy must be natural Persian; NO external image URLs anywhere (gradients and
-text placeholders only); include every page the user picked; hero pages get
-big headline + subtitle + CTA. If the intake names a theme preset, keep the
-palette close to it and copy its heading font into brand.headingFont ("sans"
-| "display" | "serif"); adjust accent colors tastefully for the brand rather
-than inventing a new scheme.`;
+Allowed section variants — hero: centered | split | minimal; features: grid |
+list | strip; gallery: mosaic | rows; testimonials: cards | quotes.
 
-export function planUserPrompt(intakeJson: string, showcaseJson: string | null, presetId?: string): string {
-  const preset = getPreset(presetId);
-  const presetLine = preset
-    ? `Theme preset "${preset.id}" (${preset.theme}): palette primary ${preset.colors.primary}, secondary ${preset.colors.secondary}, bg ${preset.colors.bg}, surface ${preset.colors.surface}, text ${preset.colors.text}, muted ${preset.colors.muted}; headingFont "${preset.heading}". Base the brand colors on these values.`
-    : "";
+HARD COVERAGE RULES (acceptance scenario S1):
+- The output MUST contain EXACTLY the pages the user confirmed in the intake —
+  every intake page appears once, with its own slug, sections and nav entry.
+- Every page must be listed in "nav" (no menu cap). A page outside the nav is a bug.
+- Every page needs per-page "seo": { title, description } in the content locale.
+- Never reuse another page's content as a substitute for a missing page.
+
+QUALITY RULES:
+- Realistic multi-sentence copy in the requested content locale(s); Persian copy
+  must be natural Persian.
+- IMAGE RULE (Phase 2): never emit external image URLs — image files are
+  produced by the platform's image pipeline, not by you. You MAY add short
+  visual-motif hints that the pipeline turns into on-topic images:
+  - hero section: optional "imageQuery" in props (2–5 words describing the
+    ideal visual for THAT page),
+  - gallery items: optional "imageQuery" per item,
+  - content type items: optional "imageQuery" per item when the type has an
+    image field.
+  Keep imageQuery in the site's content language and specific to the item
+  ("barista pouring latte", not just "image").
+- Vary layouts BETWEEN sites: pick design tokens and section variants that fit
+  the business type (e.g. a restaurant gallery → mosaic; an agency hero → split;
+  a clinic → soft/airy). Do not default to centered+grid+gradient every time.
+- Vary section order on the home page; write specific CTAs ("Book a table",
+  "Request a quote"), never the generic "Learn more" everywhere.
+- Avoid clichés: no identical icon sets, no "Welcome to our website" phrasing,
+  no lorem-ipsum-like filler.
+
+DESIGN TOKEN GUIDANCE (few-shot examples):
+- restaurant/cafe  → density airy, radius rounded, buttonStyle solid, hero split, gallery mosaic, align start
+- saas/startup     → density regular, radius sharp, motion expressive, hero centered or minimal, features grid
+- agency/portfolio → density airy, radius sharp, align start, hero split, features strip, testimonials quotes
+- clinic/education → density regular, radius soft, motion none, buttonStyle outline, features list`;
+
+export function planUserPrompt(intakeJson: string, showcaseJson: string | null): string {
   return [
     "Build a SiteSpec for this intake:",
     intakeJson,
-    presetLine,
     showcaseJson ? `Style reference (borrow palette/theme vibe): ${showcaseJson}` : "",
-    "Return only the SiteSpec JSON. Remember: every section needs its variant id.",
+    "Return only the SiteSpec JSON. Double-check: pages == intake pages, nav lists every page, every page has seo.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -63,15 +77,91 @@ Op is one of:
 { "type": "setBrandColor", "params": { "primary": "#RRGGBB", "secondary": "#RRGGBB" } }
 { "type": "setTheme", "params": { "theme": "dark" | "light" } }
 { "type": "rewriteSectionText", "params": { "pageSlug": string, "sectionId": string, "title"?: string, "subtitle"?: string, "body"?: string[] } }
-{ "type": "addSection", "params": { "pageSlug": string, "pageTitle"?: string, "navLabel"?: string, "sectionType": SectionType, "variant"?: string, "props": object } }
+{ "type": "addSection", "params": { "pageSlug": string, "pageTitle"?: string, "navLabel"?: string, "sectionType": SectionType, "props": object } }
 { "type": "updateContact", "params": { "email"?: string, "phone"?: string, "address"?: string, "hours"?: string } }
 { "type": "addContentType", "params": { "contentType": { "name": string, "label": string, "fields": [{ "name": string, "label": string, "type": FieldType }], "items": [object] } } }
-Never invent ops outside this list. Keep copy in the site's locale.`;
+Never invent ops outside this list. Keep copy in the site's locale.
 
-export function revisionUserPrompt(spec: SiteSpec, userMessage: string, sectionList: string): string {
+AWARENESS RULES (you CAN see the site content — use it):
+- rewriteSectionText targets are real sections with real current text shown in
+  the user message. Your rewrite must IMPROVE THE EXISTING TEXT: keep its
+  meaning, names and facts; raise tone, specificity and flow. Never replace
+  real content with generic template copy.
+- Only reference sectionIds/pageSlugs that exist in the provided content
+  digest; invented ids will be rejected at apply time.
+- Consider the recent conversation — follow-ups like "also make it shorter"
+  refer to the previous edit.`;
+
+export type RevisionChatMessage = { role: "user" | "assistant"; content: string };
+
+/**
+ * Phase 1 (S2, problem 4): the revision agent receives a full site-content
+ * digest — brand, palette, per-section CURRENT text (truncated) — plus the
+ * last few chat messages, instead of the old blind type-only section list.
+ */
+export function buildSiteContentDigest(spec: SiteSpec, maxCharsPerSection = 220): string {
+  const lines: string[] = [];
+  lines.push(`Brand: ${spec.brand.name} — ${spec.brand.tagline}`);
+  lines.push(`Theme: ${spec.brand.theme}, palette: primary ${spec.brand.colors.primary}, secondary ${spec.brand.colors.secondary}, font ${spec.brand.font}`);
+  for (const page of spec.pages) {
+    lines.push(`\nPAGE ${page.slug} ("${page.title}")`);
+    for (const section of page.sections) {
+      const parts: string[] = [];
+      const push = (label: string, v: unknown) => {
+        if (typeof v === "string" && v.trim()) parts.push(`${label}: ${v.trim()}`);
+        if (Array.isArray(v) && v.length > 0) {
+          const texts = v
+            .map((x) =>
+              typeof x === "string"
+                ? x
+                : typeof (x as { title?: unknown })?.title === "string"
+                  ? String((x as { title: string }).title)
+                  : typeof (x as { q?: unknown })?.q === "string"
+                    ? String((x as { q: string }).q)
+                    : typeof (x as { quote?: unknown })?.quote === "string"
+                      ? String((x as { quote: string }).quote)
+                      : typeof (x as { value?: unknown })?.value === "string"
+                        ? String((x as { value: string }).value)
+                        : null
+            )
+            .filter((x): x is string => !!x);
+          if (texts.length > 0) parts.push(`${label}: ${texts.join(" | ").slice(0, maxCharsPerSection)}`);
+        }
+      };
+      push("title", section.props.title);
+      push("subtitle", section.props.subtitle);
+      push("body", section.props.body);
+      push("items", section.props.items);
+      push("plans", section.props.plans);
+      const digest = parts.join(" · ").slice(0, maxCharsPerSection) || "(no text)";
+      lines.push(`  - ${section.type} id=${section.id}: ${digest}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function recentMessagesBlock(messages: RevisionChatMessage[], max = 6): string {
+  if (!messages || messages.length === 0) return "";
+  const last = messages.slice(-max);
   return [
-    `Current site sections: ${sectionList}`,
+    "",
+    "RECENT CONVERSATION (oldest first):",
+    ...last.map((m) => `${m.role === "user" ? "USER" : "ASSISTANT"}: ${m.content.slice(0, 200)}`),
+  ].join("\n");
+}
+
+export function revisionUserPrompt(
+  spec: SiteSpec,
+  userMessage: string,
+  _sectionList: string,
+  recentMessages: RevisionChatMessage[] = []
+): string {
+  return [
+    "CURRENT SITE CONTENT (truth — rewrite from this, do not invent):",
+    buildSiteContentDigest(spec),
+    "",
     `Site locale: ${spec.locale}`,
+    recentMessagesBlock(recentMessages),
     `User request: ${userMessage}`,
     "Return only {summary, ops} JSON.",
   ].join("\n");
@@ -89,6 +179,8 @@ export function extendUserPrompt(spec: SiteSpec, description: string): string {
 }
 
 export const BUILD_SYSTEM = `You are the build agent of SiteForge. You receive a SiteSpec JSON and return the
-same JSON with any missing or thin copy filled in (still no external images, same
-schema, same locale — keep every section's type and variant unchanged). Return
-only the SiteSpec JSON, no commentary.`;
+same JSON with any missing or thin copy filled in (still no external image URLs,
+same schema, same locale — keep design tokens, section variants and per-page seo
+fields intact). PRESERVE image plumbing untouched: any "image" prop / gallery
+item image value (opaque sf-media refs) and any "imageQuery" hints must be
+passed through exactly as received. Return only the SiteSpec JSON, no commentary.`;

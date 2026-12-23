@@ -31,11 +31,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 }
 
-function safeOps(diffJson: string): { type: string; params: Record<string, unknown> }[] {
-  try {
-    const parsed = JSON.parse(diffJson);
-    return Array.isArray(parsed.ops) ? parsed.ops : [];
-  } catch {
-    return [];
+function safeOps(diffJson: unknown): { type: string; params: Record<string, unknown> }[] {
+  // diffJson is jsonb ({ summary, ops }); legacy string rows are tolerated.
+  let ops: unknown = diffJson;
+  if (typeof diffJson === "string") {
+    try {
+      ops = JSON.parse(diffJson);
+    } catch {
+      return [];
+    }
   }
+  const list = (ops as { ops?: unknown } | null)?.ops;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (o): o is { type: string; params: Record<string, unknown> } =>
+      !!o && typeof o === "object" && typeof (o as { type?: unknown }).type === "string"
+  );
 }

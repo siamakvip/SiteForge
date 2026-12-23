@@ -25,18 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Assert production schema stays PostgreSQL
-        run: |
-          grep -q 'provider = "postgresql"' prisma/schema.prisma || {
-            echo "::error::prisma/schema.prisma must declare provider = \"postgresql\""
-            exit 1
-          }
-
-      - name: Prisma generate (development schema)
-        run: npx prisma generate --schema prisma/schema.dev.prisma
+      - name: Prisma generate
+        run: npx prisma generate
 
       - name: Prisma db push (schema validity check)
-        run: npx prisma db push --skip-generate --schema prisma/schema.dev.prisma
+        run: npx prisma db push --skip-generate
 
       - name: Typecheck
         run: npm run typecheck

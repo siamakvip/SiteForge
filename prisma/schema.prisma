@@ -1,10 +1,10 @@
-// SiteForge — production schema (PostgreSQL).
-// NOTE ON ENUMS: PostgreSQL would support real Prisma enums, but every
-// logically-enum field is deliberately kept as a String with an
-// allowed-value comment. The production database was created from this
-// exact shape; converting Strings to enums now would ALTER those columns,
-// so the conversion is deferred until a proper migration plan exists.
-// Values are already normalized app-side.
+// SiteForge schema — PostgreSQL (Phase 0 of the completion roadmap).
+// - All state machines are real enums now (values match the strings the app
+//   has always written, so no app-side renames were needed).
+// - Every JSON payload column is a native jsonb column (`Json`), so readers
+//   get parsed values and writers pass objects — no more stringify/parse.
+// - `SiteVersion` is the append-only spec ledger powering snapshots and
+//   rollback (roadmap Phase 0, scenario S3).
 
 generator client {
   provider = "prisma-client-js"
@@ -15,22 +15,111 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  ADMIN
+  USER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+}
+
+enum SiteStatus {
+  DRAFT
+  PLANNING
+  BUILDING
+  READY
+  FAILED
+}
+
+enum DomainMode {
+  SUBDOMAIN
+  CUSTOM
+}
+
+enum JobType {
+  PLAN
+  BUILD
+  REVISION
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+enum ChangePlanStatus {
+  PENDING
+  APPLIED
+  REJECTED
+}
+
+// Where a media asset came from:
+// - GENERATED: produced by the image pipeline during a build (Phase 2)
+// - UPLOADED:  uploaded by the user through the media upload route
+enum MediaAssetKind {
+  GENERATED
+  UPLOADED
+}
+
+// READY: file on disk, safe to reference from the spec (sf-media:<id>).
+// FAILED: generation/upload did not produce a usable file — the renderer
+// falls back to the brand gradient and the slot can be retried.
+enum MediaAssetStatus {
+  READY
+  FAILED
+}
+
+// Values are lowercase on purpose — matches what the app writes today.
+enum MessageRole {
+  user
+  assistant
+  system
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+// What produced a spec version:
+// - BUILD:      first-ever generation for the site (initial plan draft)
+// - REBUILD:    any later wholesale regeneration (plan regeneration, build run)
+// - CHAT_APPLY: applying a ChangePlan from the edit chat
+// - MANUAL:     content-manager saves and dashboard restores (rollbacks)
+enum SiteVersionSource {
+  BUILD
+  REBUILD
+  CHAT_APPLY
+  MANUAL
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
   name         String
-  // enum: ADMIN | USER
-  role     String  @default("USER")
-  locale   String  @default("en")
-  suspended Boolean @default(false)
-  createdAt DateTime @default(now())
+  role         Role     @default(USER)
+  locale       String   @default("en")
+  suspended    Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
-  sites         Site[]
-  subscriptions Subscription[]
-  payments      Payment[]
-  aiCalls       AiCall[]
-  uploads       Upload[]
+  sites          Site[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  aiCalls        AiCall[]
+  uploads        Upload[]
   supportTickets SupportTicket[]
 }
 
@@ -42,19 +131,19 @@ model Plan {
   agentTokenQuota Int // monthly AI token quota
   sitesLimit      Int
   // JSON array of feature keys/strings, e.g. ["feat.ssl","feat.support"]
-  featuresJson String
-  active       Boolean @default(true)
+  featuresJson    Json
+  active          Boolean @default(true)
 
   subscriptions Subscription[]
   payments      Payment[]
 }
 
 model Subscription {
-  id     String @id @default(cuid())
+  id     String             @id @default(cuid())
   userId String
   planId String
-  // enum: ACTIVE | CANCELED | PAST_DUE
-  status           String   @default("ACTIVE")
+  status SubscriptionStatus @default(ACTIVE)
+
   currentPeriodEnd DateTime
   createdAt        DateTime @default(now())
 
@@ -65,70 +154,86 @@ model Subscription {
 }
 
 model Site {
-  id      String @id @default(cuid())
+  id      String     @id @default(cuid())
   ownerId String
   name    String
   slug    String
-  // enum: DRAFT | PLANNING | BUILDING | READY | FAILED
-  status String @default("DRAFT")
-  // enum: SUBDOMAIN | CUSTOM
-  domainMode   String  @default("SUBDOMAIN")
-  customDomain String?
-  published    Boolean @default(false)
-  previewToken String  @unique @default(cuid())
-  // SiteSpec JSON payload — its shape is owned by later phases.
-  // Stored as String because SQLite has no JSON column type.
-  specJson  String?
-  // Original wizard intake JSON (used for plan regeneration)
-  intakeJson String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  status  SiteStatus @default(DRAFT)
 
-  owner     User       @relation(fields: [ownerId], references: [id])
-  buildJobs BuildJob[]
-  uploads   Upload[]
+  domainMode   DomainMode @default(SUBDOMAIN)
+  customDomain String?
+  published    Boolean    @default(false)
+  previewToken String     @unique @default(cuid())
+  // SiteSpec JSON payload — shape owned by ai-gateway/spec.ts (SiteSpec).
+  specJson     Json?
+  // Original wizard intake JSON (used for plan regeneration)
+  intakeJson   Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  owner       User            @relation(fields: [ownerId], references: [id])
+  buildJobs   BuildJob[]
+  uploads     Upload[]
   changePlans ChangePlan[]
-  messages  Message[]
-  aiCalls   AiCall[]
-  tickets   SupportTicket[]
+  messages    Message[]
+  aiCalls     AiCall[]
+  tickets     SupportTicket[]
+  versions    SiteVersion[]
+  mediaAssets MediaAsset[]
 
   @@unique([ownerId, slug])
   @@index([ownerId])
 }
 
+// Append-only ledger of every committed spec state (see SiteVersionSource).
+// Invariant: Site.specJson always equals the spec of the highest versionNo.
+model SiteVersion {
+  id           String            @id @default(cuid())
+  siteId       String
+  versionNo    Int
+  spec         Json
+  source       SiteVersionSource
+  label        String?
+  changePlanId String?
+  buildJobId   String?
+  createdAt    DateTime          @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, versionNo])
+  @@index([siteId, createdAt])
+}
+
 model BuildJob {
-  id     String @id @default(cuid())
+  id     String    @id @default(cuid())
   siteId String
-  // enum: BUILD | REVISION | PLAN
-  type String
-  // enum: QUEUED | RUNNING | DONE | FAILED
-  status String @default("QUEUED")
-  // JSON array of { key, label, status } — pipeline phases (later phases own shape)
-  phasesJson String @default("[]")
-  // JSON result payload (later phases own shape)
-  resultJson String?
-  // JSON array of { ts, phase, msg } — human-readable pipeline log for the
-  // build progress page (collapsible "technical log" section) and support
-  // tickets.
-  logJson String @default("[]")
+  type   JobType
+  status JobStatus @default(QUEUED)
+
+  // Pipeline phases: [{ key, label, status }]
+  phasesJson Json
+  // Result payload (counts / error info)
+  resultJson Json?
+  // Human-readable pipeline log: [{ ts, phase, msg }]
+  logJson    Json
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  site     Site       @relation(fields: [siteId], references: [id])
+  site Site @relation(fields: [siteId], references: [id])
 
   @@index([siteId, status])
 }
 
 model AiCall {
-  id     String  @id @default(cuid())
-  userId String?
-  siteId String?
-  purpose String // e.g. "planning" | "build" | "revision" | "chat"
-  model    String
-  provider String
-  inputTokens  Int @default(0)
-  outputTokens Int @default(0)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String?
+  siteId       String?
+  purpose      String // e.g. "planning" | "build" | "revision" | "chat"
+  model        String
+  provider     String
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id])
   site Site? @relation(fields: [siteId], references: [id])
@@ -138,54 +243,102 @@ model AiCall {
 }
 
 model Upload {
-  id      String  @id @default(cuid())
-  ownerId String
-  siteId  String?
-  filename String
+  id         String   @id @default(cuid())
+  ownerId    String
+  siteId     String?
+  filename   String
   storedPath String
-  mime    String
-  size    Int
-  createdAt DateTime @default(now())
+  mime       String
+  size       Int
+  createdAt  DateTime @default(now())
 
-  owner User?  @relation(fields: [ownerId], references: [id])
-  site  Site?  @relation(fields: [siteId], references: [id])
+  owner User? @relation(fields: [ownerId], references: [id])
+  site  Site? @relation(fields: [siteId], references: [id])
 
   @@index([ownerId])
 }
 
 model Setting {
   // Singleton row: id is always "system".
-  id        String  @id @default("system")
-  aiBaseUrl String?
-  aiApiKey  String?
-  aiModel   String?
-  // Optional explicit image-generation endpoint; defaults to "${aiBaseUrl}/images/generations".
-  aiImageUrl  String?
-  // Image model for AI-generated assets (e.g. "glm-image" on Z.ai).
-  aiImageModel String?
-  aiMaxTokensPerJob Int     @default(200000)
-  // Optional Pixabay API key — adds a second stock provider next to Openverse.
-  pixabayApiKey String?
-  // Optional Openverse OAuth2 client credentials (register free at
-  // api.openverse.org/v1/auth_tokens/register/) — raises rate limits above
-  // the very small anonymous quota.
-  openverseClientId     String?
-  openverseClientSecret String?
-  umamiUrl    String?
-  umamiSiteId String?
-  mockPayment Boolean @default(true)
+  id                String   @id @default("system")
+  aiBaseUrl         String?
+  aiApiKey          String?
+  aiModel           String?
+  aiMaxTokensPerJob Int      @default(200000)
+  umamiUrl          String?
+  umamiSiteId       String?
+  mockPayment       Boolean  @default(true)
+  // Kill-switch (Phase 0, problem 5): when true, the deterministic mock
+  // generators are refused everywhere with a transparent AI_MOCK_DISABLED
+  // error instead of silently producing demo content.
+  aiMockDisabled    Boolean  @default(false)
+  // Phase 2 (roadmap): image pipeline.
+  // imageProvider: "local" = deterministic built-in generator (no external
+  // calls); "openai" = OpenAI-compatible images endpoint (requires aiBaseUrl/
+  // aiApiKey to be configured). "openai" falls back to "local" per-slot when
+  // the remote call fails, and the renderer falls back to gradients anyway.
+  imageProvider     String   @default("local")
+  // Per-build budget: at most this many images are generated in one build
+  // (priority order hero > gallery > content-list; the rest stay gradients).
+  maxImagesPerBuild Int      @default(24)
+  // Model name for the OpenAI-compatible images endpoint (imageProvider =
+  // "openai"). Null → the openai provider is not usable and the pipeline
+  // falls back to local generation per slot.
+  imageModel        String?
+  updatedAt         DateTime @updatedAt
+}
+
+// One binary image asset + its slot metadata (Phase 2, scenario S4).
+// Referenced from the spec as the opaque ref "sf-media:<id>" — specs stay
+// portable and never embed absolute URLs. (siteId, slotKey) is unique so
+// rebuilds upsert per slot and a READY asset with the same contentHash is
+// reused instead of regenerated (build cost control).
+model MediaAsset {
+  id     String           @id @default(cuid())
+  siteId String
+  kind   MediaAssetKind
+  status MediaAssetStatus
+
+  // Slot descriptor: which spot of the spec this asset fills.
+  slotType    String // "hero" | "gallery" | "content-list" | "upload"
+  pageSlug    String // "-" for site-wide uploads
+  sectionId   String?
+  slotKey     String
+  // Hash of (content text + palette + aspect). Same hash → reuse asset.
+  contentHash String
+
+  // Accessibility + pipeline transparency.
+  alt        String
+  prompt     String? // derived selection prompt/query (what and why)
+  error      String? // last failure reason when status = FAILED
+  provider   String  @default("local-svg") // "local-svg" | "openai-images" | "user-upload"
+  retryCount Int     @default(0)
+
+  mime       String
+  size       Int
+  width      Int
+  height     Int
+  // Server-generated file name inside storage/media/<siteId>/ — never a
+  // user-controlled path (same policy as uploads.ts).
+  storedPath String
+
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, slotKey])
+  @@index([siteId, status])
 }
 
 model Payment {
-  id     String @id @default(cuid())
-  userId String
-  planId String
+  id        String        @id @default(cuid())
+  userId    String
+  planId    String
   amountUsd Int // cents
-  provider String @default("MOCK")
-  // enum: PENDING | PAID | FAILED
-  status    String   @default("PENDING")
-  createdAt DateTime @default(now())
+  provider  String        @default("MOCK")
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now())
 
   user User @relation(fields: [userId], references: [id])
   plan Plan @relation(fields: [planId], references: [id])
@@ -194,28 +347,27 @@ model Payment {
 }
 
 model Showcase {
-  id          String @id @default(cuid())
-  title       String
-  slug        String @unique
-  description String
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  description   String
   // CSS gradient string, e.g. "linear-gradient(135deg,#6366F1,#8B5CF6)"
   coverGradient String
-  tags       String // comma separated
-  locale     String @default("en")
-  // Sample SiteSpec JSON (later phases own the shape)
-  specJson String
-  featured Boolean @default(false)
-  createdAt DateTime @default(now())
+  tags          String // comma separated
+  locale        String   @default("en")
+  // Sample SiteSpec (shape owned by ai-gateway/spec.ts)
+  specJson      Json
+  featured      Boolean  @default(false)
+  createdAt     DateTime @default(now())
 }
 
 // Revision-chat messages for a site (chat panel on the preview page).
 model Message {
-  id      String @id @default(cuid())
-  siteId  String
-  // enum: user | assistant | system
-  role    String
-  content String
-  createdAt DateTime @default(now())
+  id        String      @id @default(cuid())
+  siteId    String
+  role      MessageRole
+  content   String
+  createdAt DateTime    @default(now())
 
   site Site @relation(fields: [siteId], references: [id])
 
@@ -226,19 +378,17 @@ model Message {
 // "Report a problem" button on the build progress page (which attaches the
 // failed build job's context automatically). Handled in /admin/tickets.
 model SupportTicket {
-  id         String   @id @default(cuid())
-  userId     String
-  siteId     String?
-  buildJobId String?
-  subject    String
-  message    String   @default("")
-  // enum: OPEN | IN_PROGRESS | RESOLVED
-  status     String   @default("OPEN")
-  // JSON snapshot of the reported context (error code/message, build log tail,
-  // site + job metadata) so the admin sees exactly what happened.
-  contextJson String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id          String       @id @default(cuid())
+  userId      String
+  siteId      String?
+  buildJobId  String?
+  subject     String
+  message     String       @default("")
+  status      TicketStatus @default(OPEN)
+  // Reported context (error code/message, build log tail, site + job metadata)
+  contextJson Json?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   user User  @relation(fields: [userId], references: [id])
   site Site? @relation(fields: [siteId], references: [id])
@@ -247,65 +397,16 @@ model SupportTicket {
   @@index([userId])
 }
 
-// Media library — one row per stored image file. Three sources share the
-// same shape: STOCK (Openverse / Pixabay / later Pexels), UPLOAD (site owner)
-// and AI (text-to-image). Files are content-addressed on disk under
-// uploads/media/<yyyy>/<mm>/<sha256>.<ext> and served via /api/media/[id],
-// so every consumer (wizard, generator, rendered sites) reuses cached files
-// instead of re-fetching from the provider.
-model Asset {
-  id          String   @id @default(cuid())
-  // enum: STOCK | UPLOAD | AI
-  source      String
-  // openverse | pixabay | pexels | zai | null for uploads
-  provider    String?
-  // Provider-side id — dedupe per provider.
-  remoteId    String?
-  // Original remote URL (may expire, e.g. Z.ai image links die after ~30 days).
-  originUrl   String?
-  // Remote preview URL for stock grids (never downloaded — UI-only).
-  thumbUrl    String?
-  // Path relative to the uploads dir ("media/2026/12/<hash>.jpg").
-  storedPath  String
-  mime        String
-  width       Int?
-  height      Int?
-  size        Int
-  // sha256 of the file content — global dedupe (same file never stored twice).
-  fileHash    String   @unique
-  title       String?
-  altText     String?
-  photographer String?
-  // Openverse CC codes ("cc0", "pdm", "by", "by-sa"…), "pixabay", null for uploads.
-  license     String?
-  licenseUrl  String?
-  // Ready-made credit line shown by the renderer when the theme prints credits.
-  attribution String?
-  tags        String?
-  // AI source only.
-  prompt      String?
-  model       String?
-  // Stock source only — the query that surfaced the image (re-search cache).
-  searchQuery String?
-  useCount    Int      @default(0)
-  lastUsedAt  DateTime?
-  createdAt   DateTime @default(now())
-
-  @@unique([provider, remoteId])
-  @@index([source])
-  @@index([searchQuery])
-}
-
-// Reserved for a later phase (AI-proposed change plans). No routes yet.
+// AI-proposed change plans (chat edits). Applied via the versioning service so
+// every apply lands as a CHAT_APPLY version.
 model ChangePlan {
-  id     String @id @default(cuid())
-  siteId String
-  summary String
-  // JSON diff payload (later phase owns shape)
-  diffJson String
-  // enum: PENDING | APPLIED | REJECTED
-  status    String   @default("PENDING")
-  createdAt DateTime @default(now())
+  id        String           @id @default(cuid())
+  siteId    String
+  summary   String
+  // ChangePlanDiff payload (see ai-gateway/spec.ts)
+  diffJson  Json
+  status    ChangePlanStatus @default(PENDING)
+  createdAt DateTime         @default(now())
 
   site Site @relation(fields: [siteId], references: [id])
 

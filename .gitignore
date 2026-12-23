@@ -11,9 +11,6 @@ out
 prisma/dev.db
 prisma/dev.db-journal
 
-# server-generated postgres schema (provider derived from DATABASE_URL at deploy)
-prisma/schema.deploy.prisma
-
 # runtime uploads
 uploads
 
@@ -28,3 +25,6 @@ storage
 
 # passenger restart signal (created by the in-app updater)
 tmp
+
+# local PostgreSQL data dir (embedded dev server)
+.pgdata/

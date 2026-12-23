@@ -3,14 +3,12 @@
 // No external images anywhere — gradients / SVG placeholders only.
 
 import type {
-  MotionLevel,
   SiteLocale,
   SiteSpec,
   SiteSpecPage,
   SiteSpecSection,
 } from "../spec";
-import { MOTION_LEVELS, SECTION_VARIANTS, safeSlug } from "../spec";
-import { getPreset } from "@/modules/runtime-engine/theme-presets";
+import { safeSlug } from "../spec";
 
 export type IntakeFile = { filename: string; mime: string };
 
@@ -25,9 +23,6 @@ export type Intake = {
   customDomain?: string;
   theme?: "dark" | "light";
   vibe?: string;
-  preset?: string;
-  /** Motion intensity chosen in the wizard (default "standard"). */
-  motion?: string;
   showcaseSlug?: string;
   showcaseSpec?: unknown;
   fileNames?: IntakeFile[];
@@ -897,16 +892,6 @@ const VIBES: Record<string, { primary: string; secondary: string }> = {
   earth: { primary: "#4D7C0F", secondary: "#A16207" },
 };
 
-/** Map a preset font pairing onto the legacy SiteSpec `font` discriminant. */
-function fontPairToSpecFont(
-  heading: "sans" | "display" | "serif",
-  body: "sans" | "serif"
-): "modern" | "elegant" | "classic" {
-  if (body === "serif") return "classic"; // serif body (+ serif headings)
-  if (heading === "serif") return "elegant"; // serif headings, sans body
-  return "modern"; // sans everywhere (sans or display headings)
-}
-
 function normalizeBizType(t: string): BizType {
   const map: Record<string, BizType> = {
     restaurant: "restaurant", cafe: "cafe", portfolio: "portfolio", agency: "agency",
@@ -937,6 +922,76 @@ function logoTextOf(name: string): string {
 
 // ---------- generator ----------
 
+// Phase 1: deterministic design-token/variant picks, seeded per site so two
+// different intakes produce visibly different layout identities (S1 criterion
+// 4). Same intake → same output (determinism preserved).
+type DesignPick = {
+  density: "compact" | "regular" | "airy";
+  radius: "sharp" | "soft" | "rounded";
+  motion: "none" | "subtle" | "expressive";
+  align: "center" | "start";
+  buttonStyle: "solid" | "gradient" | "outline";
+  heroVariant: "centered" | "split" | "minimal";
+  featuresVariant: "grid" | "list" | "strip";
+  galleryVariant: "mosaic" | "rows";
+  testimonialsVariant: "cards" | "quotes";
+  homeOrder: 0 | 1 | 2;
+};
+
+function pickDesign(seedSource: string): DesignPick {
+  const h = hashStr(seedSource);
+  const at = <T>(arr: T[], salt: number): T => arr[(h >>> salt) % arr.length];
+  return {
+    density: at(["compact", "regular", "airy", "regular"] as const, 0),
+    radius: at(["sharp", "soft", "rounded", "soft"] as const, 3),
+    motion: at(["none", "subtle", "expressive", "subtle"] as const, 6),
+    align: at(["center", "start"] as const, 9),
+    buttonStyle: at(["solid", "gradient", "outline", "solid"] as const, 12),
+    heroVariant: at(["centered", "split", "minimal", "split"] as const, 15),
+    featuresVariant: at(["grid", "list", "strip", "grid"] as const, 18),
+    galleryVariant: at(["mosaic", "rows"] as const, 21),
+    testimonialsVariant: at(["cards", "quotes"] as const, 24),
+    homeOrder: at([0, 1, 2] as const, 27),
+  };
+}
+
+// Small copy pools so identical section types across two sites don't share
+// the exact same CTA wording (Phase 1: copy variety without an LLM).
+function pickCtaLabels(seed: number, locale: SiteLocale): { primary: L; secondary: L } {
+  const primaries: L[] = [
+    { en: "Get started", fa: "شروع کنید" },
+    { en: "Book a free intro", fa: "رزرو جلسه معرفی رایگان" },
+    { en: "See it in action", fa: "ببینید چطور کار می‌کند" },
+    { en: "Start the conversation", fa: "گفت‌وگو را شروع کنید" },
+    { en: "Request a quote", fa: "استعلام قیمت بگیرید" },
+  ];
+  const secondaries: L[] = [
+    { en: "Learn more", fa: "بیشتر بدانید" },
+    { en: "How it works", fa: "چطور کار می‌کند" },
+    { en: "Meet the team", fa: "با تیم آشنا شوید" },
+    { en: "Browse our work", fa: "کارهای ما را ببینید" },
+  ];
+  return {
+    primary: primaries[seed % primaries.length]!,
+    secondary: secondaries[(seed >> 5) % secondaries.length]!,
+  };
+}
+
+function pageSeo(brandName: string, slug: string, title: string, locale: SiteLocale, tagline: string): { title: string; description: string } {
+  if (locale === "fa") {
+    const desc =
+      slug === "home"
+        ? `${brandName} — ${tagline}`
+        : `${title} | صفحه‌ی ${brandName}؛ ${tagline}`;
+    return { title: slug === "home" ? `${brandName} | ${tagline}` : `${title} | ${brandName}`, description: desc.slice(0, 280) };
+  }
+  const desc =
+    slug === "home"
+      ? `${brandName} — ${tagline}`
+      : `${title} — the ${slug} page of ${brandName}. ${tagline}`;
+  return { title: slug === "home" ? `${brandName} | ${tagline}` : `${title} | ${brandName}`, description: desc.slice(0, 280) };
+}
+
 export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSpec {
   const type = normalizeBizType(intake.businessType);
   const tpl = TEMPLATES[type];
@@ -945,32 +1000,16 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
 
   const theme: "dark" | "light" = intake.theme === "light" ? "light" : "dark";
   const vibe = intake.vibe && VIBES[intake.vibe] ? VIBES[intake.vibe] : null;
-  const preset = getPreset(intake.preset);
-  // Priority: explicit preset > vibe > showcase reference > template defaults.
-  const accent = preset
-    ? { primary: preset.colors.primary, secondary: preset.colors.secondary }
-    : vibe
-      ? biasFromShowcase(null, vibe)
-      : biasFromShowcase(showcaseSpec, { primary: tpl.primary, secondary: tpl.secondary });
-  const colors = { primary: accent.primary, secondary: accent.secondary };
-  // Neutral surfaces follow the selected theme; a preset matching the theme
-  // also supplies its curated surfaces, otherwise the theme base is used.
-  const base =
-    preset && preset.theme === theme
-      ? {
-          bg: preset.colors.bg,
-          surface: preset.colors.surface,
-          text: preset.colors.text,
-          muted: preset.colors.muted,
-        }
-      : theme === "dark"
-        ? DARK
-        : LIGHT;
-  const font = preset ? fontPairToSpecFont(preset.heading, preset.body) : tpl.font;
-  const headingFont = preset ? preset.heading : undefined;
+  const colors = vibe
+    ? biasFromShowcase(null, vibe)
+    : biasFromShowcase(showcaseSpec, { primary: tpl.primary, secondary: tpl.secondary });
+  const base = theme === "dark" ? DARK : LIGHT;
 
   const brandName = intake.siteName.trim() || "New Site";
   const desc = (intake.description || "").trim();
+
+  // Per-site deterministic design identity (Phase 1).
+  const dp = pickDesign(`${brandName}|${type}|${theme}`);
 
   const L = (v: L) => v[locale];
   const LIv = (v: { en: string[]; fa: string[] }) => v[locale];
@@ -993,7 +1032,7 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
   function pageMeta(slug: string): { title: string; navLabel: string } {
     const key = Object.keys(knownLabels).find((k) => safeSlug(slug) === k);
     if (key) {
-      const label = L(knownLabels[key]);
+      const label = L(knownLabels[key]!);
       return { title: label, navLabel: label };
     }
     const original = pagesRequested[pageSlugs.indexOf(slug)] ?? slug;
@@ -1003,10 +1042,18 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
   const pages: SiteSpecPage[] = [];
   const nav: { label: string; pageSlug: string }[] = [];
 
-  function addPage(slug: string, sections: SiteSpecSection[]) {
+  // Phase 1 (S1): EVERY page lands in the nav — the old `nav.length < 7`
+  // cap silently dropped pages from the menu (audit problem 7 family).
+  function addPage(slug: string, sections: SiteSpecSection[], navLabel: string) {
     const meta = pageMeta(slug);
-    pages.push({ slug, title: meta.title, navLabel: meta.navLabel, sections });
-    if (nav.length < 7) nav.push({ label: meta.navLabel, pageSlug: slug });
+    pages.push({
+      slug,
+      title: meta.title,
+      navLabel: meta.navLabel,
+      seo: pageSeo(brandName, slug, meta.title, locale, desc || L(tpl.tagline)),
+      sections,
+    });
+    nav.push({ label: navLabel || meta.navLabel, pageSlug: slug });
   }
 
   const heroBadges: string[] = [];
@@ -1017,35 +1064,60 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
     heroBadges.push(intake.customDomain);
   }
 
-  // HOME
+  const ctaPool = pickCtaLabels(hashStr(brandName + type), locale);
+  const heroCtaLabel = ctaPool.primary;
+
+  function heroSection(pageSlug: string): SiteSpecSection {
+    return {
+      id: `${pageSlug}-hero`, type: "hero", variant: dp.heroVariant,
+      props: {
+        title: L(tpl.heroTitle),
+        subtitle: L(tpl.heroSub),
+        ctaLabel: heroCtaLabel,
+        ctaHref: has("contact") ? "/contact" : "#",
+        secondaryLabel: has("about") ? L(ctaPool.secondary) : undefined,
+        secondaryHref: has("about") ? "/about" : undefined,
+        badges: heroBadges.length > 0 ? heroBadges : undefined,
+      },
+    };
+  }
+
+  function featuresSection(id: string, subtitle?: string): SiteSpecSection {
+    return {
+      id, type: "features", variant: dp.featuresVariant,
+      props: { title: L(tpl.featuresTitle), subtitle: subtitle || undefined, items: tpl.features.map((f) => ({ title: L(f.title), desc: L(f.desc) })) },
+    };
+  }
+
+  function statsSection(id: string): SiteSpecSection {
+    return { id, type: "stats", props: { items: tpl.stats.map((s) => ({ value: s.value, label: L(s.label) })) } };
+  }
+
+  function testimonialsSection(id: string): SiteSpecSection {
+    return {
+      id, type: "testimonials", variant: dp.testimonialsVariant,
+      props: { title: L(tpl.testimonialsTitle), items: tpl.testimonials.map((t) => ({ quote: L(t.quote), author: t.author, role: L(t.role) })) },
+    };
+  }
+
+  function ctaSection(id: string): SiteSpecSection {
+    return {
+      id, type: "cta",
+      props: { title: L(tpl.ctaTitle), subtitle: L(tpl.ctaSub), buttonLabel: heroCtaLabel, buttonHref: has("contact") ? "/contact" : "#" },
+    };
+  }
+
+  // HOME — section ORDER varies per site (Phase 1: layout/copy variety).
   if (has("home") || pagesRequested.every((p) => !Object.keys(knownLabels).includes(p))) {
-    addPage("home", [
-      {
-        id: "home-hero", type: "hero",
-        props: {
-          title: L(tpl.heroTitle),
-          subtitle: L(tpl.heroSub),
-          ctaLabel: L(tpl.heroCta),
-          ctaHref: has("contact") ? "/contact" : "#",
-          secondaryLabel: has("about") ? (locale === "fa" ? "درباره ما" : "About us") : undefined,
-          secondaryHref: has("about") ? "/about" : undefined,
-          badges: heroBadges.length > 0 ? heroBadges : undefined,
-        },
-      },
-      {
-        id: "home-features", type: "features",
-        props: { title: L(tpl.featuresTitle), subtitle: desc || undefined, items: tpl.features.map((f) => ({ title: L(f.title), desc: L(f.desc) })) },
-      },
-      { id: "home-stats", type: "stats", props: { items: tpl.stats.map((s) => ({ value: s.value, label: L(s.label) })) } },
-      {
-        id: "home-testimonials", type: "testimonials",
-        props: { title: L(tpl.testimonialsTitle), items: tpl.testimonials.map((t) => ({ quote: L(t.quote), author: t.author, role: L(t.role) })) },
-      },
-      {
-        id: "home-cta", type: "cta",
-        props: { title: L(tpl.ctaTitle), subtitle: L(tpl.ctaSub), buttonLabel: L(tpl.heroCta), buttonHref: has("contact") ? "/contact" : "#" },
-      },
-    ]);
+    const homeSections: SiteSpecSection[] = [];
+    if (dp.homeOrder === 0) {
+      homeSections.push(heroSection("home"), featuresSection("home-features", desc || undefined), statsSection("home-stats"), testimonialsSection("home-testimonials"), ctaSection("home-cta"));
+    } else if (dp.homeOrder === 1) {
+      homeSections.push(heroSection("home"), statsSection("home-stats"), featuresSection("home-features", desc || undefined), testimonialsSection("home-testimonials"), ctaSection("home-cta"));
+    } else {
+      homeSections.push(heroSection("home"), testimonialsSection("home-testimonials"), featuresSection("home-features", desc || undefined), statsSection("home-stats"), ctaSection("home-cta"));
+    }
+    addPage("home", homeSections, locale === "fa" ? "خانه" : "Home");
   }
 
   // ABOUT
@@ -1054,8 +1126,8 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
     const enriched = desc ? [...body, desc] : body;
     addPage("about", [
       { id: "about-main", type: "about", props: { title: L(tpl.aboutTitle), body: enriched, points: tpl.features.map((f) => L(f.title)) } },
-      { id: "about-stats", type: "stats", props: { items: tpl.stats.map((s) => ({ value: s.value, label: L(s.label) })) } },
-    ]);
+      statsSection("about-stats"),
+    ], L(knownLabels.about!));
   }
 
   // SERVICES
@@ -1069,21 +1141,21 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
         id: "services-faq", type: "faq",
         props: { title: L(tpl.faqTitle), items: tpl.faq.map((f) => ({ q: L(f.q), a: L(f.a) })) },
       },
-    ]);
+    ], L(knownLabels.services!));
   }
 
   // GALLERY
   if (has("gallery")) {
     addPage("gallery", [
       {
-        id: "gallery-main", type: "gallery",
+        id: "gallery-main", type: "gallery", variant: dp.galleryVariant,
         props: {
           title: locale === "fa" ? "گالری" : "Gallery",
           subtitle: locale === "fa" ? "گلچینی از لحظه‌ها و کارها" : "A selection of moments and work",
           items: LIv(tpl.galleryCaptions).map((c) => ({ caption: c })),
         },
       },
-    ]);
+    ], L(knownLabels.gallery!));
   }
 
   // BLOG
@@ -1093,24 +1165,27 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
         id: "blog-list", type: "blog-list",
         props: { title: locale === "fa" ? "وبلاگ" : "Blog", posts: tpl.posts.map((p) => ({ title: L(p.title), excerpt: L(p.excerpt), tag: L(p.tag), date: p.date })) },
       },
-    ]);
+    ], L(knownLabels.blog!));
   }
 
   // CONTACT
+  // Contact fields are left EMPTY on purpose (Phase 0, problem 12): fabricated
+  // phone numbers / addresses looked real but were fake. The contact section
+  // renders an explicit hint for empty fields instead.
   if (has("contact")) {
     addPage("contact", [
       {
         id: "contact-main", type: "contact",
         props: {
-          title: L(knownLabels.contact),
+          title: L(knownLabels.contact!),
           subtitle: L(tpl.contactSub),
-          email: `hello@${(intake.customDomain || brandName.toLowerCase().replace(/[^a-z0-9]+/g, "") || "site").slice(0, 24)}.com`,
-          phone: `+1 (555) ${String(hashStr(intake.siteName + type) % 900 + 100)}-${String(hashStr(intake.siteName + "p") % 9000 + 1000)}`,
-          address: locale === "fa" ? "خیابان اصلی، پلاک ۱۲، طبقه دوم" : "12 Main Street, Second Floor",
-          hours: locale === "fa" ? "شنبه تا پنج‌شنبه، ۹ تا ۱۸" : "Sat–Thu, 9:00–18:00",
+          email: "",
+          phone: "",
+          address: "",
+          hours: "",
         },
       },
-    ]);
+    ], L(knownLabels.contact!));
   }
 
   // PRICING
@@ -1127,32 +1202,29 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
         id: "pricing-faq", type: "faq",
         props: { title: L(tpl.faqTitle), items: tpl.faq.map((f) => ({ q: L(f.q), a: L(f.a) })) },
       },
-    ]);
+    ], L(knownLabels.pricing!));
   }
 
   // TESTIMONIALS page
   if (has("testimonials")) {
     addPage("testimonials", [
-      {
-        id: "testimonials-main", type: "testimonials",
-        props: { title: L(tpl.testimonialsTitle), items: tpl.testimonials.map((t) => ({ quote: L(t.quote), author: t.author, role: L(t.role) })) },
-      },
-      { id: "testimonials-stats", type: "stats", props: { items: tpl.stats.map((s) => ({ value: s.value, label: L(s.label) })) } },
-    ]);
+      testimonialsSection("testimonials-main"),
+      statsSection("testimonials-stats"),
+    ], L(knownLabels.testimonials!));
   }
 
   // Custom pages (anything not built above)
   pagesRequested.forEach((original, idx) => {
-    const slug = pageSlugs[idx];
+    const slug = pageSlugs[idx]!;
     if (pages.some((p) => p.slug === slug)) return;
     if (Object.keys(knownLabels).includes(slug)) return;
     addPage(slug, [
       {
-        id: `${slug}-hero`, type: "hero",
+        id: `${slug}-hero`, type: "hero", variant: dp.heroVariant,
         props: {
           title: original,
           subtitle: desc || (locale === "fa" ? "این بخش به‌زودی با محتوای اختصاصی تکمیل می‌شود." : "This section will be filled with dedicated content shortly."),
-          ctaLabel: L(tpl.heroCta),
+          ctaLabel: heroCtaLabel,
           ctaHref: has("contact") ? "/contact" : "#",
         },
       },
@@ -1165,25 +1237,30 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
             : [`${original} — ${desc || tpl.tagline.en}`, tpl.aboutBody.en[0]],
         },
       },
-    ]);
+    ], original);
   });
 
   const spec: SiteSpec = {
     version: 1,
     locale,
     contentLocales: intake.contentLocales,
+    design: {
+      density: dp.density,
+      radius: dp.radius,
+      motion: dp.motion,
+      align: dp.align,
+      buttonStyle: dp.buttonStyle,
+    },
     brand: {
       name: brandName,
       tagline: desc || L(tpl.tagline),
       logoText: logoTextOf(brandName),
       colors: { primary: colors.primary, secondary: colors.secondary, bg: base.bg, surface: base.surface, text: base.text, muted: base.muted },
-      font,
-      headingFont,
-      motion: normalizeMotion(intake.motion),
+      font: tpl.font,
       theme,
     },
     nav,
-    pages: applyVariants(pages, brandName),
+    pages,
     footer: {
       columns: [
         {
@@ -1194,7 +1271,6 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
           title: locale === "fa" ? "ارتباط" : "Connect",
           links: [
             { label: locale === "fa" ? "تماس با ما" : "Contact", href: has("contact") ? "/contact" : "#" },
-            { label: "Email", href: `mailto:hello@${(intake.customDomain || "site").replace(/[^a-z0-9.-]/g, "")}` },
             { label: locale === "fa" ? "شبکه‌های اجتماعی" : "Social", href: "#" },
           ],
         },
@@ -1213,38 +1289,4 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
   };
 
   return spec;
-}
-
-/** Validate the wizard's motion choice; anything else falls back to default. */
-function normalizeMotion(v: string | undefined): MotionLevel {
-  return v && (MOTION_LEVELS as string[]).includes(v) ? (v as MotionLevel) : "standard";
-}
-
-/**
- * Assign a layout variant to every section (deterministic per site+type, so
- * the same intake always generates the same layouts). Sections keep any
- * variant already set; the mix is biased so a page rarely shows the same
- * variant twice in a row for the same type.
- */
-function applyVariants(pages: SiteSpecPage[], seed: string): SiteSpecPage[] {
-  const lastByType = new Map<string, string>();
-  for (const page of pages) {
-    for (const section of page.sections) {
-      if (section.variant) continue;
-      const allowed = SECTION_VARIANTS[section.type];
-      if (allowed.length <= 1) {
-        section.variant = allowed[0];
-        continue;
-      }
-      const last = lastByType.get(section.type);
-      // Deterministic pick that avoids repeating the previous variant of the
-      // same type (two same-type sections on one page look better varied).
-      const h = hashStr(`${seed}:${page.slug}:${section.id}:${section.type}`);
-      const pool = last ? allowed.filter((v) => v !== last) : allowed;
-      const pick = pool[h % pool.length];
-      section.variant = pick;
-      lastByType.set(section.type, pick);
-    }
-  }
-  return pages;
 }

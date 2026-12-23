@@ -3,33 +3,6 @@
 
 export type SiteLocale = "en" | "fa";
 
-/** Visual motion intensity — asked in the wizard, default "standard". */
-export type MotionLevel = "subtle" | "standard" | "lively";
-export const MOTION_LEVELS: MotionLevel[] = ["subtle", "standard", "lively"];
-
-/**
- * Visual variants per section type. Each type ships 2-3 layouts; the AI (or
- * the deterministic mock) picks one per section via `section.variant`. The
- * renderer falls back to the FIRST entry when variant is missing/unknown —
- * that first entry is always the pre-variants default layout.
- */
-export const SECTION_VARIANTS: Record<SiteSpecSectionType, string[]> = {
-  hero: ["centered", "split", "minimal"],
-  features: ["grid", "rows", "mosaic"],
-  services: ["cards", "rows"],
-  about: ["panel", "split"],
-  gallery: ["grid", "masonry"],
-  testimonials: ["cards", "quotes"],
-  pricing: ["cards", "table"],
-  cta: ["banner", "inline"],
-  contact: ["form", "split"],
-  faq: ["accordion", "columns"],
-  stats: ["band", "plain"],
-  "blog-list": ["grid", "list"],
-  "content-list": ["cards", "rows"],
-  text: ["card", "narrow"],
-};
-
 export type SiteSpecSectionType =
   | "hero"
   | "features"
@@ -49,16 +22,70 @@ export type SiteSpecSectionType =
 export type SiteSpecSection = {
   id: string;
   type: SiteSpecSectionType;
-  /** Visual layout variant — must be listed in SECTION_VARIANTS[type]. */
-  variant?: string;
   props: Record<string, unknown>;
+  /** Layout variant (Phase 1) — validated against SECTION_VARIANTS[type].
+   *  Absent/unknown → renderer default, so old specs keep rendering. */
+  variant?: string;
+};
+
+export type SiteSpecPageSeo = {
+  title?: string;
+  description?: string;
+  ogTitle?: string;
+  ogDescription?: string;
 };
 
 export type SiteSpecPage = {
   slug: string;
   title: string;
   navLabel?: string;
+  /** Per-page SEO metadata (Phase 1, S1). Undefined → derived from the
+   *  page title / brand at render time (generateMetadata). */
+  seo?: SiteSpecPageSeo;
   sections: SiteSpecSection[];
+};
+
+// ---------- Design tokens (Phase 1, additive with fallbacks) ----------
+
+export type SiteSpecDesignDensity = "compact" | "regular" | "airy";
+export type SiteSpecDesignRadius = "sharp" | "soft" | "rounded";
+export type SiteSpecDesignMotion = "none" | "subtle" | "expressive";
+export type SiteSpecDesignAlign = "center" | "start";
+export type SiteSpecDesignButton = "solid" | "gradient" | "outline";
+
+export type SiteSpecDesign = {
+  /** Section padding scale. */
+  density: SiteSpecDesignDensity;
+  /** Corner radius scale for cards/buttons/images. */
+  radius: SiteSpecDesignRadius;
+  /** Animation level for hover/entrance effects. */
+  motion: SiteSpecDesignMotion;
+  /** Default heading alignment for sections. */
+  align: SiteSpecDesignAlign;
+  /** Primary button treatment. */
+  buttonStyle: SiteSpecDesignButton;
+};
+
+/** Layout variants per section type. "a" = current/default rendering. */
+export const SECTION_VARIANTS: Record<string, string[]> = {
+  hero: ["centered", "split", "minimal"],
+  features: ["grid", "list", "strip"],
+  gallery: ["mosaic", "rows"],
+  testimonials: ["cards", "quotes"],
+};
+
+export const DESIGN_DENSITIES: SiteSpecDesignDensity[] = ["compact", "regular", "airy"];
+export const DESIGN_RADII: SiteSpecDesignRadius[] = ["sharp", "soft", "rounded"];
+export const DESIGN_MOTIONS: SiteSpecDesignMotion[] = ["none", "subtle", "expressive"];
+export const DESIGN_ALIGNS: SiteSpecDesignAlign[] = ["center", "start"];
+export const DESIGN_BUTTONS: SiteSpecDesignButton[] = ["solid", "gradient", "outline"];
+
+export const DEFAULT_DESIGN: SiteSpecDesign = {
+  density: "regular",
+  radius: "soft",
+  motion: "subtle",
+  align: "center",
+  buttonStyle: "gradient",
 };
 
 export type SiteSpecFieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean";
@@ -95,12 +122,11 @@ export type SiteSpec = {
     logoText: string;
     colors: SiteSpecColors;
     font: "modern" | "elegant" | "classic";
-    /** Optional explicit heading family from a theme preset (overrides `font`). */
-    headingFont?: "sans" | "display" | "serif";
     theme: "dark" | "light";
-    /** Motion intensity for reveal/hover effects (default "standard"). */
-    motion?: MotionLevel;
   };
+  /** Cross-cutting design tokens (Phase 1). Absent on legacy specs →
+   *  DEFAULT_DESIGN at render time (nothing breaks). */
+  design?: SiteSpecDesign;
   nav: { label: string; pageSlug: string }[];
   pages: SiteSpecPage[];
   contentTypes?: SiteSpecContentType[];
@@ -175,9 +201,20 @@ export function hexColor(v: unknown): string | null {
   return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null;
 }
 
+// Unicode-aware slug: keeps letters/digits of ANY script (Latin, Persian/Arabic,
+// Cyrillic…) so a Persian page name like «درباره ما» becomes «درباره-ما»
+// instead of collapsing to the "page" fallback (roadmap Phase 0 — Persian
+// slugs). Everything that is not a letter or number (spaces, punctuation,
+// emoji) collapses to a single dash.
 export function safeSlug(v: unknown): string {
   return typeof v === "string"
-    ? v.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 60) || "page"
+    ? v
+        .toLowerCase()
+        .trim()
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/(^-|-$)/g, "")
+        .slice(0, 60)
+        .replace(/(^-|-$)/g, "") || "page"
     : "page";
 }
 
@@ -185,16 +222,54 @@ export function sanitizeSection(raw: unknown): SiteSpecSection | null {
   if (!isRecord(raw)) return null;
   const type = raw.type as SiteSpecSectionType;
   if (!SECTION_TYPES.includes(type)) return null;
-  // Variant must be a known layout for this type — anything else falls back
-  // to the renderer default (first entry), so AI-invented ids never break.
-  const allowed = SECTION_VARIANTS[type];
-  const variant = typeof raw.variant === "string" && allowed.includes(raw.variant) ? raw.variant : undefined;
-  return {
+  const section: SiteSpecSection = {
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 60) : `sec-${Math.random().toString(36).slice(2, 10)}`,
     type,
-    ...(variant ? { variant } : {}),
     props: isRecord(raw.props) ? raw.props : {},
   };
+  // Phase 1: layout variant — only whitelisted values survive; anything else
+  // (including legacy specs without a variant) falls back to the default.
+  const variant = raw.variant;
+  if (typeof variant === "string" && SECTION_VARIANTS[type]?.includes(variant)) {
+    section.variant = variant;
+  }
+  return section;
+}
+
+const cleanText = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+
+function sanitizePageSeo(raw: unknown): SiteSpecPageSeo | undefined {
+  if (!isRecord(raw)) return undefined;
+  const seo: SiteSpecPageSeo = {};
+  const title = cleanText(raw.title, 120);
+  const description = cleanText(raw.description, 300);
+  const ogTitle = cleanText(raw.ogTitle, 120);
+  const ogDescription = cleanText(raw.ogDescription, 300);
+  if (title) seo.title = title;
+  if (description) seo.description = description;
+  if (ogTitle) seo.ogTitle = ogTitle;
+  if (ogDescription) seo.ogDescription = ogDescription;
+  return Object.keys(seo).length > 0 ? seo : undefined;
+}
+
+function sanitizeDesign(raw: unknown): SiteSpecDesign | undefined {
+  if (!isRecord(raw)) return undefined;
+  const pick = <T extends string>(v: unknown, allowed: T[]): T | null =>
+    typeof v === "string" && (allowed as string[]).includes(v) ? (v as T) : null;
+  const design: SiteSpecDesign = { ...DEFAULT_DESIGN };
+  let touched = false;
+  const density = pick(raw.density, DESIGN_DENSITIES);
+  const radius = pick(raw.radius, DESIGN_RADII);
+  const motion = pick(raw.motion, DESIGN_MOTIONS);
+  const align = pick(raw.align, DESIGN_ALIGNS);
+  const buttonStyle = pick(raw.buttonStyle, DESIGN_BUTTONS);
+  if (density) { design.density = density; touched = true; }
+  if (radius) { design.radius = radius; touched = true; }
+  if (motion) { design.motion = motion; touched = true; }
+  if (align) { design.align = align; touched = true; }
+  if (buttonStyle) { design.buttonStyle = buttonStyle; touched = true; }
+  return touched ? design : undefined;
 }
 
 export function sanitizeSpec(raw: unknown): SiteSpec | null {
@@ -208,6 +283,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
   const theme: "dark" | "light" = brand.theme === "light" ? "light" : "dark";
 
   const pages: SiteSpecPage[] = [];
+  const seenSlugs = new Set<string>();
   for (const p of raw.pages) {
     if (!isRecord(p) || typeof p.slug !== "string") continue;
     const sections: SiteSpecSection[] = [];
@@ -215,10 +291,16 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
       const sec = sanitizeSection(s);
       if (sec) sections.push(sec);
     }
+    const slug = safeSlug(p.slug);
+    // Phase 1 (S1): duplicate page slugs would silently shadow each other at
+    // render time — drop the later duplicate instead of keeping ambiguity.
+    if (seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
     pages.push({
-      slug: safeSlug(p.slug),
+      slug,
       title: typeof p.title === "string" ? p.title : p.slug,
       navLabel: typeof p.navLabel === "string" ? p.navLabel : undefined,
+      seo: sanitizePageSeo(p.seo),
       sections,
     });
   }
@@ -276,16 +358,6 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
   const fontRaw = brand.font;
   const font: "modern" | "elegant" | "classic" =
     fontRaw === "elegant" || fontRaw === "classic" ? fontRaw : "modern";
-  const headingFontRaw = (brand as { headingFont?: unknown }).headingFont;
-  const headingFont: "sans" | "display" | "serif" | undefined =
-    headingFontRaw === "sans" || headingFontRaw === "display" || headingFontRaw === "serif"
-      ? headingFontRaw
-      : undefined;
-  const motionRaw = (brand as { motion?: unknown }).motion;
-  const motion: MotionLevel | undefined =
-    typeof motionRaw === "string" && MOTION_LEVELS.includes(motionRaw as MotionLevel)
-      ? (motionRaw as MotionLevel)
-      : undefined;
 
   return {
     version: 1,
@@ -293,6 +365,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
     contentLocales: Array.isArray(raw.contentLocales)
       ? raw.contentLocales.filter((l) => typeof l === "string").slice(0, 4)
       : undefined,
+    design: sanitizeDesign(raw.design),
     brand: {
       name: brand.name.slice(0, 80),
       tagline: typeof brand.tagline === "string" ? brand.tagline : "",
@@ -306,8 +379,6 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
         muted: hexColor(colors.muted) ?? (theme === "dark" ? "#9CA3AF" : "#6B7280"),
       },
       font,
-      headingFont,
-      motion,
       theme,
     },
     nav: nav.length > 0 ? nav : pages.slice(0, 5).map((p) => ({ label: p.navLabel ?? p.title, pageSlug: p.slug })),

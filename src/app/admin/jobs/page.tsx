@@ -39,10 +39,10 @@ export default async function AdminJobsPage() {
             </thead>
             <tbody>
               {jobs.map((job) => {
-                let phases: { key: string; label: string; status: string }[] = [];
-                try {
-                  phases = JSON.parse(job.phasesJson);
-                } catch { /* ignore */ }
+                // jsonb — arrives parsed.
+                const phases = Array.isArray(job.phasesJson)
+                  ? (job.phasesJson as { key: string; label: string; status: string }[])
+                  : [];
                 const durationMs = job.updatedAt.getTime() - job.createdAt.getTime();
                 const doneCount = phases.filter((p) => p.status === "DONE").length;
                 return (

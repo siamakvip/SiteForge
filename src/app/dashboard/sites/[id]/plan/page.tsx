@@ -17,9 +17,11 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   const spec = await parseSpec(site);
   if (!spec) notFound();
 
-  const intake = safeJson(site.intakeJson) as Record<string, unknown> | null;
+  const intake = (site.intakeJson && typeof site.intakeJson === "object" && !Array.isArray(site.intakeJson)
+    ? site.intakeJson
+    : null) as Record<string, unknown> | null;
   const numLocale = locale === "fa" ? "fa-IR" : "en-US";
-  const estimatedTokens = Math.round((site.specJson?.length ?? 0) / 4);
+  const estimatedTokens = Math.round(JSON.stringify(site.specJson ?? "").length / 4);
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -121,13 +123,4 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
       </div>
     </div>
   );
-}
-
-function safeJson(s: string | null): unknown {
-  if (!s) return null;
-  try {
-    return JSON.parse(s);
-  } catch {
-    return null;
-  }
 }

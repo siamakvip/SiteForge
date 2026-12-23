@@ -6,18 +6,97 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getLocale } from "@/i18n";
 import { parseSpec } from "@/modules/builder/site-service";
+import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
 import { SiteRenderer } from "./renderer";
 import { ChatPanel } from "@/components/chat-panel";
 import { RetryBuildButton } from "@/components/retry-build-button";
 import { hexAlpha } from "./helpers";
 import { AlertTriangle } from "lucide-react";
 
-function safeOps(diffJson: string): { type: string; params: Record<string, unknown> }[] {
+export type PreviewSiteLoad = {
+  site: NonNullable<Awaited<ReturnType<typeof db.site.findUnique>>>;
+  isOwner: boolean;
+  published: boolean;
+};
+
+/**
+ * Shared loader for the preview routes AND their generateMetadata — one DB
+ * round-trip per layer, identical access rules in both.
+ */
+export async function loadPreviewSite(ownerId: string, slug: string): Promise<PreviewSiteLoad | null> {
+  const siteSlug = decodeParam(slug);
+  const site = await db.site.findUnique({
+    where: { ownerId_slug: { ownerId, slug: siteSlug } },
+  });
+  if (!site) return null;
+  const session = await getSession();
+  const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
+  const hasKey = false; // key checks happen in PreviewView (search params)
+  void hasKey;
+  const allowed = isOwner || site.published;
+  if (!allowed) return null;
+  return { site, isOwner, published: site.published };
+}
+
+/** Build per-page Metadata from the spec (Phase 1, S1: independent SEO). */
+export async function buildPreviewMetadata(
+  ownerId: string,
+  slug: string,
+  pageParam: string
+): Promise<{ title: string; description: string; openGraph: { title: string; description: string; type: string }; robots: { index: boolean; follow: boolean } } | null> {
+  const loaded = await loadPreviewSite(ownerId, slug);
+  if (!loaded) return null;
+  const spec: SiteSpec | null = sanitizeSpec(loaded.site.specJson);
+  if (!spec) return null;
+  const requested = decodeParam(pageParam);
+  // The bare home route may fall back to the first page; an explicit unknown
+  // slug has no page and therefore no metadata (route 404s anyway).
+  const page: SiteSpecPage | undefined =
+    requested === "home" && !spec.pages.some((p) => p.slug === "home")
+      ? spec.pages[0]
+      : spec.pages.find((p) => p.slug === requested);
+  if (!page) return null;
+
+  const title = page.seo?.title ?? (page.slug === "home" ? `${spec.brand.name} — ${spec.brand.tagline}` : `${page.title} | ${spec.brand.name}`);
+  const description = page.seo?.description ?? spec.brand.tagline;
+  const ogTitle = page.seo?.ogTitle ?? title;
+  const ogDescription = page.seo?.ogDescription ?? description;
+  return {
+    title,
+    description,
+    openGraph: { title: ogTitle, description: ogDescription, type: "website" },
+    robots: loaded.published
+      ? { index: true, follow: true }
+      : { index: false, follow: false },
+  };
+}
+
+function safeOps(diffJson: unknown): { type: string; params: Record<string, unknown> }[] {
+  // diffJson is jsonb ({ summary, ops }); legacy string rows are tolerated.
+  let ops: unknown = diffJson;
+  if (typeof diffJson === "string") {
+    try {
+      ops = JSON.parse(diffJson);
+    } catch {
+      return [];
+    }
+  }
+  const list = (ops as { ops?: unknown } | null)?.ops;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (o): o is { type: string; params: Record<string, unknown> } =>
+      !!o && typeof o === "object" && typeof (o as { type?: unknown }).type === "string"
+  );
+}
+
+// Next.js App Router delivers dynamic route params percent-encoded, so a
+// Persian slug arrives as "%DA%A7..." — decode before every DB/spec match.
+// Idempotent for ASCII; malformed escapes fall back to the raw value.
+function decodeParam(v: string): string {
   try {
-    const parsed = JSON.parse(diffJson);
-    return Array.isArray(parsed.ops) ? parsed.ops : [];
+    return decodeURIComponent(v);
   } catch {
-    return [];
+    return v;
   }
 }
 
@@ -32,9 +111,10 @@ export async function PreviewView({
   pageSlug: string;
   previewKey?: string;
 }) {
+  const siteSlug = decodeParam(slug);
   const session = await getSession();
   const site = await db.site.findUnique({
-    where: { ownerId_slug: { ownerId, slug } },
+    where: { ownerId_slug: { ownerId, slug: siteSlug } },
   });
   if (!site) notFound();
 
@@ -58,7 +138,10 @@ export async function PreviewView({
   const allowed = isOwner || site.published || hasKey;
   if (!allowed) notFound();
 
+  // Hrefs keep the encoded param values (valid URLs); page matching uses the
+  // decoded page slug so Persian pages resolve inside the spec.
   const basePath = `/preview/${ownerId}/${slug}`;
+  const activePageSlug = decodeParam(pageSlug);
 
   if (site.status === "FAILED") {
     const spec = await parseSpec(site);
@@ -89,6 +172,15 @@ export async function PreviewView({
   const spec = await parseSpec(site);
   if (!spec) notFound();
 
+  // Phase 1 (S1): a slug that matches NO page is a hard 404 — the previous
+  // `?? spec.pages[0]` fallback silently rendered the first page for any
+  // garbage slug (bad for SEO and confusing for the user). Only the bare
+  // home route is allowed to fall back to the first page.
+  const pageExists =
+    spec.pages.some((p) => p.slug === activePageSlug) ||
+    (pageSlug === "home" && !spec.pages.some((p) => p.slug === "home"));
+  if (!pageExists) notFound();
+
   // Owner/admin chrome: revision chat with pending plan gate.
   let chatMessages: { role: "user" | "assistant"; content: string }[] = [];
   let pendingPlan: { id: string; summary: string; ops: { type: string; params: Record<string, unknown> }[] } | null = null;
@@ -107,9 +199,23 @@ export async function PreviewView({
 
   const uiLocale = await getLocale();
 
+  // Mock transparency (Phase 0, problem 5): when this site's content came from
+  // the deterministic sample generator, the owner sees an honest banner. The
+  // ledger row always exists for mock-generated sites (provider = "mock").
+  const mockGenerated = isOwner
+    ? (await db.aiCall.findFirst({ where: { siteId: site.id, provider: "mock" }, select: { id: true } })) !== null
+    : false;
+
   return (
     <>
-      <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${pageSlug}` : pageSlug} basePath={basePath} />
+      {mockGenerated ? (
+        <div className="sticky top-0 z-40 border-b border-amber-400/25 bg-amber-500/[0.08] px-4 py-2 text-center text-xs font-medium text-amber-200 backdrop-blur">
+          {uiLocale === "fa"
+            ? "این محتوا با مولد نمونه‌ی داخلی ساخته شده است، نه هوش مصنوعی واقعی."
+            : "This content was produced by the built-in sample generator, not a real AI model."}
+        </div>
+      ) : null}
+      <SiteRenderer spec={spec} activeSlug={activePageSlug} basePath={basePath} />
       {isOwner ? (
         <ChatPanel
           siteId={site.id}

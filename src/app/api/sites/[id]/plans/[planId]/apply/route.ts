@@ -10,11 +10,14 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const { id, planId } = await params;
     if (planId === "") throw new Error("PLAN_NOT_FOUND");
     void id;
-    const spec = await applyChangePlan(planId, guard.user);
+    const report = await applyChangePlan(planId, guard.user);
     return ok({
       applied: true,
-      pages: spec.pages.length,
-      contentTypes: spec.contentTypes?.length ?? 0,
+      pages: report.spec.pages.length,
+      contentTypes: report.spec.contentTypes?.length ?? 0,
+      // Problem-11 fix: rejected ops are reported instead of being swallowed.
+      opsApplied: report.applied,
+      opsRejected: report.failed.map((f) => ({ type: f.type, reason: f.reason })),
     });
   } catch (e) {
     return errorResponse(e);

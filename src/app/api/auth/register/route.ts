@@ -3,8 +3,15 @@ import { registerUser } from "@/modules/identity/auth-service";
 import { createSession } from "@/lib/auth";
 import { bad, ok } from "@/lib/api";
 import { isEmail } from "@/lib/validate";
+import { allow, clientIp } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
+  // Signup flood throttle: 5 accounts per IP per 10 minutes. Production only —
+  // dev/e2e loops create accounts constantly and are not a threat model.
+  if (process.env.NODE_ENV === "production" && !allow(`register:${clientIp(req)}`, 5, 10 * 60_000)) {
+    return bad("Too many attempts. Please wait a few minutes.", 429);
+  }
+
   const body = (await req.json().catch(() => null)) as {
     email?: string;
     password?: string;

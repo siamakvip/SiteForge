@@ -5,38 +5,40 @@
 // Every job keeps a human-readable, timestamped log (logJson: [{ ts, phase,
 // msg }]) surfaced on the build progress page as a collapsible "technical log"
 // and attached to support tickets via the "Report a problem" button.
+//
+// Phase 0 (roadmap): JSON payload columns are native jsonb now — phases/log/
+// result are written as arrays/objects, not strings. On completion the final
+// (enriched) spec is committed as a SiteVersion via commitSpec() — previously
+// the enriched output was dropped here, and rebuilds had no recoverable state
+// (scenario S3).
 
 import { db } from "@/lib/db";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { gatewayBuildEnrich } from "@/modules/ai-gateway";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { commitSpec } from "@/modules/builder/versioning";
+import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 
 export const BUILD_PHASES: { key: string; label: string }[] = [
   { key: "analyze", label: "Understanding requirements" },
   { key: "schema", label: "Generating site schema" },
   { key: "content", label: "Writing content" },
+  // Phase 2 (S4): content-derived image slots — failure-safe, budget-capped.
+  { key: "images", label: "Generating images" },
   { key: "assemble", label: "Assembling pages" },
 ];
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
 
-function readPhases(job: { phasesJson: string }): BuildPhase[] {
-  try {
-    return JSON.parse(job.phasesJson) as BuildPhase[];
-  } catch {
-    return BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
-  }
+// Jsonb columns arrive already parsed — just validate the shape.
+function readPhases(job: { phasesJson: unknown }): BuildPhase[] {
+  return Array.isArray(job.phasesJson) && job.phasesJson.length > 0
+    ? (job.phasesJson as BuildPhase[])
+    : BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
 }
 
-function readLog(job: { logJson: string }): BuildLogEntry[] {
-  try {
-    const parsed = JSON.parse(job.logJson) as unknown;
-    return Array.isArray(parsed) ? (parsed as BuildLogEntry[]) : [];
-  } catch {
-    return [];
-  }
+function readLog(job: { logJson: unknown }): BuildLogEntry[] {
+  return Array.isArray(job.logJson) ? (job.logJson as BuildLogEntry[]) : [];
 }
 
 function errorCode(e: unknown): string {
@@ -68,10 +70,10 @@ export async function enqueueBuild(
       siteId,
       type,
       status: "QUEUED",
-      phasesJson: JSON.stringify(BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" }))),
-      logJson: JSON.stringify([
+      phasesJson: BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" })),
+      logJson: [
         { ts: new Date().toISOString(), phase: "queue", msg: "Build job queued" },
-      ] satisfies BuildLogEntry[]),
+      ] satisfies BuildLogEntry[],
     },
   });
 
@@ -95,8 +97,8 @@ async function patchJob(jobId: string, phaseIndex: number | null, status: BuildP
   await db.buildJob.update({
     where: { id: jobId },
     data: {
-      phasesJson: JSON.stringify(phases),
-      logJson: JSON.stringify(logEntries.slice(-200)),
+      phasesJson: phases,
+      logJson: logEntries.slice(-200),
       status: status === "RUNNING" ? "RUNNING" : job.status,
     },
   });
@@ -119,9 +121,9 @@ async function failJob(jobId: string, siteId: string, e: unknown) {
     where: { id: jobId },
     data: {
       status: "FAILED",
-      phasesJson: JSON.stringify(phases),
-      logJson: JSON.stringify(logEntries.slice(-200)),
-      resultJson: JSON.stringify({ error: message, code }),
+      phasesJson: phases,
+      logJson: logEntries.slice(-200),
+      resultJson: { error: message, code },
     },
   }).catch(() => undefined);
   await db.site.update({ where: { id: siteId }, data: { status: "FAILED" } }).catch(() => undefined);
@@ -134,7 +136,7 @@ async function runJob(jobId: string, siteId: string, userId: string) {
   try {
     const site = await db.site.findUnique({ where: { id: siteId } });
     if (!site) throw new Error("Site not found");
-    let spec = sanitizeSpec(JSON.parse(site.specJson ?? "null"));
+    let spec = sanitizeSpec(site.specJson);
     if (!spec) throw new Error("SITE_HAS_NO_SPEC");
 
     await db.buildJob.update({ where: { id: jobId }, data: { status: "RUNNING" } });
@@ -143,56 +145,86 @@ async function runJob(jobId: string, siteId: string, userId: string) {
     const logCache: BuildLogEntry[] = readLog(await db.buildJob.findUniqueOrThrow({ where: { id: jobId } }));
 
     logCache.push(stamp("pipeline", `Build started for site "${site.name}" (${site.slug})`));
-    await db.buildJob.update({ where: { id: jobId }, data: { logJson: JSON.stringify(logCache.slice(-200)) } });
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
 
-    // Phase 1: analyze
+    // Phase 1: analyze — REAL work: spec presence + intake summary.
     phases[0].status = "RUNNING";
-    logCache.push(stamp("analyze", "Analyzing intake and requirements"));
+    logCache.push(stamp("analyze", `Analyzing spec: ${spec.pages.length} pages, ${spec.pages.reduce((a, p) => a + p.sections.length, 0)} sections`));
     await db.buildJob.update({
       where: { id: jobId },
-      data: { phasesJson: JSON.stringify(phases), logJson: JSON.stringify(logCache.slice(-200)) },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
-    await sleep(1200 + (spec.pages.length % 3) * 300);
+    const pageNavCoverage = spec.nav.length >= spec.pages.length ? "complete" : `${spec.nav.length}/${spec.pages.length}`;
+    logCache.push(stamp("analyze", `Navigation coverage: ${pageNavCoverage}`));
     phases[0].status = "DONE";
-    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: JSON.stringify(phases) } });
+    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
-    // Phase 2: schema — validate / normalize spec
+    // Phase 2: schema — REAL work: validate / normalize spec (also surfaces
+    // per-page SEO + design token stats, Phase 1 fields).
     phases[1].status = "RUNNING";
     logCache.push(stamp("schema", `Validating site spec (${spec.pages.length} pages)`));
     await db.buildJob.update({
       where: { id: jobId },
-      data: { phasesJson: JSON.stringify(phases), logJson: JSON.stringify(logCache.slice(-200)) },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
     spec = sanitizeSpec(spec) ?? spec;
-    await sleep(1300);
+    const seoCount = spec.pages.filter((p) => p.seo?.title || p.seo?.description).length;
+    logCache.push(stamp("schema", `Per-page SEO meta present on ${seoCount}/${spec.pages.length} pages`));
     phases[1].status = "DONE";
-    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: JSON.stringify(phases) } });
+    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
     // Phase 3: content — enrich (real AI call when configured, ledger row always)
     phases[2].status = "RUNNING";
     logCache.push(stamp("content", "Enriching content (AI gateway)"));
     await db.buildJob.update({
       where: { id: jobId },
-      data: { phasesJson: JSON.stringify(phases), logJson: JSON.stringify(logCache.slice(-200)) },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
     const enrichStart = Date.now();
     spec = await gatewayBuildEnrich(userId, siteId, spec);
     const enrichMs = Date.now() - enrichStart;
     logCache.push(stamp("content", `Content enriched in ${enrichMs} ms`));
-    await db.buildJob.update({ where: { id: jobId }, data: { logJson: JSON.stringify(logCache.slice(-200)) } });
-    await sleep(800);
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
     phases[2].status = "DONE";
-    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: JSON.stringify(phases) } });
+    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
 
-    // Phase 4: assemble
+    // Phase 4: images — content-aware slot filling (Phase 2, scenario S4).
+    // runImagePipeline NEVER throws for slot-level problems (failed slots are
+    // recorded and keep their gradient), so a broken image provider degrades
+    // the build instead of failing it.
     phases[3].status = "RUNNING";
-    logCache.push(stamp("assemble", "Assembling pages and sections"));
+    logCache.push(stamp("images", "Filling image slots (content-aware selection)"));
     await db.buildJob.update({
       where: { id: jobId },
-      data: { phasesJson: JSON.stringify(phases), logJson: JSON.stringify(logCache.slice(-200)) },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
     });
-    await sleep(1100);
+    const imagesStart = Date.now();
+    const mediaStats: MediaStats = await runImagePipeline(siteId, spec, async (phase, msg) => {
+      logCache.push(stamp(phase, msg));
+      await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    });
+    logCache.push(stamp("images", `Images finished in ${Date.now() - imagesStart} ms`));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
     phases[3].status = "DONE";
+    await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
+
+    // Phase 5: assemble — REAL work: commit the final (enriched + image refs)
+    // spec as a version. The pre-build state is already in the ledger, so
+    // chat/content edits survive a rebuild via "restore to previous version"
+    // (S3). First version on the site → BUILD.
+    phases[4].status = "RUNNING";
+    logCache.push(stamp("assemble", "Assembling pages and committing version"));
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: { phasesJson: phases, logJson: logCache.slice(-200) },
+    });
+
+    const existingVersions = await db.siteVersion.count({ where: { siteId } });
+    await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
+      label: "build",
+      buildJobId: jobId,
+      also: { status: "READY" },
+    });
 
     const pageSections = spec.pages.reduce((acc, p) => acc + p.sections.length, 0);
     logCache.push(stamp("pipeline", `Build completed: ${spec.pages.length} pages, ${pageSections} sections`));
@@ -200,17 +232,17 @@ async function runJob(jobId: string, siteId: string, userId: string) {
       where: { id: jobId },
       data: {
         status: "DONE",
-        phasesJson: JSON.stringify(phases),
-        logJson: JSON.stringify(logCache.slice(-200)),
-        resultJson: JSON.stringify({
+        phasesJson: phases,
+        logJson: logCache.slice(-200),
+        resultJson: {
           pages: spec.pages.length,
           sections: pageSections,
           contentTypes: spec.contentTypes?.length ?? 0,
+          images: mediaStats,
           durationMs: Date.now() - startedAt,
-        }),
+        },
       },
     });
-    await db.site.update({ where: { id: siteId }, data: { status: "READY" } });
   } catch (e) {
     await failJob(jobId, siteId, e);
   }

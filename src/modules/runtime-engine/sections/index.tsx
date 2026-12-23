@@ -14,8 +14,8 @@ import { BlogList } from "./blog-list";
 import { ContentList } from "./content-list";
 import { Text } from "./text";
 
-function Render(type: SiteSpecSection["type"], section: SiteSpecSection, spec: SiteSpec) {
-  switch (type) {
+export function SectionRenderer({ section, spec }: { section: SiteSpecSection; spec: SiteSpec }) {
+  switch (section.type) {
     case "hero": return <Hero section={section} spec={spec} />;
     case "features": return <Features section={section} spec={spec} />;
     case "services": return <Services section={section} spec={spec} />;
@@ -32,14 +32,4 @@ function Render(type: SiteSpecSection["type"], section: SiteSpecSection, spec: S
     case "text": return <Text section={section} spec={spec} />;
     default: return null;
   }
-}
-
-export function SectionRenderer({ section, spec }: { section: SiteSpecSection; spec: SiteSpec }) {
-  // Scroll-reveal wrapper (CSS-only; see ../motion.ts). The section's own
-  // layout is untouched — the wrapper is a plain block.
-  return (
-    <div className="sf-rv">
-      {Render(section.type, section, spec)}
-    </div>
-  );
 }

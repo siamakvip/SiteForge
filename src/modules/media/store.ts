@@ -1,208 +1,103 @@
-// Media store — keeps every image once, content-addressed on disk, with full
-// metadata in the Asset table. AI-generated files are stored locally because
-// provider links expire (Z.ai ~30 days); uploaded files are deduped by their
-// sha256 so the same bytes are never written twice.
+// Media store (Phase 2 — image pipeline, roadmap scenario S4).
+//
+// Generated and user-uploaded site images live on local disk under
+// <project>/storage/media/<siteId>/ with server-generated UUID file names —
+// the same policy as the Phase 0 upload store, so nothing user-controlled is
+// ever a filesystem path. Assets are PERMANENT (acceptance criterion 3:
+// images must survive server restarts and later visits) and are cleaned up
+// only when their site is deleted.
+//
+// Phase 4 (real publishing) swaps this module for object storage; callers
+// keep the same contract.
 
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { db } from "@/lib/db";
-import type { Asset, Prisma } from "@prisma/client";
-import type { AssetView } from "./types";
 
-/** Content-addressed storage root (same "uploads" convention as health.ts). */
-export const MEDIA_ROOT = path.join(process.cwd(), "uploads", "media");
+export const MAX_MEDIA_BYTES = 8 * 1024 * 1024; // 8 MB per generated/uploaded image
 
-const MAX_BYTES = 15 * 1024 * 1024; // 15 MB per image
-const DOWNLOAD_TIMEOUT_MS = 25_000;
-const USER_AGENT = "SiteForge/1.0 (website builder; asset caching)";
-
-const MIME_EXT: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
+const ALLOWED_MIME: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+  "image/svg+xml": ".svg",
+  "image/gif": ".gif",
 };
 
-export class MediaDownloadError extends Error {
-  status?: number;
-  constructor(message: string, status?: number) {
-    super(message);
-    this.name = "MediaDownloadError";
-    this.status = status;
-  }
+export function mediaMimeExt(mime: string): string | null {
+  return ALLOWED_MIME[mime.toLowerCase()] ?? null;
 }
 
-function extForMime(mime: string): string | null {
-  return MIME_EXT[mime.toLowerCase()] ?? null;
+export function isImageMime(mime: string): boolean {
+  return mime.toLowerCase().startsWith("image/");
 }
 
-/** Resolve a storedPath to an absolute path, refusing anything outside MEDIA_ROOT. */
-export function resolveStoredPath(storedPath: string): string {
-  const abs = path.resolve(MEDIA_ROOT, storedPath);
-  if (!abs.startsWith(MEDIA_ROOT + path.sep)) {
-    throw new MediaDownloadError("invalid stored path");
-  }
-  return abs;
+function mediaRoot(): string {
+  return path.join(process.cwd(), "storage", "media");
 }
 
-export type DownloadedImage = { buffer: Buffer; mime: string; ext: string };
-
-/** Fetch a remote image with size/type guards. */
-export async function downloadImage(url: string): Promise<DownloadedImage> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, Accept: "image/jpeg,image/png,image/webp,*/*;q=0.8" },
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      redirect: "follow",
-      cache: "no-store",
-    });
-  } catch (e) {
-    throw new MediaDownloadError(`download failed: ${String(e)}`);
-  }
-  if (!res.ok) throw new MediaDownloadError(`HTTP ${res.status} for image`, res.status);
-
-  const mime = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  const ext = extForMime(mime);
-  if (!ext) {
-    throw new MediaDownloadError(`unsupported content-type "${mime || "unknown"}"`);
-  }
-
-  const declared = Number(res.headers.get("content-length") ?? 0);
-  if (declared > MAX_BYTES) throw new MediaDownloadError("image larger than 15 MB");
-
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.byteLength === 0) throw new MediaDownloadError("empty image body");
-  if (buffer.byteLength > MAX_BYTES) throw new MediaDownloadError("image larger than 15 MB");
-
-  return { buffer, mime, ext };
+function siteDir(siteId: string): string {
+  // siteId is a cuid from our own DB; still refuse anything path-like so a
+  // hand-edited DB row can never escape the media root (defense in depth,
+  // same posture as uploads.ts).
+  if (!/^[\w-]+$/.test(siteId)) throw new Error("INVALID_SITE_ID");
+  return path.join(mediaRoot(), siteId);
 }
 
-function hashBuffer(buffer: Buffer): string {
-  return createHash("sha256").update(buffer).digest("hex");
+export function mediaFilePath(siteId: string, storedPath: string): string | null {
+  // storedPath is server-generated (UUID + ext); refuse separators/oddities.
+  if (!/^[\w.-]+$/.test(storedPath) || storedPath.includes("/") || storedPath.includes("\\")) return null;
+  return path.join(siteDir(siteId), storedPath);
 }
 
-function monthDir(): string {
-  const now = new Date();
-  return path.join(String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, "0"));
-}
+export type SavedMedia = { storedPath: string; size: number };
 
-async function persistFile(buffer: Buffer, ext: string, hash: string): Promise<string> {
-  const rel = path.join("media", monthDir(), `${hash}.${ext}`).replaceAll("\\", "/");
-  const abs = resolveStoredPath(rel);
-  await mkdir(path.dirname(abs), { recursive: true });
-  await writeFile(abs, buffer);
-  return rel;
-}
+/** Persist image bytes for a site under a fresh UUID name. */
+export async function saveMedia(siteId: string, mime: string, bytes: Buffer): Promise<SavedMedia> {
+  const ext = mediaMimeExt(mime);
+  if (!ext) throw new Error("MEDIA_MIME_NOT_ALLOWED");
+  if (bytes.length <= 0) throw new Error("MEDIA_EMPTY");
+  if (bytes.length > MAX_MEDIA_BYTES) throw new Error("MEDIA_TOO_LARGE");
 
-type AssetCreateInput = Prisma.AssetCreateInput;
-
-async function createAsset(data: AssetCreateInput): Promise<Asset> {
-  return db.asset.create({ data });
-}
-
-/** Save an uploaded file (site owner) as an UPLOAD asset. */
-export async function saveUploadAsset(args: {
-  buffer: Buffer;
-  mime: string;
-  ownerId: string;
-  siteId?: string | null;
-  title?: string | null;
-  altText?: string | null;
-}): Promise<Asset> {
-  const ext = extForMime(args.mime);
-  if (!ext) throw new MediaDownloadError(`unsupported upload type "${args.mime}"`);
-  if (args.buffer.byteLength === 0 || args.buffer.byteLength > MAX_BYTES) {
-    throw new MediaDownloadError("upload must be 1 byte – 15 MB");
-  }
-
-  const fileHash = hashBuffer(args.buffer);
-  const byHash = await db.asset.findUnique({ where: { fileHash } });
-  if (byHash) return byHash; // same file re-uploaded → reuse
-
-  const storedPath = await persistFile(args.buffer, ext, fileHash);
-  return createAsset({
-    source: "UPLOAD",
-    storedPath,
-    mime: args.mime,
-    size: args.buffer.byteLength,
-    fileHash,
-    title: args.title ?? null,
-    altText: args.altText ?? null,
-  });
+  const dir = siteDir(siteId);
+  await mkdir(dir, { recursive: true });
+  const storedPath = `${randomUUID()}${ext}`;
+  await writeFile(path.join(dir, storedPath), bytes);
+  return { storedPath, size: bytes.length };
 }
 
 /**
- * Save an AI-generated image (source AI, prompt + model kept for provenance).
- * Dedupe note: identical bytes return the existing asset — the prompt of the
- * first generation wins, which is fine because regenerated images that are
- * byte-identical are the same image for every practical purpose.
+ * Read a stored asset. Returns null when the file is missing/corrupt —
+ * callers treat that as "not ready" and the renderer falls back to the
+ * gradient (acceptance criterion 2: render must never break).
  */
-export async function saveAiAsset(args: {
-  buffer: Buffer;
-  mime: string;
-  originUrl?: string | null;
-  prompt: string;
-  model: string;
-}): Promise<Asset> {
-  const ext = extForMime(args.mime);
-  if (!ext) throw new MediaDownloadError(`unsupported AI image type "${args.mime}"`);
-
-  const fileHash = hashBuffer(args.buffer);
-  const byHash = await db.asset.findUnique({ where: { fileHash } });
-  if (byHash) return byHash;
-
-  const storedPath = await persistFile(args.buffer, ext, fileHash);
-  return createAsset({
-    source: "AI",
-    provider: args.model,
-    originUrl: args.originUrl ?? null,
-    storedPath,
-    mime: args.mime,
-    size: args.buffer.byteLength,
-    fileHash,
-    title: args.prompt.slice(0, 80),
-    altText: args.prompt.slice(0, 200),
-    license: "generated", // no third-party license applies
-    prompt: args.prompt,
-    model: args.model,
-    tags: "ai-generated",
-  });
+export async function readMedia(siteId: string, storedPath: string): Promise<Buffer | null> {
+  const p = mediaFilePath(siteId, storedPath);
+  if (!p) return null;
+  try {
+    return await readFile(p);
+  } catch {
+    return null;
+  }
 }
 
-/** Public URL under which the app serves a stored asset. */
-export function assetUrl(id: string): string {
-  return `/api/media/${id}`;
+/** Delete one asset file. Missing file is not an error (idempotent cleanup). */
+export async function deleteMediaFile(siteId: string, storedPath: string): Promise<void> {
+  const p = mediaFilePath(siteId, storedPath);
+  if (!p) return;
+  await unlink(p).catch(() => undefined);
 }
 
-/** Mark assets as used by a site build (reuse statistics). */
-export async function markAssetsUsed(ids: string[]): Promise<void> {
-  if (!ids.length) return;
-  await db.asset.updateMany({
-    where: { id: { in: ids } },
-    data: { useCount: { increment: 1 }, lastUsedAt: new Date() },
-  });
-}
-
-/** UI-safe projection — never exposes file paths. */
-export function toAssetView(asset: Asset): AssetView {
-  return {
-    id: asset.id,
-    source: asset.source,
-    provider: asset.provider,
-    url: assetUrl(asset.id),
-    thumbUrl: asset.thumbUrl ?? assetUrl(asset.id),
-    title: asset.title,
-    altText: asset.altText,
-    photographer: asset.photographer,
-    license: asset.license,
-    licenseUrl: asset.licenseUrl,
-    attribution: asset.attribution,
-    width: asset.width,
-    height: asset.height,
-    tags: (asset.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
-    prompt: asset.prompt,
-    size: asset.size,
-    createdAt: asset.createdAt.toISOString(),
-  };
+/**
+ * Retention policy: media lives exactly as long as its site. Called from the
+ * site delete path — the DB rows cascade, the files are removed here.
+ */
+export async function deleteSiteMedia(siteId: string, storedPaths: string[]): Promise<void> {
+  for (const sp of storedPaths) await deleteMediaFile(siteId, sp);
+  // Best-effort empty directory removal (ignore when other assets remain).
+  try {
+    await rmdir(siteDir(siteId));
+  } catch {
+    // not empty (or already gone) — fine
+  }
 }

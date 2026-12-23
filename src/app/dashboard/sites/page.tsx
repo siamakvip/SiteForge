@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { statusKey } from "@/i18n/client";
-import { Eye, ExternalLink, FileText } from "lucide-react";
+import { Eye, ExternalLink, FileText, History } from "lucide-react";
 import Link from "next/link";
 
 export default async function SitesPage() {
@@ -86,6 +86,13 @@ export default async function SitesPage() {
                             >
                               <FileText className="h-3.5 w-3.5" />
                               {t("sites.content")}
+                            </Link>
+                            <Link
+                              href={`/dashboard/sites/${s.id}/versions`}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              {t("ver.versions")}
                             </Link>
                             <Link
                               href={`/preview/${s.ownerId}/${s.slug}`}

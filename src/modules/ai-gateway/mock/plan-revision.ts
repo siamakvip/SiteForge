@@ -1,11 +1,22 @@
 // Deterministic revision planner: keyword-based intents (EN + FA keywords)
 // producing ChangePlan diff ops. Real AI (when configured) must return the same
 // {summary, ops} JSON shape — see prompts.ts.
+//
+// Phase 1 (S2): the planner is now content-aware — text-rewrite intents read
+// the CURRENT section text from the spec and transform it (sentence-splitting
+// professionalizer), instead of stamping canned headlines over everything.
+// Follow-up awareness: recentMessages inform whether the previous edit should
+// be extended (e.g. "make it shorter").
 
 import type { ChangePlanDiff, ChangePlanOp, SiteSpec, SiteLocale } from "../spec";
 import { hashStr } from "./generate-site-spec";
 
 const COLOR_POOL = ["#6366F1", "#8B5CF6", "#22D3EE", "#C2410C", "#059669", "#DC2626", "#0D9488", "#7C3AED", "#E11D48", "#D97706"];
+
+type RevisionContext = {
+  sectionList?: string;
+  recentMessages?: { role: "user" | "assistant"; content: string }[];
+};
 
 const HERO_HEADLINES: Record<SiteLocale, string[]> = {
   en: [
@@ -24,40 +35,88 @@ const HERO_HEADLINES: Record<SiteLocale, string[]> = {
   ],
 };
 
-const SECTION_HEADLINES: Record<SiteLocale, string[]> = {
-  en: [
-    "Built on details most people skip",
-    "The part that makes the difference",
-    "Why this works",
-    "A closer look at what we do",
-  ],
-  fa: [
-    "ساخته‌شده روی جزئیاتی که همه از کنارشان می‌گذرند",
-    "همان قسمتی که تفاوت می‌سازد",
-    "چرا این جواب می‌دهد",
-    "نگاهی نزدیک‌تر به کاری که می‌کنیم",
-  ],
-};
-
 function hasAny(text: string, words: string[]): boolean {
   return words.some((w) => text.includes(w));
+}
+
+// ---------- deterministic text professionalizer (S2 core) ----------
+
+const FA_FILLERS = ["خیلی", "کاملاً", "در واقع", "البته"];
+const EN_FILLERS = ["very", "really", "just", "basically", "actually"];
+
+/**
+ * Transform the CURRENT copy in place: trims filler words, capitalizes EN
+ * sentences, and appends one concrete closing sentence tied to the brand.
+ * Deterministic; never invents facts not present in the input.
+ */
+function professionalizeText(text: string, locale: SiteLocale, brandName: string): string {
+  let out = text.trim();
+  if (!out) return out;
+  const fillers = locale === "fa" ? FA_FILLERS : EN_FILLERS;
+  for (const f of fillers) {
+    out = out.replace(new RegExp(`\\b${f}\\s+`, "gi"), "");
+    out = out.replace(new RegExp(`${f}\\s+`, "gi"), locale === "fa" ? "" : "");
+  }
+  if (locale === "en") {
+    out = out.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p1, p2) => `${p1}${p2.toUpperCase()}`);
+  } else {
+    // Persian: normalize spacing before punctuation, half-space cleanups.
+    out = out.replace(/\s+([،؛:!؟.])/g, "$1").replace(/ +/g, " ");
+  }
+  const closing = locale === "fa"
+    ? ` ${brandName} این را در هر جزئیات کارش جدی می‌گیرد.`
+    : ` ${brandName} takes this seriously in every detail of the work.`;
+  if (!out.endsWith(".") && !out.endsWith("!") && !out.endsWith("؟") && !out.endsWith("؟")) {
+    out += locale === "fa" ? "." : ".";
+  }
+  return out + closing;
+}
+
+function professionalizeBody(body: unknown, locale: SiteLocale, brandName: string): string[] {
+  if (!Array.isArray(body)) return [];
+  return body
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .map((p) => professionalizeText(p, locale, brandName));
+}
+
+/** Find the section a rewrite request most plausibly targets. */
+function findTargetSection(spec: SiteSpec, msg: string): { pageSlug: string; sectionId?: string; section: { id: string; type: string; props: Record<string, unknown> } } | null {
+  const wantsAbout = hasAny(msg, ["about", "درباره"]);
+  const wantsHero = hasAny(msg, ["hero", "headline", "سرتیتر", "تیتر"]);
+  const pages = wantsAbout
+    ? spec.pages.filter((p) => p.slug.includes("about") || p.title.includes("درباره"))
+    : spec.pages;
+  for (const page of pages.length > 0 ? pages : spec.pages) {
+    let section = page.sections.find((s) => s.type === "about") ?? page.sections.find((s) => s.type === "text");
+    if (wantsHero) section = page.sections.find((s) => s.type === "hero");
+    section = section ?? page.sections.find((s) => ["about", "text", "hero"].includes(s.type));
+    if (section && (typeof section.props.body !== "undefined" || typeof section.props.title === "string")) {
+      return { pageSlug: page.slug, sectionId: section.id, section };
+    }
+  }
+  return null;
 }
 
 export function planRevision(
   spec: SiteSpec,
   userMessage: string,
-  _context: Record<string, unknown> = {}
+  context: RevisionContext = {}
 ): ChangePlanDiff {
   const msg = userMessage.toLowerCase();
   const seed = hashStr(userMessage);
   const locale: SiteLocale = spec.locale === "fa" ? "fa" : "en";
   const ops: ChangePlanOp[] = [];
 
+  // Follow-up awareness (Phase 1): "shorter/کوتاه‌تر" against the previous
+  // rewrite compresses the last assistant-proposed change's target text.
+  const wantsShorter = hasAny(msg, ["shorter", "condense", "کوتاه", "خلاصه"]);
+  const prevAssistant = (context.recentMessages ?? []).filter((m) => m.role === "assistant").slice(-1)[0]?.content ?? "";
+
   const wantsLight = hasAny(msg, ["light theme", "light mode", "روشن", "تم روشن", "سفید"]);
   const wantsDark = hasAny(msg, ["dark theme", "dark mode", "تیره", "تم تیره", "شبانه"]);
   const wantsColor = hasAny(msg, ["color", "colour", "palette", "brand color", "رنگ", "پالت"]);
   const wantsHeadline = hasAny(msg, ["headline", "hero title", "hero text", "سرتیتر", "تیتر", "عنوان اصلی"]);
-  const wantsText = hasAny(msg, ["rewrite", "copy", "wording", "text", "متن", "بازنویسی", "نگارش"]);
+  const wantsText = hasAny(msg, ["rewrite", "copy", "wording", "text", "متن", "بازنویسی", "نگارش", "حرفه‌ای", "professional", "بهتر"]);
   const wantsSection = hasAny(msg, ["add a section", "add section", "new section", "add a faq", "faq", "testimonials", "pricing section", "gallery", "بخش", "سکشن", "افزودن", "اضافه"]);
   const wantsPricing = hasAny(msg, ["price", "pricing", "قیمت", "تعرفه"]);
   const wantsContact = hasAny(msg, ["contact", "email", "phone", "address", "تماس", "ایمیل", "تلفن", "نشانی", "آدرس"]);
@@ -81,7 +140,7 @@ export function planRevision(
     });
   }
 
-  // 3. headline intent → rewrite hero
+  // 3. headline intent → rewrite hero title (sectionId from the REAL hero)
   if (wantsHeadline) {
     const headline = HERO_HEADLINES[locale][seed % HERO_HEADLINES[locale].length];
     const homePage = spec.pages.find((p) => p.slug === "home") ?? spec.pages[0];
@@ -96,7 +155,40 @@ export function planRevision(
     });
   }
 
-  // 4. add-section intent
+  // 4. content-aware rewrite intent (S2): transform the CURRENT text.
+  // Covers "make the about text more professional", "بازنویسی متن", and the
+  // "shorter" follow-up (compress the body the last turn touched).
+  if ((wantsText && !wantsHeadline) || wantsShorter) {
+    const target = findTargetSection(spec, msg + " " + prevAssistant);
+    if (target) {
+      const body = target.section.props.body;
+      if (Array.isArray(body) && body.length > 0) {
+        let newBody = professionalizeBody(body, locale, spec.brand.name);
+        if (wantsShorter) {
+          newBody = newBody.map((p) => (p.length > 180 ? `${p.slice(0, 177).trimEnd()}…` : p)).slice(0, 2);
+        }
+        ops.push({
+          type: "rewriteSectionText",
+          params: {
+            pageSlug: target.pageSlug,
+            sectionId: target.sectionId,
+            body: newBody,
+          },
+        });
+      } else if (typeof target.section.props.title === "string") {
+        ops.push({
+          type: "rewriteSectionText",
+          params: {
+            pageSlug: target.pageSlug,
+            sectionId: target.sectionId,
+            title: professionalizeText(target.section.props.title, locale, spec.brand.name),
+          },
+        });
+      }
+    }
+  }
+
+  // 5. add-section intent
   if (wantsSection) {
     let sectionType: "faq" | "testimonials" | "pricing" | "gallery" = "faq";
     if (hasAny(msg, ["testimonial", "نظر", "تجربه"])) sectionType = "testimonials";
@@ -143,7 +235,7 @@ export function planRevision(
     });
   }
 
-  // 5. pricing intent (without section add)
+  // 6. pricing intent (without section add)
   else if (wantsPricing && !wantsSection) {
     const pricingPage = spec.pages.find((p) => p.slug === "pricing") ?? spec.pages[0];
     ops.push({
@@ -156,27 +248,38 @@ export function planRevision(
     });
   }
 
-  // 6. contact intent
+  // 7. contact intent — self-describing placeholders, never fabricated data
+  // (Phase 0, problem 12): the user is meant to replace these right away.
   if (wantsContact) {
-    const h = hashStr(userMessage + "contact");
     ops.push({
       type: "updateContact",
       params: {
-        phone: `+1 (555) ${h % 900 + 100}-${Math.floor(h / 13) % 9000 + 1000}`,
-        hours: locale === "fa" ? "شنبه تا پنج‌شنبه، ۹ تا ۱۸" : "Sat–Thu, 9:00–18:00",
+        phone: locale === "fa" ? "شماره تماس شما" : "Your phone number",
+        hours: locale === "fa" ? "ساعات کاری خود را وارد کنید" : "Your business hours",
       },
     });
   }
 
-  // 7. generic copy refresh (text intent or nothing matched)
-  if (ops.length === 0 || (wantsText && !wantsHeadline)) {
-    const headline = HERO_HEADLINES[locale][(seed >> 2) % HERO_HEADLINES[locale].length];
+  // 8. fallback: rewrite the hero of every leading page from CURRENT content.
+  if (ops.length === 0) {
     const homePage = spec.pages.find((p) => p.slug === "home") ?? spec.pages[0];
     const hero = homePage?.sections.find((s) => s.type === "hero");
-    ops.push({
-      type: "rewriteSectionText",
-      params: { pageSlug: homePage?.slug ?? "home", sectionId: hero?.id, title: headline },
-    });
+    if (hero && typeof hero.props.subtitle === "string" && hero.props.subtitle.trim()) {
+      ops.push({
+        type: "rewriteSectionText",
+        params: {
+          pageSlug: homePage?.slug ?? "home",
+          sectionId: hero.id,
+          subtitle: professionalizeText(hero.props.subtitle, locale, spec.brand.name),
+        },
+      });
+    } else {
+      const headline = HERO_HEADLINES[locale][(seed >> 2) % HERO_HEADLINES[locale].length];
+      ops.push({
+        type: "rewriteSectionText",
+        params: { pageSlug: homePage?.slug ?? "home", sectionId: hero?.id, title: headline },
+      });
+    }
     // refresh one section headline per non-home page
     for (const page of spec.pages.slice(1, 4)) {
       const first = page.sections[0];
@@ -185,7 +288,7 @@ export function planRevision(
         params: {
           pageSlug: page.slug,
           sectionId: first?.id,
-          title: SECTION_HEADLINES[locale][hashStr(page.slug + userMessage) % SECTION_HEADLINES[locale].length],
+          title: HERO_HEADLINES[locale][hashStr(page.slug + userMessage) % HERO_HEADLINES[locale].length],
         },
       });
     }

@@ -17,9 +17,10 @@ type ShowcaseRow = {
   tags: string;
   locale: string;
   featured: boolean;
+  specJson?: unknown;
 };
 
-type FormState = Omit<ShowcaseRow, "id">;
+type FormState = Omit<ShowcaseRow, "id" | "specJson">;
 
 const emptyForm: FormState = {
   title: "",
@@ -37,7 +38,9 @@ export function AdminShowcasePanel() {
   const [editing, setEditing] = useState<ShowcaseRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [specJsonText, setSpecJsonText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -61,6 +64,7 @@ export function AdminShowcasePanel() {
 
   function openCreate() {
     setForm(emptyForm);
+    setSpecJsonText("");
     setEditing(null);
     setCreating(true);
   }
@@ -75,6 +79,8 @@ export function AdminShowcasePanel() {
       locale: row.locale,
       featured: row.featured,
     });
+    // Show the current spec (pretty-printed) so admins can edit or inspect it.
+    setSpecJsonText(row.specJson ? JSON.stringify(row.specJson, null, 2) : "");
     setEditing(row);
     setCreating(true);
   }
@@ -82,11 +88,24 @@ export function AdminShowcasePanel() {
   function close() {
     setCreating(false);
     setEditing(null);
+    setFormError(null);
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (form.title.trim().length < 2) return;
+    setFormError(null);
+    // specJson is optional; when provided it must be valid JSON (the API
+    // additionally validates the SiteSpec shape via sanitizeSpec).
+    let specJson: unknown = undefined;
+    if (specJsonText.trim()) {
+      try {
+        specJson = JSON.parse(specJsonText);
+      } catch {
+        setFormError("specJson is not valid JSON.");
+        return;
+      }
+    }
     setSaving(true);
     try {
       const payload = {
@@ -97,6 +116,7 @@ export function AdminShowcasePanel() {
         tags: form.tags,
         locale: form.locale,
         featured: form.featured,
+        ...(specJson !== undefined ? { specJson } : {}),
       };
       const res = await fetch("/api/admin/showcase", {
         method: editing ? "PATCH" : "POST",
@@ -106,6 +126,9 @@ export function AdminShowcasePanel() {
       if (res.ok) {
         close();
         await load();
+      } else {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setFormError(data?.error ?? "Save failed.");
       }
     } finally {
       setSaving(false);
@@ -253,6 +276,21 @@ export function AdminShowcasePanel() {
                 </button>
                 <span className="text-sm text-slate-300">Featured</span>
               </label>
+              <div>
+                <Label htmlFor="scSpec">
+                  SiteSpec JSON — optional; empty = generated from the title
+                </Label>
+                <textarea
+                  id="scSpec"
+                  value={specJsonText}
+                  onChange={(e) => setSpecJsonText(e.target.value)}
+                  rows={8}
+                  spellCheck={false}
+                  className="scroll-slim mt-2 w-full rounded-xl border border-line bg-white/[0.03] p-3 font-mono text-xs text-slate-200 focus:outline-none"
+                  placeholder='{ "version": 1, "brand": { ... } }'
+                />
+                {formError ? <p className="mt-2 text-xs text-red-300">{formError}</p> : null}
+              </div>
             </div>
 
             <div className="mt-6 flex justify-end gap-2">

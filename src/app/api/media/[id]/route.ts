@@ -1,39 +1,42 @@
-// Public asset serving — GET /api/media/<assetId>
-// Serves content-addressed files from the uploads dir. IDs are unguessable
-// cuids, and files are immutable (hash-named), so responses can be cached
-// forever. Rendered sites reference /api/media/<id> instead of provider URLs
-// that would otherwise expire (Z.ai) or violate hot-linking rules.
-
-import { NextResponse } from "next/server";
-import { readFile } from "node:fs/promises";
 import { db } from "@/lib/db";
-import { resolveStoredPath } from "@/modules/media/store";
+import { readMedia } from "@/modules/media/store";
 
+/**
+ * Public media serving (Phase 2, scenario S4).
+ *
+ * Site images must render for site VISITORS (preview/published pages), so
+ * this route is unauthenticated — by design and safe:
+ * - ids are unguessable cuids generated server-side,
+ * - only READY assets with a validated stored path are served,
+ * - asset content is immutable (replacement creates a NEW id), hence the
+ *   long-lived immutable cache header.
+ */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const asset = await db.asset
-    .findUnique({ where: { id } })
-    .catch(() => null);
-  if (!asset) {
-    return NextResponse.json({ error: "Asset not found." }, { status: 404 });
+  const asset = await db.mediaAsset.findUnique({ where: { id } });
+  if (!asset || asset.status !== "READY") {
+    return new Response(JSON.stringify({ error: "Media not found." }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
-  let data: Buffer;
-  try {
-    data = await readFile(resolveStoredPath(asset.storedPath));
-  } catch {
-    return NextResponse.json({ error: "Asset file is missing on disk." }, { status: 410 });
+  const bytes = await readMedia(asset.siteId, asset.storedPath);
+  if (!bytes) {
+    return new Response(JSON.stringify({ error: "Media not found." }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
-  return new NextResponse(new Uint8Array(data), {
+  return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
       "Content-Type": asset.mime,
-      "Content-Length": String(data.byteLength),
-      // hash-addressed + immutable → safe to cache aggressively
+      "Content-Disposition": "inline; filename=media",
+      // Immutable: an asset's bytes never change under the same id.
       "Cache-Control": "public, max-age=31536000, immutable",
-      ETag: `"${asset.fileHash}"`,
     },
   });
 }

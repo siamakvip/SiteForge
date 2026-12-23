@@ -161,3 +161,29 @@ html[lang="fa"] body {
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: 0 16px 50px rgba(0, 0, 0, 0.45);
 }
+
+/* ---------- Generated-site motion tokens (Phase 1) ----------
+   Applied on the preview wrapper per SiteSpec.design.motion. */
+.sf-motion-subtle a,
+.sf-motion-subtle button,
+.sf-motion-subtle .sf-hoverable {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+.sf-motion-expressive a,
+.sf-motion-expressive button,
+.sf-motion-expressive .sf-hoverable {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.28s ease,
+    background-color 0.28s ease,
+    border-color 0.28s ease;
+}
+.sf-motion-expressive .sf-hoverable:hover {
+  transform: translateY(-3px);
+}

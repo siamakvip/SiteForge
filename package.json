@@ -7,12 +7,23 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/unit/*.test.ts",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
-    "seed": "node_modules/.bin/tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "db:up": "bash scripts/db-up.sh",
+    "db:down": "bash scripts/db-down.sh",
+    "db:migrate": "prisma migrate dev",
+    "smoke:versioning": "tsx scripts/smoke-versioning.ts",
+    "smoke:mock": "tsx scripts/smoke-mock-kill-switch.ts",
+    "smoke:phase1": "node scripts/e2e-phase1.mjs",
+    "smoke:phase2": "node scripts/e2e-phase2.mjs",
+    "smoke:e2e": "node scripts/e2e-smoke.mjs",
+    "verify:transfer": "tsx scripts/verify-transfer.ts",
+    "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"
   },
   "prisma": {
-    "seed": "node_modules/.bin/tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.16.0",
@@ -24,10 +35,10 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "recharts": "^3.1.0",
-    "tailwind-merge": "^3.3.1",
-    "tsx": "^4.20.3"
+    "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@embedded-postgres/linux-x64": "^17.12.0-beta.19",
     "@tailwindcss/postcss": "^4.1.11",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
@@ -35,12 +46,7 @@
     "postcss": "^8.5.6",
     "prisma": "^6.16.0",
     "tailwindcss": "^4.1.11",
+    "tsx": "^4.20.3",
     "typescript": "^5.9.2"
-  },
-  "allowScripts": {
-    "@prisma/client": true,
-    "@prisma/engines": true,
-    "esbuild": true,
-    "prisma": true
   }
 }

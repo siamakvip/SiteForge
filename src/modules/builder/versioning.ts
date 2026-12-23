@@ -1,0 +1,182 @@
+// Spec versioning — append-only ledger + rollback (Phase 0, scenario S3).
+//
+// Invariant: Site.specJson always mirrors the spec stored under the highest
+// SiteVersion.versionNo. Every write path for Site.specJson MUST go through
+// commitSpec(), which inserts the version row and updates the site in one
+// transaction. Consequences:
+// - No rebuild / apply / restore can ever destroy user edits silently: the
+//   previous state is always already in the ledger.
+// - Rollback is itself reversible: restoring version N appends a new MANUAL
+//   version whose content equals N; nothing is mutated in place.
+//
+// Version sources (SiteVersionSource):
+// - BUILD      first-ever generation for the site (initial plan draft)
+// - REBUILD    later wholesale regeneration (plan regeneration, build run)
+// - CHAT_APPLY a ChangePlan applied from the edit chat
+// - MANUAL     content-manager saves and dashboard restores
+
+import { Prisma, type SiteVersionSource, type PrismaClient } from "@prisma/client";
+import { db } from "@/lib/db";
+import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+
+export type VersionSource = SiteVersionSource;
+
+export type CommitOptions = {
+  /** Human-readable reason shown in the dashboard, e.g. "plan regen". */
+  label?: string;
+  changePlanId?: string;
+  buildJobId?: string;
+  /** Extra site columns persisted in the same transaction (e.g. status). */
+  also?: Prisma.SiteUpdateInput;
+};
+
+type TransactionClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">;
+
+// Canonical JSON — key-order/formatting-insensitive content equality.
+function canonical(value: unknown): string {
+  if (value === null || typeof value === "number" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return "null";
+}
+
+const asJson = (spec: SiteSpec) => spec as unknown as Prisma.InputJsonValue;
+
+/**
+ * Append a new spec version (unless the content is unchanged) and point the
+ * site at it — atomically. Dedupes when the incoming spec canonically equals
+ * the latest version, so idempotent operations (e.g. a mock build) do not
+ * flood the ledger.
+ */
+export async function commitSpec(
+  siteId: string,
+  spec: SiteSpec,
+  source: VersionSource,
+  opts: CommitOptions = {},
+  tx?: TransactionClient
+): Promise<{ versionNo: number }> {
+  const run = async (client: TransactionClient) => {
+    const last = await client.siteVersion.findFirst({
+      where: { siteId },
+      orderBy: { versionNo: "desc" },
+      select: { versionNo: true, spec: true },
+    });
+    const changed = !last || canonical(last.spec) !== canonical(spec);
+    const versionNo = changed ? (last?.versionNo ?? 0) + 1 : last.versionNo;
+    if (changed) {
+      await client.siteVersion.create({
+        data: {
+          siteId,
+          versionNo,
+          spec: asJson(spec),
+          source,
+          label: opts.label ?? null,
+          changePlanId: opts.changePlanId ?? null,
+          buildJobId: opts.buildJobId ?? null,
+        },
+      });
+    }
+    await client.site.update({
+      where: { id: siteId },
+      data: { specJson: asJson(spec), ...opts.also },
+    });
+    return { versionNo };
+  };
+
+  if (tx) return run(tx);
+
+  // Standalone mode — retry the rare concurrent-commit race on the
+  // (siteId, versionNo) unique constraint.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(run, { timeout: 15_000 });
+    } catch (e) {
+      const isUniqueViolation = e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+      if (!isUniqueViolation || attempt >= 2) throw e;
+    }
+  }
+}
+
+export type SiteVersionListItem = {
+  versionNo: number;
+  source: VersionSource;
+  label: string | null;
+  changePlanId: string | null;
+  buildJobId: string | null;
+  createdAt: Date;
+  isCurrent: boolean;
+};
+
+/** Newest-first version list; the highest versionNo is the live state. */
+export async function listVersions(siteId: string): Promise<{
+  versions: SiteVersionListItem[];
+  currentVersionNo: number | null;
+}> {
+  const rows = await db.siteVersion.findMany({
+    where: { siteId },
+    orderBy: { versionNo: "desc" },
+    select: {
+      versionNo: true,
+      source: true,
+      label: true,
+      changePlanId: true,
+      buildJobId: true,
+      createdAt: true,
+    },
+  });
+  const currentVersionNo = rows[0]?.versionNo ?? null;
+  return {
+    versions: rows.map((r) => ({ ...r, isCurrent: r.versionNo === currentVersionNo })),
+    currentVersionNo,
+  };
+}
+
+/**
+ * Restore the site spec to a stored version. Ownership/access is enforced by
+ * the caller (route layer) — same pattern as the other site services.
+ * Refuses while a build/plan job is in flight to avoid racing its final
+ * commit; appends a MANUAL version so the pre-rollback state stays in the
+ * ledger (rollback of the rollback is just another restore).
+ */
+export async function restoreVersion(
+  siteId: string,
+  versionNo: number
+): Promise<{ versionNo: number; restoredFrom: number }> {
+  const running = await db.buildJob.count({
+    where: { siteId, status: { in: ["QUEUED", "RUNNING"] } },
+  });
+  if (running > 0) throw new Error("BUILD_IN_PROGRESS");
+
+  // Spec version lock (Phase 2): a PENDING ChangePlan was computed against the
+  // current spec. Restoring an older version first would make the plan apply
+  // its ops on top of the WRONG baseline and silently undo the restore.
+  const pending = await db.changePlan.count({ where: { siteId, status: "PENDING" } });
+  if (pending > 0) throw new Error("PENDING_PLAN_LOCK");
+
+  const target = await db.siteVersion.findUnique({
+    where: { siteId_versionNo: { siteId, versionNo } },
+  });
+  if (!target) throw new Error("VERSION_NOT_FOUND");
+
+  const spec = sanitizeSpec(target.spec);
+  if (!spec) throw new Error("VERSION_SPEC_INVALID");
+
+  const last = await db.siteVersion.findFirst({
+    where: { siteId },
+    orderBy: { versionNo: "desc" },
+    select: { versionNo: true, spec: true },
+  });
+  if (last && canonical(last.spec) === canonical(spec)) {
+    // Already live — nothing to do.
+    return { versionNo: last.versionNo, restoredFrom: versionNo };
+  }
+
+  const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}` });
+  return { versionNo: res.versionNo, restoredFrom: versionNo };
+}

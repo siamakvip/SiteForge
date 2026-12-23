@@ -1,0 +1,226 @@
+// The Phase A (pre-Phase-0) SQLite schema — kept verbatim so the SQLite→PG
+// data transfer (scripts/transfer-sqlite-to-pg.ts) stays testable against a
+// faithful legacy database. Reproduce the full transfer proof with:
+//   rm -rf /tmp/legacy-test && mkdir -p /tmp/legacy-test
+//   cp scripts/legacy/legacy-schema.sqlite.prisma /tmp/legacy-test/schema.prisma
+//   npx prisma db push --schema /tmp/legacy-test/schema.prisma --skip-generate
+//   npx prisma generate --schema /tmp/legacy-test/schema.prisma
+//   npx tsx scripts/legacy/make-sample-legacy.ts /tmp/legacy-test/sample.db
+//   npx prisma generate   # back to the PostgreSQL client
+//   npm run db:transfer -- /tmp/legacy-test/sample.db
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("USER")
+  locale       String   @default("en")
+  suspended    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  sites          Site[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  aiCalls        AiCall[]
+  uploads        Upload[]
+  supportTickets SupportTicket[]
+}
+
+model Plan {
+  id              String  @id @default(cuid())
+  name            String
+  slug            String  @unique
+  priceUsd        Int
+  agentTokenQuota Int
+  sitesLimit      Int
+  featuresJson    String
+  active          Boolean @default(true)
+
+  subscriptions Subscription[]
+  payments      Payment[]
+}
+
+model Subscription {
+  id               String   @id @default(cuid())
+  userId           String
+  planId           String
+  status           String   @default("ACTIVE")
+  currentPeriodEnd DateTime
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+}
+
+model Site {
+  id           String  @id @default(cuid())
+  ownerId      String
+  name         String
+  slug         String
+  status       String  @default("DRAFT")
+  domainMode   String  @default("SUBDOMAIN")
+  customDomain String?
+  published    Boolean @default(false)
+  previewToken String  @unique @default(cuid())
+  specJson     String?
+  intakeJson   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  owner       User            @relation(fields: [ownerId], references: [id])
+  buildJobs   BuildJob[]
+  uploads     Upload[]
+  changePlans ChangePlan[]
+  messages    Message[]
+  aiCalls     AiCall[]
+  tickets     SupportTicket[]
+
+  @@unique([ownerId, slug])
+  @@index([ownerId])
+}
+
+model BuildJob {
+  id         String   @id @default(cuid())
+  siteId     String
+  type       String
+  status     String   @default("QUEUED")
+  phasesJson String   @default("[]")
+  resultJson String?
+  logJson    String   @default("[]")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, status])
+}
+
+model AiCall {
+  id      String  @id @default(cuid())
+  userId  String?
+  siteId  String?
+  purpose String
+  model   String
+  provider String
+  inputTokens  Int @default(0)
+  outputTokens Int @default(0)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+  site Site? @relation(fields: [siteId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([siteId])
+}
+
+model Upload {
+  id         String  @id @default(cuid())
+  ownerId    String
+  siteId     String?
+  filename   String
+  storedPath String
+  mime       String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  owner User?  @relation(fields: [ownerId], references: [id])
+  site  Site?  @relation(fields: [siteId], references: [id])
+
+  @@index([ownerId])
+}
+
+model Setting {
+  id                String  @id @default("system")
+  aiBaseUrl         String?
+  aiApiKey          String?
+  aiModel           String?
+  aiMaxTokensPerJob Int     @default(200000)
+  umamiUrl          String?
+  umamiSiteId       String?
+  mockPayment       Boolean @default(true)
+  updatedAt         DateTime @updatedAt
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  userId    String
+  planId    String
+  amountUsd Int
+  provider  String   @default("MOCK")
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId])
+}
+
+model Showcase {
+  id            String  @id @default(cuid())
+  title         String
+  slug          String  @unique
+  description   String
+  coverGradient String
+  tags          String
+  locale        String  @default("en")
+  specJson      String
+  featured      Boolean @default(false)
+  createdAt     DateTime @default(now())
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  siteId    String
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId, createdAt])
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  userId     String
+  siteId     String?
+  buildJobId String?
+  subject    String
+  message    String   @default("")
+  status     String   @default("OPEN")
+  contextJson String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User  @relation(fields: [userId], references: [id])
+  site Site? @relation(fields: [siteId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+model ChangePlan {
+  id        String   @id @default(cuid())
+  siteId    String
+  summary   String
+  diffJson  String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id])
+
+  @@index([siteId])
+}
