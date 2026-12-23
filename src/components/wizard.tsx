@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { makeT } from "@/i18n/client";
+import { THEME_PRESETS, type ThemePreset } from "@/modules/runtime-engine/theme-presets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,13 +32,11 @@ const BIZ_TYPES = ["restaurant", "cafe", "portfolio", "agency", "saas", "store",
 
 const PAGE_OPTIONS = ["home", "about", "services", "gallery", "blog", "contact", "pricing", "testimonials"];
 
-const VIBES = [
-  { key: "warm", color: "#C2410C" },
-  { key: "cool", color: "#0D9488" },
-  { key: "mono", color: "#334155" },
-  { key: "vivid", color: "#DC2626" },
-  { key: "earth", color: "#4D7C0F" },
-];
+const HEADING_FONT_CSS: Record<ThemePreset["heading"], string> = {
+  sans: "'Inter', ui-sans-serif, system-ui, sans-serif",
+  display: "'Space Grotesk', 'Inter', ui-sans-serif, sans-serif",
+  serif: "'Playfair Display', Georgia, serif",
+};
 
 const ACCEPTED = ".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md";
 
@@ -71,7 +70,7 @@ export function Wizard({
     customPages: [],
     contentLocales: ["en"],
     showcaseSlug: null,
-    vibe: null,
+    preset: null,
     theme: "dark",
     ...initial,
   });
@@ -102,7 +101,7 @@ export function Wizard({
       domainMode: state.domainMode,
       customDomain: state.domainMode === "CUSTOM" ? state.customDomain.trim() : undefined,
       theme: state.theme,
-      vibe: state.vibe ?? undefined,
+      preset: state.preset ?? undefined,
       showcaseSlug: state.showcaseSlug ?? undefined,
       fileNames: uploads.map((u) => ({ filename: u.filename, mime: "" })),
     }),
@@ -444,33 +443,50 @@ export function Wizard({
             </div>
 
             <div className="mt-6">
-              <Label>{t("wiz.colorVibe")}</Label>
-              <div className="flex flex-wrap gap-2">
+              <Label>{t("wiz.preset")}</Label>
+              <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <button
                   type="button"
-                  onClick={() => update({ vibe: null })}
+                  onClick={() => update({ preset: null })}
                   className={cn(
-                    "rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
-                    state.vibe === null ? "border-accent/60 bg-accent/15 text-indigo-200" : "border-line bg-white/[0.03] text-slate-400"
+                    "flex flex-col items-start gap-2 rounded-xl border p-3.5 text-start transition-all",
+                    state.preset === null ? "border-accent bg-accent/10 ring-2 ring-accent/40" : "border-line bg-white/[0.02] hover:border-line-strong"
                   )}
                 >
-                  {t("wiz.vibeAuto")}
+                  <Sparkles className="h-4 w-4 text-indigo-300" />
+                  <p className="text-sm font-semibold text-white">{t("wiz.presetAuto")}</p>
+                  <p className="text-[11px] leading-snug text-slate-400">{t("wiz.presetAutoDesc")}</p>
                 </button>
-                {VIBES.map((v) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => update({ vibe: v.key })}
-                    className={cn(
-                      "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
-                      state.vibe === v.key ? "border-accent/60 bg-accent/15 text-indigo-200" : "border-line bg-white/[0.03] text-slate-400"
-                    )}
-                  >
-                    <span className="h-3 w-3 rounded-full" style={{ background: v.color }} />
-                    {t(`wiz.vibe.${v.key}` as never)}
-                  </button>
-                ))}
+                {THEME_PRESETS.map((p) => {
+                  const selected = state.preset === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => update({ preset: p.id, theme: p.theme })}
+                      className={cn(
+                        "overflow-hidden rounded-xl border text-start transition-all",
+                        selected ? "border-accent bg-accent/10 ring-2 ring-accent/40" : "border-line bg-white/[0.02] hover:border-line-strong"
+                      )}
+                    >
+                      <div
+                        className="flex h-16 items-center justify-center gap-1.5 px-3"
+                        style={{ background: p.colors.bg, color: p.colors.text, fontFamily: HEADING_FONT_CSS[p.heading] }}
+                        aria-hidden="true"
+                      >
+                        <span className="text-xl font-bold">Aa</span>
+                        <span className="h-3.5 w-3.5 rounded-full" style={{ background: p.colors.primary }} />
+                        <span className="h-3.5 w-3.5 rounded-full" style={{ background: p.colors.secondary }} />
+                      </div>
+                      <div className="p-2.5">
+                        <p className="truncate text-sm font-semibold text-white">{p.label[locale === "fa" ? "fa" : "en"]}</p>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{p.desc[locale === "fa" ? "fa" : "en"]}</p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
+              <p className="mt-2 text-[11px] text-slate-500">{t("wiz.presetThemeHint")}</p>
             </div>
 
             <div className="mt-6">
@@ -559,6 +575,7 @@ export function Wizard({
                 [t("wiz.pages"), pages.map((p) => (PAGE_OPTIONS.includes(p) ? t(`pg.${p}` as never) : p)).join(" · ")],
                 [t("wiz.lang"), state.contentLocales.length === 2 ? t("wiz.langBoth") : state.contentLocales[0] === "fa" ? t("wiz.langFa") : t("wiz.langEn")],
                 [t("wiz.domainTitle"), state.domainMode === "CUSTOM" ? state.customDomain : t("wiz.noDomain")],
+                [t("wiz.preset"), state.preset ? THEME_PRESETS.find((p) => p.id === state.preset)?.label[locale === "fa" ? "fa" : "en"] ?? state.preset : t("wiz.presetAuto")],
                 [t("wiz.theme"), state.theme === "dark" ? t("wiz.themeDark") : t("wiz.themeLight")],
                 [t("wiz.inspiration"), showcases.find((s) => s.slug === state.showcaseSlug)?.title ?? "—"],
                 [t("wiz.filesTitle"), uploads.length > 0 ? `${uploads.length}` : "—"],
@@ -621,6 +638,6 @@ type WizardState = {
   customPages: string[];
   contentLocales: ("en" | "fa")[];
   showcaseSlug: string | null;
-  vibe: string | null;
+  preset: string | null;
   theme: "dark" | "light";
 };

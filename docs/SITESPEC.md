@@ -21,6 +21,7 @@ type SiteSpec = {
     logoText: string,               // 1–3 chars shown in the logo mark
     colors: { primary, secondary, bg, surface, text, muted },  // #RRGGBB each
     font: "modern" | "elegant" | "classic",
+    headingFont?: "sans" | "display" | "serif",   // from a theme preset; overrides font for headings
     theme: "dark" | "light",
   },
   nav: { label: string, pageSlug: string }[],   // pageSlug is relative ("home")
@@ -73,9 +74,22 @@ type FieldType = "text" | "textarea" | "number" | "image" | "date" | "boolean"
 - Colors must be `#RRGGBB`; invalid values fall back to theme defaults.
 - `nav[].pageSlug` must reference an existing page slug (links get the preview
   basePath `/preview/{ownerId}/{slug}` prefixed at render time).
-- FA locale → `dir="rtl"` + Vazirmatn font stack; en → Inter / Georgia per font.
+- FA locale → `dir="rtl"` + Vazirmatn font stack; en → per `font`/`headingFont`:
+  body sans = Inter, heading display = Space Grotesk, serif = Playfair Display
+  (headings) / Lora (body). Fonts load via Google Fonts CDN (no build fetch).
 - `content-list` sections require a matching contentType (applyOps throws if
   missing, so a plan can never produce a dangling section).
+
+## Theme presets
+
+The wizard offers 6 curated presets (`src/modules/runtime-engine/theme-presets.ts`):
+`tech-dark`, `bold-vivid`, `clean-light`, `corporate`, `editorial`, `warm-craft`.
+Each preset fixes a palette (6 colors), a light/dark affinity and a font pairing
+(heading + body). Selection priority in generation: preset > vibe > showcase
+reference > business-type defaults. A preset whose light/dark mode matches the
+selected theme also supplies the neutral surfaces; otherwise only its two accent
+colors are applied. Persian sites always render Vazirmatn (pairing applies to
+Latin content only).
 
 ## ChangePlan diff ops (`ChangePlanDiff = { summary, ops[] }`)
 

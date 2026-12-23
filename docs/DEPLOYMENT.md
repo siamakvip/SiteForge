@@ -88,10 +88,65 @@ request through `server.js`.
 Primary path = **the standard Plesk pipeline** (pull + deploy script). The
 in-app updater stays as a status page / no-SSH fallback — see below.
 
-### A) Plesk pipeline (recommended)
+### One-time pipeline setup (do this once, rely on it forever)
 
-1. **Pull** — either Plesk → Git extension (add the GitHub repo, press
-   *Update*, or enable auto-pull), or manually:
+Goal: Plesk owns the code directory and the pull; the repo's deploy script
+owns everything after the pull. After this setup, updating = one click
+(**Update** in Plesk → Git) or zero clicks (enable auto-update in the repo
+settings).
+
+Important Plesk behavior: a Git extension repository is its own managed
+working copy. It does participate in SSH `git log`/`git status`, but you
+should **not** run manual SSH pulls against it — Plesk tracks state (head,
+branch, history) itself and a manual pull can desync it. Read-only git
+commands are fine.
+
+1. **Back up** (from the current app directory): `.env`, the database
+   (`prisma/dev.db` or a Postgres dump) and `storage/`.
+2. **Clear the target directory.** Rename the old app dir (e.g.
+   `mv httpdocs httpdocs.old`). The Git extension needs a clean directory to
+   clone into — this is the step that prevents the "Plesk UI says updated but
+   the SSH tree is stale" mismatch.
+3. **Create the Git repository in Plesk** — Websites & Domains → Git →
+   Add repository:
+   - Repository type: **Remote Git hosting**
+   - Remote URL: `https://github.com/siamakvip/SiteForge.git` (public repo,
+     no credentials needed)
+   - Branch: `dev`
+   - Target directory: the original app path (e.g. `httpdocs`)
+
+   Plesk clones into it immediately.
+4. **Restore the backups** into the new directory: `.env` (+ DB/storage files
+   if this is a migration, not a fresh start).
+5. **Point Node.js at the app** — Websites & Domains → Node.js:
+   Application Root = the app directory, Document Root = `<app>/public`,
+   Application Startup File = `server.js`, `NODE_ENV=production`.
+6. **First deploy** (SSH, once):
+   ```bash
+   cd /var/www/vhosts/<domain>/httpdocs
+   bash scripts/deploy.sh
+   ```
+   The script auto-detects Plesk's Node and runs `npm ci` → `prisma db push` →
+   `npm run build` → `touch tmp/restart.txt`. For a fresh database also run
+   `npm run seed` once.
+7. **Wire deploy actions** — in the Plesk Git repository settings, add to
+   **Additional deploy actions**:
+   ```
+   bash scripts/deploy.sh
+   ```
+   Now every pull is followed by install + db push + build + restart.
+8. **Verify**: the site loads; `/admin/system` shows *up to date* and the
+   current commit matches `git log --oneline -1`.
+
+From then on the update flow is: Plesk → Git → **Update** (or auto-update),
+and nothing else. If the Git task ever fails, inspect via SSH
+(`git status --short`) or re-clone from scratch — but that should be rare.
+
+### A) Manual pipeline (fallback, SSH)
+
+For when the Git extension is not available or its task fails:
+
+1. **Pull**:
    ```bash
    cd /var/www/vhosts/<domain>/httpdocs
    git fetch && git pull --ff-only origin dev
@@ -107,10 +162,7 @@ in-app updater stays as a status page / no-SSH fallback — see below.
    reports *up to date*.
 
 > Important: the build (`npm run build`) is what actually ships a new version
-> — a `git pull` alone changes nothing for Passenger. The "deploy actions"
-> field of Plesk's Git extension can run `bash scripts/deploy.sh` after every
-> pull, making it a true one-click pipeline. If Plesk's git task exits 243 on
-> your setup, do the pull manually and keep step 2 as-is.
+> — a `git pull` alone changes nothing for Passenger.
 
 ### B) In-app updater (fallback, no SSH)
 

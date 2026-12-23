@@ -260,7 +260,7 @@ export async function gatewayPlan(userId: string, siteId: string | undefined, in
         maxTokens: Math.min(settings!.aiMaxTokensPerJob, 16000),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
-          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null) },
+          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null, intake.preset) },
         ],
       },
       (parsed) => sanitizeSpec(parsed)

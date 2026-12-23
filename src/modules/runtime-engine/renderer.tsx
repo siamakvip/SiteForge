@@ -35,7 +35,16 @@ export function SiteRenderer({ spec, activeSlug, basePath = "" }: { spec: SiteSp
   const themed = applyBasePath(spec, basePath);
 
   return (
-    <div dir={themed.locale === "fa" ? "rtl" : "ltr"} lang={themed.locale} style={themeVars(themed)} className="min-h-screen">
+    <div
+      data-sf
+      dir={themed.locale === "fa" ? "rtl" : "ltr"}
+      lang={themed.locale}
+      style={themeVars(themed)}
+      className="min-h-screen"
+    >
+      {/* Heading font pairing: every generated heading inherits the preset's
+          heading family via CSS var, so sections need no per-section styling. */}
+      <style>{`[data-sf] h1,[data-sf] h2,[data-sf] h3,[data-sf] h4{font-family:var(--sf-font-heading,inherit);}`}</style>
       <SiteNav spec={themed} activeSlug={basePath ? `${basePath}/${page.slug}` : page.slug} />
       <main>
         {page.sections.map((section) => (

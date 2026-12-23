@@ -2,6 +2,7 @@
 // Kept in one file for future tuning. Mock mode never reads these.
 
 import type { SiteSpec } from "./spec";
+import { getPreset } from "@/modules/runtime-engine/theme-presets";
 
 export const PLAN_SYSTEM = `You are the planning agent of SiteForge, an AI website builder.
 Return ONLY a JSON object with this exact shape (no markdown fences):
@@ -11,7 +12,7 @@ Return ONLY a JSON object with this exact shape (no markdown fences):
   "contentLocales": ["en"],
   "brand": { "name": string, "tagline": string, "logoText": string (max 3 chars),
     "colors": { "primary": "#RRGGBB", "secondary": "#RRGGBB", "bg": "#RRGGBB", "surface": "#RRGGBB", "text": "#RRGGBB", "muted": "#RRGGBB" },
-    "font": "modern" | "elegant" | "classic", "theme": "dark" | "light" },
+    "font": "modern" | "elegant" | "classic", "headingFont": "sans" | "display" | "serif", "theme": "dark" | "light" },
   "nav": [{ "label": string, "pageSlug": string }],
   "pages": [{ "slug": string, "title": string, "navLabel": string,
     "sections": [{ "id": string, "type": SectionType, "props": object }] }],
@@ -25,12 +26,20 @@ pricing, cta, contact, faq, stats, blog-list, content-list, text.
 Rules: realistic multi-sentence copy in the requested content locale(s); Persian
 copy must be natural Persian; NO external image URLs anywhere (gradients and
 text placeholders only); include every page the user picked; hero pages get
-big headline + subtitle + CTA.`;
+big headline + subtitle + CTA. If the intake names a theme preset, keep the
+palette close to it and copy its heading font into brand.headingFont ("sans"
+| "display" | "serif"); adjust accent colors tastefully for the brand rather
+than inventing a new scheme.`;
 
-export function planUserPrompt(intakeJson: string, showcaseJson: string | null): string {
+export function planUserPrompt(intakeJson: string, showcaseJson: string | null, presetId?: string): string {
+  const preset = getPreset(presetId);
+  const presetLine = preset
+    ? `Theme preset "${preset.id}" (${preset.theme}): palette primary ${preset.colors.primary}, secondary ${preset.colors.secondary}, bg ${preset.colors.bg}, surface ${preset.colors.surface}, text ${preset.colors.text}, muted ${preset.colors.muted}; headingFont "${preset.heading}". Base the brand colors on these values.`
+    : "";
   return [
     "Build a SiteSpec for this intake:",
     intakeJson,
+    presetLine,
     showcaseJson ? `Style reference (borrow palette/theme vibe): ${showcaseJson}` : "",
     "Return only the SiteSpec JSON.",
   ].filter(Boolean).join("\n\n");

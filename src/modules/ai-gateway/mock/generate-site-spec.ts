@@ -9,6 +9,7 @@ import type {
   SiteSpecSection,
 } from "../spec";
 import { safeSlug } from "../spec";
+import { getPreset } from "@/modules/runtime-engine/theme-presets";
 
 export type IntakeFile = { filename: string; mime: string };
 
@@ -23,6 +24,7 @@ export type Intake = {
   customDomain?: string;
   theme?: "dark" | "light";
   vibe?: string;
+  preset?: string;
   showcaseSlug?: string;
   showcaseSpec?: unknown;
   fileNames?: IntakeFile[];
@@ -892,6 +894,16 @@ const VIBES: Record<string, { primary: string; secondary: string }> = {
   earth: { primary: "#4D7C0F", secondary: "#A16207" },
 };
 
+/** Map a preset font pairing onto the legacy SiteSpec `font` discriminant. */
+function fontPairToSpecFont(
+  heading: "sans" | "display" | "serif",
+  body: "sans" | "serif"
+): "modern" | "elegant" | "classic" {
+  if (body === "serif") return "classic"; // serif body (+ serif headings)
+  if (heading === "serif") return "elegant"; // serif headings, sans body
+  return "modern"; // sans everywhere (sans or display headings)
+}
+
 function normalizeBizType(t: string): BizType {
   const map: Record<string, BizType> = {
     restaurant: "restaurant", cafe: "cafe", portfolio: "portfolio", agency: "agency",
@@ -930,10 +942,29 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
 
   const theme: "dark" | "light" = intake.theme === "light" ? "light" : "dark";
   const vibe = intake.vibe && VIBES[intake.vibe] ? VIBES[intake.vibe] : null;
-  const colors = vibe
-    ? biasFromShowcase(null, vibe)
-    : biasFromShowcase(showcaseSpec, { primary: tpl.primary, secondary: tpl.secondary });
-  const base = theme === "dark" ? DARK : LIGHT;
+  const preset = getPreset(intake.preset);
+  // Priority: explicit preset > vibe > showcase reference > template defaults.
+  const accent = preset
+    ? { primary: preset.colors.primary, secondary: preset.colors.secondary }
+    : vibe
+      ? biasFromShowcase(null, vibe)
+      : biasFromShowcase(showcaseSpec, { primary: tpl.primary, secondary: tpl.secondary });
+  const colors = { primary: accent.primary, secondary: accent.secondary };
+  // Neutral surfaces follow the selected theme; a preset matching the theme
+  // also supplies its curated surfaces, otherwise the theme base is used.
+  const base =
+    preset && preset.theme === theme
+      ? {
+          bg: preset.colors.bg,
+          surface: preset.colors.surface,
+          text: preset.colors.text,
+          muted: preset.colors.muted,
+        }
+      : theme === "dark"
+        ? DARK
+        : LIGHT;
+  const font = preset ? fontPairToSpecFont(preset.heading, preset.body) : tpl.font;
+  const headingFont = preset ? preset.heading : undefined;
 
   const brandName = intake.siteName.trim() || "New Site";
   const desc = (intake.description || "").trim();
@@ -1143,7 +1174,8 @@ export function generateSiteSpec(intake: Intake, showcaseSpec?: unknown): SiteSp
       tagline: desc || L(tpl.tagline),
       logoText: logoTextOf(brandName),
       colors: { primary: colors.primary, secondary: colors.secondary, bg: base.bg, surface: base.surface, text: base.text, muted: base.muted },
-      font: tpl.font,
+      font,
+      headingFont,
       theme,
     },
     nav,

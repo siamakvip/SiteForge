@@ -16,6 +16,10 @@ product owner **before implementation starts**.
   admin ticket queue with status workflow).
 - In-app system updater (`/admin/system`) — see "Deployment strategy" below.
 - Billing seam (mock provider), usage/token dashboard.
+- Theme presets + font pairing: 6 curated presets (palette + light/dark mode +
+  heading/body fonts: Inter, Space Grotesk, Playfair Display, Lora; FA always
+  Vazirmatn), wired through wizard → intake → mock/AI generation → SiteSpec
+  `brand.headingFont` → runtime heading font CSS var.
 
 ## 1. Deployment strategy (Plesk) — NOW
 
@@ -38,7 +42,8 @@ home-grown installer.
 
 Goal: generated sites should not look template-flat. Levers:
 
-1. **Theme presets + font pairing in the wizard** (already agreed next step).
+1. **Theme presets + font pairing in the wizard** — SHIPPED (see status above).
+   Remaining: let users customize colors/fonts after picking a preset.
 2. **Section variants** — each section type ships ≥3 visual variants; the AI
    picks per section (`variant` field in SiteSpec).
 3. **Stock imagery via Pexels** — hero/gallery/about images sourced from

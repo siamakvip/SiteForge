@@ -29,18 +29,32 @@ export function fontStack(font: SiteSpec["brand"]["font"], locale: SiteSpec["loc
     case "elegant":
       return `"Georgia", "Times New Roman", serif`;
     case "classic":
-      return `"Georgia", "Times New Roman", serif`;
+      return `"Lora", "Georgia", "Times New Roman", serif`;
     default:
       return `"Inter", ui-sans-serif, system-ui, sans-serif`;
   }
 }
 
-export function headingStack(font: SiteSpec["brand"]["font"], locale: SiteSpec["locale"]): string {
+export function headingStack(
+  font: SiteSpec["brand"]["font"],
+  locale: SiteSpec["locale"],
+  headingFont?: SiteSpec["brand"]["headingFont"]
+): string {
   if (locale === "fa") return `"Vazirmatn", ui-sans-serif, system-ui, sans-serif`;
+  switch (headingFont) {
+    case "display":
+      return `"Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif`;
+    case "serif":
+      return `"Playfair Display", "Georgia", "Times New Roman", serif`;
+    case "sans":
+      return `"Inter", ui-sans-serif, system-ui, sans-serif`;
+    default:
+      break;
+  }
   switch (font) {
     case "elegant":
     case "classic":
-      return `"Georgia", "Times New Roman", serif`;
+      return `"Playfair Display", "Georgia", "Times New Roman", serif`;
     default:
       return `"Inter", ui-sans-serif, system-ui, sans-serif`;
   }
@@ -72,6 +86,7 @@ export function themeVars(spec: SiteSpec): React.CSSProperties {
     ["--sf-surface" as string]: spec.brand.colors.surface,
     ["--sf-text" as string]: spec.brand.colors.text,
     ["--sf-muted" as string]: spec.brand.colors.muted,
+    ["--sf-font-heading" as string]: headingStack(spec.brand.font, spec.locale, spec.brand.headingFont),
     background: spec.brand.colors.bg,
     color: spec.brand.colors.text,
     fontFamily: fontStack(spec.brand.font, spec.locale),

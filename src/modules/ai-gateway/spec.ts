@@ -66,6 +66,8 @@ export type SiteSpec = {
     logoText: string;
     colors: SiteSpecColors;
     font: "modern" | "elegant" | "classic";
+    /** Optional explicit heading family from a theme preset (overrides `font`). */
+    headingFont?: "sans" | "display" | "serif";
     theme: "dark" | "light";
   };
   nav: { label: string; pageSlug: string }[];
@@ -238,6 +240,11 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
   const fontRaw = brand.font;
   const font: "modern" | "elegant" | "classic" =
     fontRaw === "elegant" || fontRaw === "classic" ? fontRaw : "modern";
+  const headingFontRaw = (brand as { headingFont?: unknown }).headingFont;
+  const headingFont: "sans" | "display" | "serif" | undefined =
+    headingFontRaw === "sans" || headingFontRaw === "display" || headingFontRaw === "serif"
+      ? headingFontRaw
+      : undefined;
 
   return {
     version: 1,
@@ -258,6 +265,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
         muted: hexColor(colors.muted) ?? (theme === "dark" ? "#9CA3AF" : "#6B7280"),
       },
       font,
+      headingFont,
       theme,
     },
     nav: nav.length > 0 ? nav : pages.slice(0, 5).map((p) => ({ label: p.navLabel ?? p.title, pageSlug: p.slug })),
