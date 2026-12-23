@@ -177,6 +177,8 @@ export const en = {
     "Overage: when you exceed your monthly quota, new AI jobs pause until the next cycle or an upgrade.",
   "usage.noData": "No AI usage recorded yet this month.",
   "usage.of": "of",
+  "usage.mockSplit": "Demo (mock) content:",
+  "usage.realTokens": "Real AI",
 
   // ---------- Billing ----------
   "bill.title": "Billing",

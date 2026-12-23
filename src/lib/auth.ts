@@ -9,14 +9,13 @@ import type { NextResponse } from "next/server";
 import type { User } from "@prisma/client";
 import { db } from "./db";
 import { bad } from "./api";
+import { authSecret } from "./auth-secret";
 
 export const SESSION_COOKIE = "sf_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function secret() {
-  return new TextEncoder().encode(
-    process.env.AUTH_SECRET ?? "siteforge-phase-a-dev-secret-change-me-9f2b7c"
-  );
+  return authSecret();
 }
 
 export type SessionPayload = {

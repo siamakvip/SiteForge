@@ -14,6 +14,7 @@
     "db:down": "bash scripts/db-down.sh",
     "db:migrate": "prisma migrate dev",
     "smoke:versioning": "tsx scripts/smoke-versioning.ts",
+    "verify:transfer": "tsx scripts/verify-transfer.ts",
     "db:transfer": "tsx scripts/transfer-sqlite-to-pg.ts"
   },
   "prisma": {

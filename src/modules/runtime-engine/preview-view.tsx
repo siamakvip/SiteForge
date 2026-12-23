@@ -30,6 +30,17 @@ function safeOps(diffJson: unknown): { type: string; params: Record<string, unkn
   );
 }
 
+// Next.js App Router delivers dynamic route params percent-encoded, so a
+// Persian slug arrives as "%DA%A7..." — decode before every DB/spec match.
+// Idempotent for ASCII; malformed escapes fall back to the raw value.
+function decodeParam(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
 export async function PreviewView({
   ownerId,
   slug,
@@ -41,9 +52,10 @@ export async function PreviewView({
   pageSlug: string;
   previewKey?: string;
 }) {
+  const siteSlug = decodeParam(slug);
   const session = await getSession();
   const site = await db.site.findUnique({
-    where: { ownerId_slug: { ownerId, slug } },
+    where: { ownerId_slug: { ownerId, slug: siteSlug } },
   });
   if (!site) notFound();
 
@@ -67,7 +79,10 @@ export async function PreviewView({
   const allowed = isOwner || site.published || hasKey;
   if (!allowed) notFound();
 
+  // Hrefs keep the encoded param values (valid URLs); page matching uses the
+  // decoded page slug so Persian pages resolve inside the spec.
   const basePath = `/preview/${ownerId}/${slug}`;
+  const activePageSlug = decodeParam(pageSlug);
 
   if (site.status === "FAILED") {
     const spec = await parseSpec(site);
@@ -118,7 +133,7 @@ export async function PreviewView({
 
   return (
     <>
-      <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${pageSlug}` : pageSlug} basePath={basePath} />
+      <SiteRenderer spec={spec} activeSlug={basePath ? `${basePath}/${activePageSlug}` : activePageSlug} basePath={basePath} />
       {isOwner ? (
         <ChatPanel
           siteId={site.id}

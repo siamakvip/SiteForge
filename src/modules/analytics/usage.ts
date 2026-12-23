@@ -8,6 +8,13 @@ export type UsageSummary = {
   quota: number;
   planName: string;
   byPurpose: { purpose: string; tokens: number }[];
+  // Mock transparency (Phase 0): tokens that came from the deterministic mock
+  // generators instead of a real AI API. Users must be able to see when their
+  // quota was spent on demo content.
+  mockTokens: number;
+  realTokens: number;
+  mockCalls: number;
+  realCalls: number;
 };
 
 export function monthStart(now = new Date()) {
@@ -15,9 +22,11 @@ export function monthStart(now = new Date()) {
 }
 
 export async function getUserMonthUsage(userId: string): Promise<UsageSummary> {
+  const month = { userId, createdAt: { gte: monthStart() } };
+
   const rows = await db.aiCall.groupBy({
     by: ["purpose"],
-    where: { userId, createdAt: { gte: monthStart() } },
+    where: month,
     _sum: { inputTokens: true, outputTokens: true },
   });
 
@@ -30,12 +39,38 @@ export async function getUserMonthUsage(userId: string): Promise<UsageSummary> {
 
   const totalTokens = byPurpose.reduce((acc, r) => acc + r.tokens, 0);
 
+  const mockRows = await db.aiCall.groupBy({
+    by: ["provider"],
+    where: month,
+    _count: { _all: true },
+    _sum: { inputTokens: true, outputTokens: true },
+  });
+  let mockTokens = 0;
+  let realTokens = 0;
+  let mockCalls = 0;
+  let realCalls = 0;
+  for (const r of mockRows) {
+    const tokens = (r._sum.inputTokens ?? 0) + (r._sum.outputTokens ?? 0);
+    const calls = r._count._all;
+    if (r.provider === "mock") {
+      mockTokens += tokens;
+      mockCalls += calls;
+    } else {
+      realTokens += tokens;
+      realCalls += calls;
+    }
+  }
+
   const sub = await getCurrentSubscription(userId);
   return {
     totalTokens,
     quota: sub?.plan.agentTokenQuota ?? 50_000,
     planName: sub?.plan.name ?? "Free",
     byPurpose,
+    mockTokens,
+    realTokens,
+    mockCalls,
+    realCalls,
   };
 }
 

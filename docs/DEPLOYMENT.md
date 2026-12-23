@@ -1,8 +1,9 @@
 # Deployment — test server (Plesk + Node.js/Passenger)
 
-This guide sets the `dev` branch up on a Plesk test server. Zero external
-services are required: SQLite works out of the box for testing; PostgreSQL is
-the documented production target.
+This guide sets the `dev` branch up on a Plesk test server. One external
+service is required: a **PostgreSQL** database (Phase 0 made it the only
+provider — the schema uses real enums, jsonb columns and a migration
+history). Create it via Plesk → Databases on the same subscription.
 
 ## 1. Get the code
 
@@ -16,15 +17,18 @@ cd siteforge
 
 ```bash
 cp .env.example .env
-openssl rand -base64 48        # paste as AUTH_SECRET
-nano .env                      # keep DATABASE_URL="file:./dev.db" for the test server
+openssl rand -base64 48        # paste as AUTH_SECRET (REQUIRED in production)
+nano .env                      # DATABASE_URL="postgresql://USER:PASS@host:5432/DBNAME?schema=public"
 ```
+
+The app refuses to start signing sessions in production without a real
+`AUTH_SECRET` (>= 16 chars) — this is intentional (Phase 0 hardening).
 
 ## 3. Build
 
 ```bash
 npm ci
-npx prisma db push
+npx prisma migrate deploy      # apply the committed migration history
 npm run seed                   # demo users + showcase; CHANGE the passwords below
 npm run build
 ```
@@ -47,9 +51,9 @@ In **Plesk → Node.js** for the subscription:
 Then click **NPM install** and **Restart app** in the Plesk Node.js panel.
 
 Why Document Root must be `public`: Passenger then serves only static assets
-from `public/`; all source, `.env`, the SQLite file and uploaded files stay
-outside the webroot and are unreachable by URL. The app itself handles every
-request through `server.js`.
+from `public/`; all source, `.env`, the PostgreSQL credentials and uploaded
+files (`storage/`) stay outside the webroot and are unreachable by URL. The
+app itself handles every request through `server.js`.
 
 ## 5. Verify
 
@@ -57,20 +61,16 @@ request through `server.js`.
 - Log in with the seeded admin → `/admin/health` shows DB + storage OK.
 - Create a test user, run the wizard, build a site, open the preview link.
 
-## Switching to PostgreSQL (recommended before real users)
+## Migrating data from a Phase-A SQLite install
 
-1. Create the database + user on the server (Plesk → Databases).
-2. In `prisma/schema.prisma`: change `provider = "sqlite"` → `provider = "postgresql"`.
-   (Optionally convert the commented String enum fields to real Prisma enums —
-   values are already normalized app-side.)
-3. `.env`: `DATABASE_URL="postgresql://USER:PASS@localhost:5432/DBNAME?schema=public"`.
-4. Recreate the schema and seed:
-   ```bash
-   npx prisma db push        # or: npx prisma migrate deploy once migrations exist
-   npm run seed
-   npm run build
-   ```
-5. Restart the app in Plesk.
+An older deployment can bring its data along (users, sites, plans, ledger
+bootstrap):
+
+```bash
+npm run db:transfer -- /path/to/legacy/dev.db --dry-run   # inspect first
+npm run db:transfer -- /path/to/legacy/dev.db             # idempotent import
+npm run verify:transfer                                    # spot checks
+```
 
 ## Operations notes
 
@@ -78,12 +78,12 @@ request through `server.js`.
   can leave a job stuck in RUNNING — check `/admin/jobs` and re-trigger from the
   site's plan page. The queue interface is BullMQ-ready; a Redis worker is the
   production hardening step.
-- **Backups**: back up `prisma/dev.db` (or the Postgres dump) and `storage/`.
+- **Backups**: back up the Postgres dump (`pg_dump`) and `storage/`.
 - **Logs**: `log/` under the app root via Passenger; watch for AI gateway errors.
 - **Updates**:
   ```bash
   git fetch && git checkout dev && git pull
-  npm ci && npx prisma db push && npm run build
+  npm ci && npx prisma migrate deploy && npm run build
   ```
   then restart in Plesk.
 
@@ -108,7 +108,7 @@ What it does (each step streams output to the live log):
 
 1. `git pull --ff-only origin dev`
 2. `npm ci`
-3. `npx prisma db push`
+3. `npx prisma migrate deploy`
 4. `npm run build`
 5. `mkdir -p tmp && touch tmp/restart.txt`
 
@@ -124,13 +124,14 @@ in `src/modules/admin/system-update.ts`).
 ```bash
 cd siteforge
 git fetch && git checkout dev && git pull --ff-only
-npm ci && npx prisma db push && npm run build
+npm ci && npx prisma migrate deploy && npm run build
 ```
 
 then restart the app in Plesk (or `touch tmp/restart.txt`).
 
 ## Roadmap to production (cloud)
 
-PostgreSQL + Redis/BullMQ worker + real payment module (the billing service
-already has a provider seam behind `Setting.mockPayment`), custom domains with
-Let's Encrypt, and CDN in front of `public/` assets.
+Redis/BullMQ worker (queue interface already seams for it), real payment
+module (the billing service already has a provider seam behind
+`Setting.mockPayment`), custom domains with Let's Encrypt, and CDN in front
+of `public/` assets.

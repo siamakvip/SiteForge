@@ -1,11 +1,12 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
-import { errorResponse, ok } from "@/lib/api";
+import { bad, errorResponse, ok } from "@/lib/api";
 import { createSiteFromIntake } from "@/modules/builder/site-service";
 import { enqueuePlanJob } from "@/modules/builder/plan-runner";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
 import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
 
 function parseIntake(raw: unknown): Intake | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -50,6 +51,12 @@ function parseIntake(raw: unknown): Intake | null {
 export async function POST(req: NextRequest) {
   const guard = await requireApiUser();
   if (!guard.ok) return guard.response;
+
+  // Plan jobs are the most expensive operation in the product — 10 per user
+  // per 5 minutes (build retries have their own smaller budget below).
+  if (!allow(`plan:${guard.user.id}`, 10, 5 * 60_000)) {
+    return bad("Too many generations in a short time. Please wait a few minutes.", 429);
+  }
 
   try {
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

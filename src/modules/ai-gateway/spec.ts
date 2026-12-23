@@ -142,9 +142,20 @@ export function hexColor(v: unknown): string | null {
   return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null;
 }
 
+// Unicode-aware slug: keeps letters/digits of ANY script (Latin, Persian/Arabic,
+// Cyrillic…) so a Persian page name like «درباره ما» becomes «درباره-ما»
+// instead of collapsing to the "page" fallback (roadmap Phase 0 — Persian
+// slugs). Everything that is not a letter or number (spaces, punctuation,
+// emoji) collapses to a single dash.
 export function safeSlug(v: unknown): string {
   return typeof v === "string"
-    ? v.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 60) || "page"
+    ? v
+        .toLowerCase()
+        .trim()
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/(^-|-$)/g, "")
+        .slice(0, 60)
+        .replace(/(^-|-$)/g, "") || "page"
     : "page";
 }
 

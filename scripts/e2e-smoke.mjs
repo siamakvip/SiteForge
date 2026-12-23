@@ -1,5 +1,6 @@
 // End-to-end HTTP smoke for the Phase 0 chunk (PG + versioning):
-// register → wizard plan → wait → build → chat → apply → versions → restore.
+// register → wizard plan → wait → build → chat → apply → versions → restore,
+// plus the upload pipeline and Persian slug support.
 // Run with the dev server up:  node scripts/e2e-smoke.mjs [baseUrl]
 //
 // Uses the deterministic mock generators (no real AI key needed).
@@ -34,7 +35,7 @@ async function api(method, path, body) {
   } catch {
     /* empty body */
   }
-  return { status: res.status, json };
+  return { status: res.status, json, res };
 }
 
 async function waitJob(path, timeoutMs = 45000) {
@@ -117,9 +118,87 @@ async function main() {
   check("anon versions list → 401", anon.status === 401, String(anon.status));
   cookie = savedCookie;
 
+  // ---------- Upload pipeline (Phase 0) ----------
+  // Minimal valid 1x1 PNG (8-byte signature + IHDR + IDAT + IEND, checksums
+  // are irrelevant for storage, but keep the magic bytes honest).
+  const png = Buffer.from(
+    "89504e470d0a1a0a0000000d494844520000000100000001080600000" +
+      "01f15c4890000000a49444154789c6360000002000148afa2740000000049454e44ae426082",
+    "hex"
+  );
+  const upForm = new FormData();
+  upForm.append("file", new Blob([png], { type: "image/png" }), "logo.png");
+  const upRes = await fetch(`${BASE}/api/uploads`, {
+    method: "POST",
+    headers: cookie ? { Cookie: cookie } : {},
+    body: upForm,
+  });
+  const upJson = await upRes.json().catch(() => ({}));
+  check("upload png → 200", upRes.status === 200 && !!upJson?.upload?.id, JSON.stringify(upJson?.error ?? upJson));
+  const uploadId = upJson?.upload?.id;
+
+  const servedRes = await fetch(`${BASE}/api/uploads/${uploadId}`, {
+    headers: cookie ? { Cookie: cookie } : {},
+  });
+  const servedBytes = Buffer.from(await servedRes.arrayBuffer());
+  check(
+    "uploaded file served back byte-identical",
+    servedRes.status === 200 && servedBytes.equals(png) && servedRes.headers.get("content-type") === "image/png",
+    `${servedRes.status} ${servedBytes.length}b`
+  );
+
+  const badForm = new FormData();
+  badForm.append("file", new Blob([Buffer.from("<script/>")], { type: "text/html" }), "x.html");
+  const badRes = await fetch(`${BASE}/api/uploads`, {
+    method: "POST",
+    headers: cookie ? { Cookie: cookie } : {},
+    body: badForm,
+  });
+  check("html upload rejected → 415", badRes.status === 415, String(badRes.status));
+
   // Cleanup: delete the smoke site (versions cascade)
   const del = await api("DELETE", `/api/sites/${siteId}`);
   check("site deleted", del.status === 200);
+
+  const delUp = await api("DELETE", `/api/uploads?id=${uploadId}`);
+  check("upload deleted", delUp.status === 200);
+  const gone = await api("GET", `/api/uploads/${uploadId}`);
+  check("deleted upload → 404", gone.status === 404, String(gone.status));
+
+  // ---------- Persian slugs (Phase 0) ----------
+  // A Persian site name must produce a real Persian slug (not "page"), and
+  // the preview URL for it must render.
+  const wFa = await api("POST", "/api/wizard/plan", {
+    intake: {
+      siteName: "کافه آزمایشی",
+      businessType: "cafe",
+      description: "تست اسلاگ فارسی",
+      audience: "مخاطب فارسی‌زبان",
+      pages: ["خانه", "درباره ما"],
+      contentLocales: ["fa"],
+      domainMode: "SUBDOMAIN",
+      theme: "dark",
+    },
+  });
+  check("persian wizard plan accepted", wFa.status === 200 && !!wFa.json?.siteId, JSON.stringify(wFa.json?.error ?? ""));
+  const faSiteId = wFa.json?.siteId;
+  const faPlanJob = await waitJob(`/api/sites/${faSiteId}/plan-job`);
+  check("persian plan job DONE", faPlanJob.status === "DONE");
+
+  const faSite = await api("GET", `/api/sites/${faSiteId}`);
+  const faSlug = faSite.json?.site?.slug ?? "";
+  const hasPersian = /[\u0600-\u06FF]/.test(faSlug);
+  check("persian site slug kept (not 'page')", hasPersian && faSlug !== "page", faSlug);
+  check("site GET exposes ownerId", !!faSite.json?.site?.ownerId, faSite.json?.site?.ownerId);
+
+  const preview = await fetch(
+    `${BASE}/preview/${encodeURIComponent(faSite.json.site.ownerId)}/${encodeURIComponent(faSlug)}`,
+    { headers: cookie ? { Cookie: cookie } : {} }
+  );
+  check("persian preview URL renders → 200", preview.status === 200, String(preview.status));
+
+  const faDel = await api("DELETE", `/api/sites/${faSiteId}`);
+  check("persian site deleted", faDel.status === 200);
 
   console.log(failed === 0 ? "\nE2E smoke: all checks passed." : `\n${failed} check(s) FAILED`);
   process.exit(failed === 0 ? 0 : 1);

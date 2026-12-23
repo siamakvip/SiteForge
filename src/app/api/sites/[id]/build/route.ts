@@ -1,11 +1,17 @@
 import { requireApiUser } from "@/lib/auth";
-import { errorResponse, ok } from "@/lib/api";
+import { bad, errorResponse, ok } from "@/lib/api";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
 import { enqueueBuild } from "@/modules/builder/runner";
+import { allow } from "@/lib/rate-limit";
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireApiUser();
   if (!guard.ok) return guard.response;
+
+  // Build runs cost quota + CPU — 20 per user per 5 minutes.
+  if (!allow(`build:${guard.user.id}`, 20, 5 * 60_000)) {
+    return bad("Too many builds in a short time. Please wait a few minutes.", 429);
+  }
 
   try {
     const { id } = await params;
