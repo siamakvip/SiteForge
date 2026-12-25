@@ -21,9 +21,13 @@
 #   setups.
 #
 # DATA SAFETY
-#   `prisma db push` is used WITHOUT --accept-data-loss: it skips when the
-#   database is already in sync and refuses destructive changes. No
-#   --force-reset, no drops, no overwriting of .env or uploaded data.
+#   Schema sync (step 7) never deletes data: `prisma db push` runs without
+#   --accept-data-loss; when it refuses on potential data loss (legacy
+#   columns/tables left by an older deployment), scripts/db-sync.ts applies
+#   ONLY the additive statements (from prisma migrate diff of the committed
+#   schema — real types/defaults, nothing guessed) and leaves every legacy
+#   object untouched. No --force-reset, no drops, no overwriting of .env or
+#   uploaded data.
 #
 # STEPS (fail fast — the first failing step aborts)
 #   1/10  project directory (fixed Plesk document root)
@@ -32,7 +36,7 @@
 #   4/10  environment validation (.env, single DATABASE_URL, PostgreSQL)
 #   5/10  npm ci (includes devDependencies — the app builds on the server)
 #   6/10  prisma generate (PostgreSQL client)
-#   7/10  prisma db push (safe schema sync — skipped when in sync)
+#   7/10  schema sync via scripts/db-sync.ts (additive-only, P2022 gate)
 #   8/10  seed (only when the database is actually uninitialized)
 #   9/10  next build
 #   10/10 Passenger restart signal (tmp/restart.txt — Plesk's mechanism)
@@ -158,6 +162,22 @@ case "$DBURL" in
    (no SQLite fallback). Current value starts with: $(printf '%s' "$DBURL" | cut -c1-12)…" ;;
 esac
 
+# Split-brain guard: if the action's environment ALREADY carries a
+# DATABASE_URL (e.g. injected by the Plesk Node.js app panel) that differs
+# from .env, the Prisma steps would sync the .env database while the running
+# app (process env overrides .env files in Next.js) talks to the other one —
+# the exact mismatch that surfaces as P2022 "column does not exist" on pages
+# that are actually fine locally. Fail loudly instead of guessing.
+if [ -n "${DATABASE_URL:-}" ] && [ "$DATABASE_URL" != "$DBURL" ]; then
+  fail "DATABASE_URL is already set in this environment and DIFFERS from .env:
+   environment: $(printf '%s' "$DATABASE_URL" | redact)
+   .env:        $(printf '%s' "$DBURL" | redact)
+   Prisma steps and the running app must use ONE database. Align them —
+   either remove DATABASE_URL from the Plesk Node.js app env vars (so the
+   app reads .env like the deploy steps do), or update .env to the same
+   value — then re-run: bash scripts/deploy.sh"
+fi
+
 # The committed schema must stay PostgreSQL — this guard catches an
 # accidental checkout of an old SQLite-based revision.
 SCHEMA="prisma/schema.prisma"
@@ -202,17 +222,21 @@ echo "==> [6/10] prisma generate (provider: postgresql)"
    generator block in prisma/schema.prisma.)"
 ok "Prisma Client generated (src/generated/prisma, provider: postgresql)"
 
-# ---- [7/10] schema sync (data-safe) -------------------------------------------
+# ---- [7/10] schema sync (data-safe, additive-only) -----------------------------
 STEP="7/10 prisma db push"
-echo "==> [7/10] prisma db push (safe sync — skipped when already in sync)"
-# db push itself inspects the live database first: in sync → no-op; additive
-# changes → applied; destructive changes → REFUSED (we never pass
-# --accept-data-loss). No --force-reset, no drops — the existing PostgreSQL
-# database and its data are preserved.
-# (Prisma 7: the old --skip-generate flag is gone; db push no longer
-# regenerates the client, and step 6 already generated it.)
-"$PRISMA" db push --schema "$SCHEMA" 2>&1 | redact
-ok "schema in sync (destructive changes would have aborted this deploy)"
+echo "==> [7/10] schema sync via scripts/db-sync.ts (additive-only — never deletes data)"
+# db-sync.ts: 1) plain `prisma db push` (in sync → no-op, additive →
+# applied); 2) if push refuses on potential data loss (legacy leftovers of
+# an older deployment), it diffs the live DB against the schema and applies
+# ONLY the additive statements — destructive ones are printed and skipped,
+# never executed; 3) verifies through the app's own Prisma Client (the
+# P2022 gate: Showcase.kind must be readable or the deploy stops here).
+# The REAL Prisma output is always printed and saved to
+# tmp/last-db-sync.log — no more opaque "command failed" lines.
+[ -x "$TSX" ] || fail "tsx not found at $TSX — npm ci --include=dev restores it.
+   (step 7 runs scripts/db-sync.ts through the project-local tsx.)"
+"$TSX" scripts/db-sync.ts
+ok "schema synced + verified with the app's Prisma Client (data preserved)"
 
 # ---- [8/10] seed (only when actually needed) -----------------------------------
 STEP="8/10 seed"
