@@ -20,7 +20,7 @@ import { getSystemSettings, isRealAiConfigured } from "./config";
 import { assertQuota, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
-import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, type RevisionChatMessage } from "./prompts";
+import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, BUILD_PAGE_SYSTEM, type RevisionChatMessage } from "./prompts";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
@@ -407,26 +407,117 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
   return diff;
 }
 
-/** Build-phase enrichment call (real API only; mock is a validated no-op). */
-export async function gatewayBuildEnrich(userId: string, siteId: string, spec: SiteSpec): Promise<SiteSpec> {
+/**
+ * Build-phase enrichment (Phase 5: page-by-page agent with bounded parallelism).
+ * When a real API is configured, each PAGE of the spec is enriched in its own
+ * call (concurrency capped) — small outputs, independent sanitization:
+ * - a page whose call fails (transport, invalid output) KEEPS its current
+ *   content and is counted in `failed` — one bad page can no longer fail the
+ *   whole build (mitigates the whole-spec AI_OUTPUT_INVALID failure mode);
+ * - brand/design/nav/footer/contentTypes always come from the ORIGINAL spec
+ *   (the per-page model cannot alter global state).
+ * Without a real API the mock path is a validated no-op, as before.
+ */
+export type BuildEnrichStats = {
+  pages: number;
+  enriched: number;
+  failed: number;
+  durationMs: number;
+};
+
+export async function gatewayBuildEnrich(
+  userId: string,
+  siteId: string,
+  spec: SiteSpec
+): Promise<{ spec: SiteSpec; stats: BuildEnrichStats }> {
+  const startedAt = Date.now();
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    const enriched = await realOutputOrThrow(
-      "build",
-      userId,
-      siteId,
-      {
-        jsonMode: true,
-        maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
-        messages: [
-          { role: "system", content: BUILD_SYSTEM },
-          { role: "user", content: JSON.stringify(spec) },
-        ],
-      },
-      (parsed) => sanitizeSpec(parsed)
-    );
-    if (enriched) return enriched;
+    const concurrency = Math.min(3, Math.max(1, spec.pages.length));
+    let cursor = 0;
+    const enrichedPages = new Map<number, SiteSpec["pages"][number]>();
+    let failed = 0;
+
+    const worker = async () => {
+      while (cursor < spec.pages.length) {
+        const index = cursor++;
+        const page = spec.pages[index];
+        try {
+          const enriched = await realOutputOrThrow<SiteSpec["pages"][number]>(
+            "build",
+            userId,
+            siteId,
+            {
+              jsonMode: true,
+              maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
+              messages: [
+                { role: "system", content: BUILD_PAGE_SYSTEM },
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    brand: spec.brand,
+                    design: spec.design ?? null,
+                    locale: spec.locale,
+                    page,
+                  }),
+                },
+              ],
+            },
+            (parsed) => {
+              // Accept either the bare page object or { page: {...} }.
+              const rawPage =
+                parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
+                typeof (parsed as { page?: unknown }).page === "object"
+                  ? (parsed as { page: unknown }).page
+                  : parsed;
+              // Sanitize through the full-spec validator with a single page.
+              const probe = sanitizeSpec({
+                version: 1,
+                locale: spec.locale,
+                brand: spec.brand,
+                design: spec.design,
+                nav: spec.nav,
+                pages: [rawPage],
+                footer: spec.footer,
+              });
+              return probe && probe.pages.length === 1 ? probe.pages[0] : null;
+            }
+          );
+          if (enriched) {
+            enrichedPages.set(index, enriched);
+          } else {
+            // Transport-level failure → keep the original page (the mock
+            // enrichment was always a no-op, so nothing is lost).
+            failed += 1;
+          }
+        } catch (e) {
+          // Deterministic per-page failure (invalid output) — the page keeps
+          // its current content; quota errors must still propagate.
+          if (e instanceof QuotaExceededError) throw e;
+          failed += 1;
+          log.error("ai-gateway", "per-page enrichment failed — page kept as-is", {
+            siteId,
+            pageSlug: page.slug,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    const pages = spec.pages.map((p, i) => enrichedPages.get(i) ?? p);
+    const next: SiteSpec = { ...spec, pages };
+    const stats: BuildEnrichStats = {
+      pages: spec.pages.length,
+      enriched: enrichedPages.size,
+      failed,
+      durationMs: Date.now() - startedAt,
+    };
+    log.info("ai-gateway", "page-by-page enrichment done", { siteId, ...stats });
+    return { spec: next, stats };
   }
+
   // Mock: light deterministic validation pass (one ledger row for realism).
   await chat({
     userId,
@@ -436,5 +527,8 @@ export async function gatewayBuildEnrich(userId: string, siteId: string, spec: S
     mockInput: { spec },
     forceMock: true,
   });
-  return spec;
+  return {
+    spec,
+    stats: { pages: spec.pages.length, enriched: 0, failed: 0, durationMs: Date.now() - startedAt },
+  };
 }

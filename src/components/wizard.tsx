@@ -26,6 +26,17 @@ import { cn } from "@/lib/utils";
 
 export type ShowcaseCard = { slug: string; title: string; tags: string; coverGradient: string };
 
+// Phase 5: industry template summary (kind="template" Showcase rows).
+export type TemplateCard = {
+  slug: string;
+  title: string;
+  description: string;
+  coverGradient: string;
+  locale: string;
+  bizType?: string | null;
+  pages: string[];
+};
+
 const STEPS = ["domain", "business", "style", "files", "review"] as const;
 
 const BIZ_TYPES = ["restaurant", "cafe", "portfolio", "agency", "saas", "store", "clinic", "education", "gym", "real-estate", "blog", "other"];
@@ -59,6 +70,7 @@ export function Wizard({
   locale,
   showcases,
   quota,
+  templates = [],
   initialDomainMode = "SUBDOMAIN",
   initialCustomDomain = "",
   initial = undefined,
@@ -66,6 +78,7 @@ export function Wizard({
   locale: string;
   showcases: ShowcaseCard[];
   quota: { used: number; quota: number; remaining: number };
+  templates?: TemplateCard[];
   initialDomainMode?: "SUBDOMAIN" | "CUSTOM";
   initialCustomDomain?: string;
   initial?: Partial<WizardState>;
@@ -298,6 +311,47 @@ export function Wizard({
                 <Label htmlFor="wz-name">{t("wiz.siteName")}</Label>
                 <Input id="wz-name" value={state.siteName} onChange={(e) => update({ siteName: e.target.value })} placeholder="Aurora Café" />
               </div>
+
+              {/* Phase 5: industry template library — one click prefills the
+                  business type, page set, locale and style reference. */}
+              {templates.length > 0 ? (
+                <div className="rounded-2xl border border-line bg-white/[0.02] p-4">
+                  <p className="text-sm font-semibold text-white">{t("wiz.templates")}</p>
+                  <p className="mt-1 text-xs text-slate-400">{t("wiz.templatesDesc")}</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                    {templates.map((tpl) => {
+                      const active = state.showcaseSlug === tpl.slug;
+                      return (
+                        <button
+                          key={tpl.slug}
+                          type="button"
+                          onClick={() =>
+                            active
+                              ? update({ showcaseSlug: null })
+                              : update({
+                                  showcaseSlug: tpl.slug,
+                                  businessType: tpl.bizType ?? state.businessType,
+                                  pages: tpl.pages.filter((p) => PAGE_OPTIONS.includes(p)),
+                                  customPages: [],
+                                  contentLocales: [tpl.locale === "fa" ? "fa" : "en"],
+                                })
+                          }
+                          className={cn(
+                            "overflow-hidden rounded-xl border text-start transition-all",
+                            active ? "border-accent ring-2 ring-accent/50" : "border-line hover:border-line-strong"
+                          )}
+                        >
+                          <div className="h-10" style={{ background: tpl.coverGradient }} aria-hidden="true" />
+                          <div className="p-2">
+                            <p className="truncate text-xs font-semibold text-white">{tpl.title}</p>
+                            <p className="mt-0.5 truncate text-[10px] text-slate-500">{tpl.description}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
 
               <div>
                 <Label>{t("wiz.bizType")}</Label>

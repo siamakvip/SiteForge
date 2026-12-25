@@ -11,6 +11,7 @@ import {
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { applyOps, type ApplyOpsReport } from "@/modules/builder/diff";
 import { commitSpec } from "@/modules/builder/versioning";
+import { runImagePipeline } from "@/modules/media/pipeline";
 import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp } from "@/modules/ai-gateway/spec";
 import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
 import { getEffectiveLimits } from "@/modules/billing/billing-service";
@@ -211,6 +212,12 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
 
   const report = applyOps(spec, ops as ChangePlanOp[]);
 
+  // Phase 5 (replaceImage op): when a chat edit swapped an imageQuery, the
+  // cleared slot is refilled by the image pipeline in the background — the
+  // apply returns immediately, the regenerated image lands as its own
+  // CHAT_APPLY "image regen" version (append-only, nothing overwritten).
+  const hasImageOps = (ops as ChangePlanOp[]).some((o) => o.type === "replaceImage");
+
   // Atomic apply: version (CHAT_APPLY) + spec swap + plan status in one tx.
   // The pre-apply spec is already in the ledger, so nothing can be lost.
   await db.$transaction(async (tx) => {
@@ -224,7 +231,28 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
     await tx.changePlan.update({ where: { id: planId }, data: { status: "APPLIED" } });
   });
 
+  if (hasImageOps) {
+    void regenerateImagesInBackground(plan.siteId, report.spec);
+  }
+
   return report;
+}
+
+// Fire-and-forget image refill after a replaceImage chat op. Never throws —
+// failures are recorded inside the media pipeline (slot-level) and any
+// unexpected error is logged; the site keeps its gradient fallback.
+function regenerateImagesInBackground(siteId: string, baseSpec: SiteSpec): void {
+  void (async () => {
+    try {
+      const spec = JSON.parse(JSON.stringify(baseSpec)) as SiteSpec;
+      await runImagePipeline(siteId, spec, () => undefined);
+      const siteNow = await db.site.findUnique({ where: { id: siteId }, select: { status: true } });
+      if (!siteNow || siteNow.status === "DELETED") return;
+      await commitSpec(siteId, spec, "CHAT_APPLY", { label: "image regen" });
+    } catch (e) {
+      console.error("[site-service] background image regen failed", e);
+    }
+  })();
 }
 
 export async function rejectChangePlan(planId: string, user: { id: string; role: string }) {

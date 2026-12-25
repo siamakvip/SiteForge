@@ -214,9 +214,12 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
     data: { phasesJson: phases, logJson: logCache.slice(-200) },
   });
   const enrichStart = Date.now();
-  spec = await gatewayBuildEnrich(userId, siteId, spec);
+  const enrichment = await gatewayBuildEnrich(userId, siteId, spec);
+  spec = enrichment.spec;
+  const enrichStats = enrichment.stats;
   const enrichMs = Date.now() - enrichStart;
-  logCache.push(stamp("content", `Content enriched in ${enrichMs} ms`));
+  // Phase 5 page-by-page agent: transparent per-page outcome in the build log.
+  logCache.push(stamp("content", `Content enriched (page-by-page, ${enrichStats.pages} pages): ${enrichStats.enriched} enriched, ${enrichStats.failed} kept as-is — ${enrichMs} ms`));
   await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
   phases[2].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
@@ -289,6 +292,7 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
         sections: pageSections,
         contentTypes: spec.contentTypes?.length ?? 0,
         images: mediaStats,
+        enrich: enrichStats,
         durationMs: Date.now() - startedAt,
       },
     },

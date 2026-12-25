@@ -18,6 +18,7 @@
 import { Prisma, type SiteVersionSource, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { diffSpecs, type SpecChange } from "./version-diff";
 
 export type VersionSource = SiteVersionSource;
 
@@ -179,4 +180,83 @@ export async function restoreVersion(
 
   const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}` });
   return { versionNo: res.versionNo, restoredFrom: versionNo };
+}
+
+// ---------- Phase 5 (roadmap: advanced versioning) ----------
+
+export type VersionRenameResult = { versionNo: number; label: string | null };
+
+/**
+ * Name (or clear the name of) a stored version. The label is displayed in the
+ * history list so the user can mark milestones ("پیش از کمپین", "v1 launch").
+ */
+export async function renameVersion(
+  siteId: string,
+  versionNo: number,
+  label: string | null
+): Promise<VersionRenameResult> {
+  const row = await db.siteVersion.findUnique({
+    where: { siteId_versionNo: { siteId, versionNo } },
+    select: { id: true },
+  });
+  if (!row) throw new Error("VERSION_NOT_FOUND");
+  const clean = label?.trim().slice(0, 80) || null;
+  await db.siteVersion.update({ where: { id: row.id }, data: { label: clean } });
+  return { versionNo, label: clean };
+}
+
+export type VersionDetail = {
+  versionNo: number;
+  source: VersionSource;
+  label: string | null;
+  changePlanId: string | null;
+  buildJobId: string | null;
+  createdAt: Date;
+  isCurrent: boolean;
+  spec: SiteSpec;
+};
+
+/** Full spec of one stored version (for the read-only version preview). */
+export async function getVersionDetail(siteId: string, versionNo: number): Promise<VersionDetail> {
+  const row = await db.siteVersion.findUnique({
+    where: { siteId_versionNo: { siteId, versionNo } },
+  });
+  if (!row) throw new Error("VERSION_NOT_FOUND");
+  const spec = sanitizeSpec(row.spec);
+  if (!spec) throw new Error("VERSION_SPEC_INVALID");
+  const latest = await db.siteVersion.findFirst({
+    where: { siteId },
+    orderBy: { versionNo: "desc" },
+    select: { versionNo: true },
+  });
+  return {
+    versionNo: row.versionNo,
+    source: row.source,
+    label: row.label,
+    changePlanId: row.changePlanId,
+    buildJobId: row.buildJobId,
+    createdAt: row.createdAt,
+    isCurrent: row.versionNo === latest?.versionNo,
+    spec,
+  };
+}
+
+export type VersionDiffResult = {
+  from: number;
+  to: number;
+  changes: SpecChange[];
+};
+
+/** Structural diff between two stored versions (from = older, to = newer). */
+export async function diffVersions(siteId: string, fromNo: number, toNo: number): Promise<VersionDiffResult> {
+  const rows = await db.siteVersion.findMany({
+    where: { siteId, versionNo: { in: [fromNo, toNo] } },
+  });
+  const from = rows.find((r) => r.versionNo === fromNo);
+  const to = rows.find((r) => r.versionNo === toNo);
+  if (!from || !to) throw new Error("VERSION_NOT_FOUND");
+  const specA = sanitizeSpec(from.spec);
+  const specB = sanitizeSpec(to.spec);
+  if (!specA || !specB) throw new Error("VERSION_SPEC_INVALID");
+  return { from: fromNo, to: toNo, changes: diffSpecs(specA, specB) };
 }

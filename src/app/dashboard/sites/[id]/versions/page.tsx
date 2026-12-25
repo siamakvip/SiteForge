@@ -3,12 +3,9 @@ import Link from "next/link";
 import { History, Eye } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import type { TranslationKey } from "@/i18n/en";
 import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
 import { listVersions } from "@/modules/builder/versioning";
-import { RestoreVersionButton } from "@/components/restore-version-button";
-import { formatDate } from "@/lib/utils";
-
+import { VersionActions } from "@/components/version-actions";
 export default async function VersionsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requirePageUser();
@@ -17,8 +14,6 @@ export default async function VersionsPage({ params }: { params: Promise<{ id: s
   const site = await getSiteForOwnerOrAdmin(id, user);
   if (!site) notFound();
   const { versions, currentVersionNo } = await listVersions(id);
-
-  const sourceLabel = (source: string) => t(("ver.source." + source) as TranslationKey);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -52,45 +47,46 @@ export default async function VersionsPage({ params }: { params: Promise<{ id: s
           {t("ver.empty")}
         </div>
       ) : (
-        <ol className="space-y-3">
-          {versions.map((v) => (
-            <li
-              key={v.versionNo}
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-surface/60 p-4 ${
-                v.isCurrent ? "border-indigo-400/40 bg-indigo-400/[0.04]" : "border-line"
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg border border-line bg-white/[0.04] px-2 py-0.5 font-mono text-xs text-slate-300">
-                    v{v.versionNo}
-                  </span>
-                  <span className="rounded-lg border border-indigo-400/30 bg-indigo-400/10 px-2 py-0.5 text-xs text-indigo-200">
-                    {sourceLabel(v.source)}
-                  </span>
-                  {v.isCurrent ? (
-                    <span className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-xs text-emerald-300">
-                      {t("ver.current")}
-                    </span>
-                  ) : null}
-                  {v.label ? <span className="truncate text-xs text-slate-500">{v.label}</span> : null}
-                </div>
-                <p className="mt-1.5 text-xs text-slate-500">{formatDate(v.createdAt, locale)}</p>
-              </div>
-              {!v.isCurrent ? (
-                <RestoreVersionButton
-                  siteId={site.id}
-                  versionNo={v.versionNo}
-                  label={t("ver.restore")}
-                  confirmText={t("ver.restoreConfirm")}
-                  successText={t("ver.restored")}
-                  errorText={t("ver.restoreFailed")}
-                  lockText={t("ver.locked")}
-                />
-              ) : null}
-            </li>
-          ))}
-        </ol>
+        <VersionActions
+            siteId={site.id}
+            versions={versions.map((v) => ({
+              versionNo: v.versionNo,
+              label: v.label,
+              isCurrent: v.versionNo === currentVersionNo,
+            }))}
+            labels={{
+              current: t("ver.current"),
+              rename: t("ver.rename"),
+              save: t("ver.save"),
+              cancel: t("ver.cancel"),
+              diff: t("ver.diff"),
+              diffFrom: t("ver.diffFrom"),
+              diffTo: t("ver.diffTo"),
+              diffEmpty: t("ver.diffEmpty"),
+              diffFailed: t("ver.diffFailed"),
+              loading: t("ver.diffLoad"),
+              kind: {
+                brand: t("ver.kind.brand"),
+                design: t("ver.kind.design"),
+                nav: t("ver.kind.nav"),
+                footer: t("ver.kind.footer"),
+                contentTypes: t("ver.kind.contentTypes"),
+                pageAdded: t("ver.kind.pageAdded"),
+                pageRemoved: t("ver.kind.pageRemoved"),
+                sectionAdded: t("ver.kind.sectionAdded"),
+                sectionRemoved: t("ver.kind.sectionRemoved"),
+                sectionMoved: t("ver.kind.sectionMoved"),
+                sectionChanged: t("ver.kind.sectionChanged"),
+                seoChanged: t("ver.kind.seoChanged"),
+              },
+              restore: t("ver.restore"),
+              restoreConfirm: t("ver.restoreConfirm"),
+              restored: t("ver.restored"),
+              restoreFailed: t("ver.restoreFailed"),
+              restoreLocked: t("ver.locked"),
+              preview: t("ver.preview"),
+            }}
+          />
       )}
     </div>
   );

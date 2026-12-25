@@ -350,10 +350,165 @@ async function main() {
     await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
   }
 
+  // ---------- Industry templates (Phase 5 — roadmap: template/industry library) ----------
+  // kind="template" entries power the wizard's "start from an industry template"
+  // flow: clicking one prefills businessType/pages/locale and attaches the
+  // template spec as the style reference. Same deterministic generator, so each
+  // template is a COMPLETE spec (palette, variants, content) — never a shell.
+  const templates = [
+    {
+      title: "قالب رستوران",
+      slug: "tpl-restaurant",
+      description: "منو، گالری غذاها و رزرو — آماده برای رستوران یا کافه",
+      coverGradient: "linear-gradient(135deg,#7C2D12,#F97316)",
+      tags: "رستوران,کافه,منو",
+      locale: "fa",
+      bizType: "restaurant",
+      pages: "home,gallery,about,contact",
+      theme: "dark",
+      spec: generateSiteSpec({
+        siteName: "رستوران نمونه",
+        businessType: "restaurant",
+        description: "طعم‌های اصیل با فضایی گرم",
+        audience: "مشتریان خانواده",
+        pages: ["home", "gallery", "about", "contact"],
+        contentLocales: ["fa"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "warm",
+      }),
+    },
+    {
+      title: "Clinic template",
+      slug: "tpl-clinic",
+      description: "Services, appointment CTA and trust content for clinics.",
+      coverGradient: "linear-gradient(135deg,#0E7490,#22D3EE)",
+      tags: "Clinic,Health,Appointments",
+      locale: "en",
+      bizType: "clinic",
+      pages: "home,services,about,contact",
+      theme: "light",
+      spec: generateSiteSpec({
+        siteName: "Sample Clinic",
+        businessType: "clinic",
+        description: "Careful, modern healthcare",
+        audience: "Families and walk-ins",
+        pages: ["home", "services", "about", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "light",
+        vibe: "calm",
+      }),
+    },
+    {
+      title: "قالب آموزشگاه",
+      slug: "tpl-education",
+      description: "دوره‌ها، ثبت‌نام و معرفی مدرسین برای آموزشگاه‌ها",
+      coverGradient: "linear-gradient(135deg,#1E3A8A,#8B5CF6)",
+      tags: "آموزش,دوره,ثبت‌نام",
+      locale: "fa",
+      bizType: "education",
+      pages: "home,services,pricing,contact",
+      theme: "light",
+      spec: generateSiteSpec({
+        siteName: "آموزشگاه نمونه",
+        businessType: "education",
+        description: "یادگیری هدفمند با مربیان حرفه‌ای",
+        audience: "هنرجویان",
+        pages: ["home", "services", "pricing", "contact"],
+        contentLocales: ["fa"],
+        domainMode: "SUBDOMAIN",
+        theme: "light",
+      }),
+    },
+    {
+      title: "Store template",
+      slug: "tpl-store",
+      description: "Catalog, featured products and inquiry-first commerce pages.",
+      coverGradient: "linear-gradient(135deg,#7C3AED,#EC4899)",
+      tags: "Store,Commerce,Catalog",
+      locale: "en",
+      bizType: "store",
+      pages: "home,gallery,pricing,contact",
+      theme: "dark",
+      spec: generateSiteSpec({
+        siteName: "Sample Store",
+        businessType: "store",
+        description: "Curated goods, honest prices",
+        audience: "Online shoppers",
+        pages: ["home", "gallery", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "vivid",
+      }),
+    },
+    {
+      title: "قالب املاک",
+      slug: "tpl-realestate",
+      description: "نمایش ملک‌ها، مشاوره و تماس — برای مشاوران املاک",
+      coverGradient: "linear-gradient(135deg,#14532D,#34D399)",
+      tags: "املاک,ملک,مشاوره",
+      locale: "fa",
+      bizType: "real-estate",
+      pages: "home,gallery,about,contact",
+      theme: "light",
+      spec: generateSiteSpec({
+        siteName: "املاک نمونه",
+        businessType: "real-estate",
+        description: "خانه‌ای که سزاوار شماست",
+        audience: "خریداران و موجران",
+        pages: ["home", "gallery", "about", "contact"],
+        contentLocales: ["fa"],
+        domainMode: "SUBDOMAIN",
+        theme: "light",
+        vibe: "mono",
+      }),
+    },
+    {
+      title: "Gym template",
+      slug: "tpl-gym",
+      description: "Classes, schedules and pricing for gyms and studios.",
+      coverGradient: "linear-gradient(135deg,#111827,#22D3EE)",
+      tags: "Gym,Fitness,Classes",
+      locale: "en",
+      bizType: "gym",
+      pages: "home,services,pricing,contact",
+      theme: "dark",
+      spec: generateSiteSpec({
+        siteName: "Sample Gym",
+        businessType: "gym",
+        description: "Train louder than doubt",
+        audience: "Serious trainees",
+        pages: ["home", "services", "pricing", "contact"],
+        contentLocales: ["en"],
+        domainMode: "SUBDOMAIN",
+        theme: "dark",
+        vibe: "vivid",
+      }),
+    },
+  ];
+  for (const s of templates) {
+    const row = {
+      title: s.title,
+      slug: s.slug,
+      description: s.description,
+      coverGradient: s.coverGradient,
+      tags: s.tags,
+      locale: s.locale,
+      featured: false,
+      kind: "template",
+      bizType: s.bizType,
+      templatePages: s.pages,
+      specJson: asJson(s.spec),
+    };
+    await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
+  }
+
   console.log("Seed complete:");
   console.log("  admin@siteforge.dev / Admin1234!");
   console.log("  demo@siteforge.dev  / Demo1234!");
-  console.log(`  plans: ${plans.length}, showcases: ${showcases.length}`);
+  console.log(`  plans: ${plans.length}, showcases: ${showcases.length}, templates: ${templates.length}`);
 }
 
 main()

@@ -34,6 +34,13 @@ export type SystemSettings = {
   zarinpalSandbox: boolean;
   /** Rials per 1 USD — required for zarinpal; we never invent an exchange rate. */
   rialPerUsd: number | null;
+  /** Phase 5 — SMTP delivery of form-submission notifications (mailer module). */
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  smtpFrom: string | null;
+  smtpSecure: boolean;
 };
 
 export async function getSystemSettings() {
