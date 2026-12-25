@@ -43,6 +43,20 @@ export default async function UsagePage() {
           <p className={`mt-2 text-xs ${overQuota ? "text-amber-300" : "text-slate-500"}`}>
             {pct}% {t("usage.quotaLeft")} · {usage.planName}
           </p>
+          {/* Soft-overdraft transparency: real tokens spent while already
+              past the quota (the admin-configured grace kept work running). */}
+          {usage.overdraftTokens > 0 ? (
+            <div className="mt-4 rounded-xl border border-sky-400/25 bg-sky-500/[0.05] p-3">
+              <p className="text-xs leading-relaxed text-sky-200/90">
+                {t("usage.overdraft")}{" "}
+                <span className="font-semibold text-sky-200">
+                  {formatNumber(usage.overdraftTokens, numLocale)}
+                </span>
+                {" · "}
+                {t("usage.overdraftCalls").replace("{n}", formatNumber(usage.overdraftCalls, numLocale))}
+              </p>
+            </div>
+          ) : null}
           {/* Mock transparency (Phase 0): show the demo/real split whenever
               any mock tokens were recorded this month. */}
           {usage.mockTokens > 0 ? (

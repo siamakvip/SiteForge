@@ -48,6 +48,25 @@ async function waitJob(path, timeoutMs = 45000) {
   return { status: "TIMEOUT" };
 }
 
+/** Fetch the site's served stylesheet — the preview inlines the bundle CSS
+ *  in a <style> block; fall back to a linked assets/styles.css if split out. */
+async function stylesheetOf(ownerId, slug, homeHtml) {
+  const inline = [...((homeHtml ?? "").matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g))]
+    .map((m) => m[1])
+    .find((css) => css.includes("--sf-"));
+  if (inline) return inline;
+  const m = (homeHtml ?? "").match(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/);
+  if (!m) return "";
+  const href = m[1].startsWith("http") ? m[1] : `${BASE}/preview/${ownerId}/${slug}/${m[1].replace(/^\.\//, "")}`;
+  const res = await fetch(href).catch(() => null);
+  return res && res.ok ? await res.text() : "";
+}
+
+function cssToken(css, name) {
+  const m = (css ?? "").match(new RegExp("--" + name + "\\s*:\\s*([^;]+);"));
+  return m ? m[1].trim() : "";
+}
+
 async function previewHtml(ownerId, slug, page = "") {
   const suffix = page ? `/${encodeURIComponent(page)}` : "";
   const res = await fetch(
@@ -103,7 +122,12 @@ async function main() {
   check("S1: per-page <title> carries brand", /<title>[^<]*Phase One Cafe[^<]*<\/title>/.test(home.html),
     (home.html.match(/<title>([^<]*)<\/title>/) ?? [, "MISSING"])[1]);
   check("S1: OG meta rendered", /property="og:title"/.test(home.html) && /property="og:description"/.test(home.html));
-  check("S1: design motion token applied", /sf-motion-(subtle|expressive|none)/.test(home.html));
+  {
+    const css = await stylesheetOf(ownerId, siteSlug, home.html);
+    const motion = cssToken(css, "sf-motion");
+    check("S1: design motion token applied (stylesheet --sf-motion)", ["none", "subtle", "expressive"].includes(motion), motion);
+    globalThis.__cssA = css;
+  }
   check("S1: nav lists ALL confirmed pages", 
     ["About", "Contact", "Gallery", "تاریخچه ما"].every((label) => home.html.includes(label)),
     "About/Contact/Gallery/تاریخچه ما");
@@ -128,6 +152,23 @@ async function main() {
   check("S2: apply works with transparent op report", apply.status === 200 && typeof apply.json?.opsApplied === "number" && Array.isArray(apply.json?.opsRejected),
     JSON.stringify(apply.json?.error ?? ""));
   check("S2: rewrite op applied", (apply.json?.opsApplied ?? 0) >= 1, `applied=${apply.json?.opsApplied}`);
+
+  // Static/react engines serve the BUNDLE: applyChangePlan auto-enqueues a
+  // REVISION rebuild to materialize the rewrite. Wait for it (mock builds
+  // take seconds; the wait doubles as a regression guard for the auto-rebuild).
+  let rebuildDone = false;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const j = await api("GET", `/api/sites/${siteId}/job`);
+    const job = j.json?.job;
+    // The auto-enqueued job is type REVISION — wait for IT (the earlier
+    // BUILD job is already DONE, so status alone would pass vacuously).
+    if (job?.type === "REVISION" && (job.status === "DONE" || job.status === "FAILED")) {
+      rebuildDone = job.status === "DONE";
+      break;
+    }
+  }
+  check("S2: auto-rebuild materialized the chat edit", rebuildDone);
 
   const afterApply = await previewHtml(ownerId, siteSlug, "about");
   // The deterministic professionalizer appends a brand-tied closing sentence —
@@ -170,15 +211,17 @@ async function main() {
   await waitJob(`/api/sites/${siteB}/job`);
 
   const siteBInfo = await api("GET", `/api/sites/${siteB}`);
-  const homeB = await previewHtml(siteBInfo.json?.site?.ownerId, siteBInfo.json?.site?.slug);
-  const motionA = (home.html.match(/sf-motion-(subtle|expressive|none)/g) ?? [])[0];
-  const motionB = (homeB.html.match(/sf-motion-(subtle|expressive|none)/g) ?? [])[0];
-  const heroA = home.html.includes("md:grid-cols-[1.1fr_0.9fr]") ? "split" : home.html.includes("sm:py-32") ? "centered" : "minimal";
-  const heroB = homeB.html.includes("md:grid-cols-[1.1fr_0.9fr]") ? "split" : homeB.html.includes("sm:py-32") ? "centered" : "minimal";
-  const alignA = home.html.includes('grid max-w-6xl items-center') ? "layoutA" : "otherA";
-  const differs = heroA !== heroB || motionA !== motionB;
-  check("S1-c4: two intakes differ in layout identity (hero/motion)",
-    differs, `hero ${heroA} vs ${heroB}, motion ${motionA} vs ${motionB}${alignA ? "" : ""}`);
+  const ownerB = siteBInfo.json?.site?.ownerId;
+  const siteSlugB = siteBInfo.json?.site?.slug;
+  const homeB = await previewHtml(ownerB, siteSlugB);
+  const cssA = globalThis.__cssA ?? "";
+  const cssB = await stylesheetOf(ownerB, siteSlugB, homeB.html);
+  const names = ["sf-motion", "sf-radius", "sf-pad-y", "sf-btn"];
+  const tokensA = names.map((n) => cssToken(cssA, n)).join("|");
+  const tokensB = names.map((n) => cssToken(cssB, n)).join("|");
+  const differs = tokensA !== tokensB;
+  check("S1-c4: two intakes differ in layout identity (design tokens)",
+    differs, `A[${tokensA}] vs B[${tokensB}]`);
 
   // ---------- cleanup site B BEFORE FA site (sitesLimit) ----------
   const delB = await api("DELETE", `/api/sites/${siteB}`);

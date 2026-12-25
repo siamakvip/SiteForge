@@ -100,8 +100,12 @@ export function Wizard({
     showcaseSlug: null,
     vibe: null,
     theme: "dark",
+    brandNotes: "",
     ...initial,
   });
+  // Logo upload (single image, kind="logo") — kept separate from the generic
+  // reference uploads so the planner + header both know the brand mark.
+  const [logo, setLogo] = useState<{ id: string; filename: string; size: number; previewUrl: string } | null>(null);
   const [uploads, setUploads] = useState<{ id: string; filename: string; size: number }[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -110,6 +114,7 @@ export function Wizard({
   const [generating, setGenerating] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const step = STEPS[stepIndex];
   const progress = Math.round(((stepIndex + 1) / STEPS.length) * 100);
@@ -132,8 +137,9 @@ export function Wizard({
       vibe: state.vibe ?? undefined,
       showcaseSlug: state.showcaseSlug ?? undefined,
       fileNames: uploads.map((u) => ({ filename: u.filename, mime: "" })),
+      brandNotes: state.brandNotes.trim() || undefined,
     }),
-    [state, pages, uploads]
+    [state, pages, uploads, logo]
   );
 
   // ---------- step validation ----------
@@ -189,6 +195,36 @@ export function Wizard({
     }
   }
 
+  // Logo: single image uploaded with kind="logo"; object URL gives an instant
+  // local preview while the server stores the row.
+  async function uploadLogo(file: File | null) {
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      if (logo) await fetch(`/api/uploads?id=${logo.id}`, { method: "DELETE" });
+      const form = new FormData();
+      form.append("file", file);
+      form.append("kind", "logo");
+      const res = await fetch("/api/uploads", { method: "POST", body: form });
+      const data = (await res.json().catch(() => ({}))) as { upload?: { id: string; filename: string; size: number }; error?: string; code?: string };
+      if (res.ok && data.upload) {
+        setLogo({ ...data.upload, previewUrl: URL.createObjectURL(file) });
+      } else {
+        setUploadError(t(uploadErrorKey(data.code)));
+      }
+    } finally {
+      setUploading(false);
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  }
+
+  async function removeLogo() {
+    if (!logo) return;
+    await fetch(`/api/uploads?id=${logo.id}`, { method: "DELETE" });
+    setLogo(null);
+  }
+
   async function removeUpload(id: string) {
     await fetch(`/api/uploads?id=${id}`, { method: "DELETE" });
     setUploads((u) => u.filter((x) => x.id !== id));
@@ -202,7 +238,12 @@ export function Wizard({
       const res = await fetch("/api/wizard/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ intake: intakePayload, uploadIds: uploads.map((u) => u.id) }),
+        body: JSON.stringify({
+          intake: intakePayload,
+          uploadIds: uploads.map((u) => u.id),
+          logoUploadId: logo?.id ?? null,
+          brandNotes: state.brandNotes.trim() || null,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { siteId?: string; code?: string; error?: string };
       if (res.status === 402) {
@@ -568,6 +609,51 @@ export function Wizard({
             <h2 className="text-xl font-bold text-white">{t("wiz.filesTitle")}</h2>
             <p className="mt-1.5 text-sm text-slate-400">{t("wiz.filesDesc")}</p>
 
+            {/* Brand: logo (production incident 2026-12-26 — the logo upload
+                was stored but never used; it is now a first-class input). */}
+            <div className="mt-6 rounded-2xl border border-line-strong bg-white/[0.02] p-5">
+              <p className="text-sm font-semibold text-white">{t("wiz.logoTitle")}</p>
+              <p className="mt-1 text-xs text-slate-400">{t("wiz.logoDesc")}</p>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.gif,image/*"
+                className="hidden"
+                onChange={(e) => void uploadLogo(e.target.files?.[0] ?? null)}
+              />
+              {logo ? (
+                <div className="mt-4 flex items-center gap-4 rounded-xl border border-line bg-white/[0.03] px-4 py-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={logo.previewUrl} alt="logo preview" className="h-12 w-12 rounded-lg bg-white object-contain p-1" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{logo.filename}</span>
+                  <span className="text-xs text-emerald-300">{t("wiz.logoSet")}</span>
+                  <button type="button" onClick={() => void removeLogo()} aria-label="remove logo" className="text-slate-500 hover:text-red-300">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong bg-white/[0.02] px-4 py-6 transition-colors hover:bg-white/[0.05]"
+                >
+                  {uploading ? <Loader2 className="h-5 w-5 animate-spin text-indigo-300" /> : <Upload className="h-5 w-5 text-indigo-300" />}
+                  <span className="text-sm text-white">{t("wiz.logoUpload")}</span>
+                </button>
+              )}
+              <div className="mt-4">
+                <Label htmlFor="wz-brandnotes" className="text-xs text-slate-400">{t("wiz.brandNotesLabel")}</Label>
+                <textarea
+                  id="wz-brandnotes"
+                  value={state.brandNotes}
+                  onChange={(e) => update({ brandNotes: e.target.value.slice(0, 500) })}
+                  rows={2}
+                  placeholder={t("wiz.brandNotesPlaceholder")}
+                  className="mt-1.5 w-full rounded-xl border border-line bg-white/[0.03] px-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -691,4 +777,6 @@ type WizardState = {
   showcaseSlug: string | null;
   vibe: string | null;
   theme: "dark" | "light";
+  /** Free-text brand direction (colors/fonts/tone) from the brief. */
+  brandNotes: string;
 };

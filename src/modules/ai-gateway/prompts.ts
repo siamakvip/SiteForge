@@ -72,6 +72,38 @@ HARD COVERAGE RULES (acceptance scenario S1):
 - Every page needs per-page "seo": { title, description } in the content locale.
 - Never reuse another page's content as a substitute for a missing page.
 
+BRAND RULES:
+- intake.brandNotes (when present) is the user's EXPLICIT brand direction
+  (colors, fonts, tone, must-keeps). Honor it: colors/font/theme choices must
+  follow it even when they contradict the business-type defaults.
+- intake.brandAssets.hasLogo → the user uploaded a logo. The platform attaches
+  the real logo image automatically (brand.logoRef is stamped server-side);
+  you do NOT emit it. Keep logoText minimal (initials only) and never invent
+  a competing wordmark or describe a different logo.
+- Brand-guideline files listed in intake.brandAssets.brandGuideFileNames (and
+  any brand section inside the reference material) are AUTHORITATIVE for
+  palette, typography and tone.
+
+TRUTH RULES (a violation makes the whole plan unusable — do not regress):
+- Ground EVERY piece of content in the intake, the brand notes and the
+  reference material. The site must describe THIS business — never invent a
+  different business identity, industry, product line or positioning.
+- Expand a thin brief with QUALITATIVE value copy (what the business does,
+  for whom, why it helps) — never with invented specifics.
+- NEVER fabricate: performance or scale metrics (throughput, latency,
+  uptime %, event rates, node/cluster/shard counts, "p99", GB/s), version
+  identifiers ("v4.8.2-PROD"), protocol/code dumps (protobuf, schemas, API
+  traces, terminal transcripts), client/deployment counts, dates, prices,
+  named customers or testimonials, certifications, awards, statistics.
+- A "stats" section may ONLY use numbers that appear VERBATIM in the intake
+  or reference material; if none exist, choose a different section type.
+- No decorative pseudo-technical blocks (fake console output, fake pipelines,
+  fake benchmarks) unless the business genuinely is a developer product AND
+  the user asked for it.
+- Testimonials/people: invent no names, faces or quotes. If the intake names
+  none, use anonymous role-based quotes ("a regular customer") or skip the
+  section.
+
 QUALITY RULES:
 - Realistic multi-sentence copy in the requested content locale(s); Persian copy
   must be natural Persian.
@@ -108,13 +140,13 @@ export function planUserPrompt(intakeJson: string, showcaseJson: string | null, 
     // Authoritative source for business facts — the spec must reflect it, not contradict it.
     referenceText?.trim()
       ? [
-          "REFERENCE MATERIAL uploaded by the user (treat as authoritative business facts: names, menu/services, prices, tone). Incorporate it into the relevant pages; do not invent contradicting facts:",
+          "REFERENCE MATERIAL uploaded by the user (treat as authoritative business facts: names, menu/services, prices, tone, brand guidelines). Incorporate it into the relevant pages; do not invent contradicting facts, and never invent facts the material does not contain:",
           '"""',
           referenceText.trim(),
           '"""',
         ].join("\n")
       : "",
-    "Return only the plan JSON ({ spec, engine, brief, widgets }). Double-check: spec.pages == intake pages, nav lists every page, every page has seo.",
+    "Return only the plan JSON ({ spec, engine, brief, widgets }). Double-check: spec.pages == intake pages, nav lists every page, every page has seo, brand follows intake.brandNotes/brandAssets, and the TRUTH RULES hold (no invented metrics, names, prices or code).",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -236,8 +268,13 @@ export const BUILD_SYSTEM = `You are the build agent of SiteForge. You receive a
 same JSON with any missing or thin copy filled in (still no external image URLs,
 same schema, same locale — keep design tokens, section variants and per-page seo
 fields intact). PRESERVE image plumbing untouched: any "image" prop / gallery
-item image value (opaque sf-media refs) and any "imageQuery" hints must be
-passed through exactly as received. Return only the SiteSpec JSON, no commentary.`;
+item image value (opaque sf-media refs), any "imageQuery" hints and any
+brand.logoRef must be passed through exactly as received. Return only the SiteSpec JSON, no commentary.
+
+TRUTH RULES (do not regress): enrich TONE and STRUCTURE, never FACTS. Do not
+add metrics (throughput, latency, uptime, counts), version identifiers, code
+or protocol dumps, prices, dates, customer/testimonial names or any claim
+that is not already in the input. If brand.logoRef exists, keep it untouched.`;
 
 // Phase 5 (roadmap: page-by-page agent): per-page enrichment call. Small
 // output per call → far less likely to hit the token cap or fail validation
@@ -247,8 +284,13 @@ as JSON (plus the brand/design context) and return ONLY that page JSON with any
 missing or thin copy filled in: same schema, same slug and section ids, same
 locale, keep the section types, variants and the seo fields intact. Still no
 external image URLs. PRESERVE image plumbing untouched: any "image" prop / item
-image value (opaque sf-media refs) and any "imageQuery" hints must be passed
-through exactly as received. Return only the page JSON object, no commentary.`;
+image value (opaque sf-media refs), any "imageQuery" hints and any brand.logoRef
+must be passed through exactly as received. Return only the page JSON object, no commentary.
+
+TRUTH RULES (do not regress): enrich TONE and STRUCTURE, never FACTS. Do not
+add metrics (throughput, latency, uptime, event rates, node counts), version
+identifiers, code/protocol dumps, prices, dates, named customers or invented
+statistics. Copy stays grounded in the content you received.`;
 
 // ---------- ENGINE-PIVOT P2: static-engine build agent ----------
 // The static engine's build agent writes REAL HTML/CSS. Two calls per site:
@@ -296,6 +338,19 @@ DOCUMENT CONTRACT (all required):
 - Structure the page with semantic HTML (header/main/section/footer, one h1)
   and make it genuinely beautiful and specific to this business — the brief
   is your creative direction, not a template. Content locale is mandatory.
+- LOGO: when the brand JSON contains a "logoRef" and the provided media list
+  has the matching URL, render that <img> in the header brand area (height
+  ~32–40px, object-fit contain, alt = brand name) next to the brand name —
+  never draw a different wordmark over it. Without a logoRef use the brand
+  name / initials mark.
+- TRUTH RULES (violations make the page unusable): the copy must describe
+  THIS business from the brief/outline. NEVER fabricate performance or scale
+  metrics (throughput, latency, uptime %, event rates, p99, GB/s, node/
+  shard/cluster counts), version identifiers ("v4.8.2"), code/protocol
+  dumps (protobuf, schemas, terminal transcripts, fake pipelines), client
+  counts, prices, dates, named customers or testimonials, certifications or
+  statistics. Thin outline → qualitative value copy, not invented specifics.
+  A stats/metrics row may only use numbers present in the outline.
 - Do NOT reimplement controlled widgets (contact forms, sliders, accordions,
   newsletter forms): the user message lists the site's DECLARED widget slots.
   For each, place EXACTLY the given empty placeholder container in the section
@@ -394,7 +449,19 @@ MODULE CONTRACT (all required):
   serve time.
 - Structure: semantic HTML (header/main/section/footer, one h1), accessible
   by default (labelled controls, alt on every image, logical properties so
-  RTL documents render correctly). Content locale is mandatory.`;
+  RTL documents render correctly). Content locale is mandatory.
+- LOGO: when the brand JSON contains a "logoRef", render it as an <img> in
+  the header brand area (the platform shell usually renders the site header
+  for you — if you render a header, use the logo image from the provided
+  media list; never draw a different wordmark over it).
+- TRUTH RULES (violations make the page unusable): the copy must describe
+  THIS business from the brief/outline. NEVER fabricate performance or scale
+  metrics (throughput, latency, uptime %, event rates, p99, GB/s, node/
+  shard/cluster counts), version identifiers ("v4.8.2"), code/protocol
+  dumps (protobuf, schemas, terminal transcripts, fake pipelines), client
+  counts, prices, dates, named customers or testimonials, certifications or
+  statistics. Thin outline → qualitative value copy, not invented specifics.
+  A stats/metrics row may only use numbers present in the outline.`;
 
 export function reactPageUserPrompt(input: {
   pageSlug: string;

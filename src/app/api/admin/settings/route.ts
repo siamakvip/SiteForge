@@ -35,6 +35,7 @@ export async function PUT(req: NextRequest) {
     umamiSiteId?: string | null;
     mockPayment?: boolean;
     aiMockDisabled?: boolean;
+    quotaOverdraftTokens?: number;
     imageProvider?: string | null;
     imageModel?: string | null;
     maxImagesPerBuild?: number;
@@ -72,6 +73,7 @@ async function updateSettings(body: {
   umamiSiteId?: string | null;
   mockPayment?: boolean;
   aiMockDisabled?: boolean;
+  quotaOverdraftTokens?: number;
   imageProvider?: string | null;
   imageModel?: string | null;
   maxImagesPerBuild?: number;
@@ -98,6 +100,13 @@ async function updateSettings(body: {
     typeof body.aiTimeoutMs === "number" && body.aiTimeoutMs > 0
       ? Math.min(600_000, Math.max(2_000, Math.floor(body.aiTimeoutMs)))
       : 120_000;
+
+  // Soft-overdraft grace (quota policy): 0 disables the grace (hard quota);
+  // 10M ceiling — the point is a measured grace, not an unlimited one.
+  const quotaOverdraftTokens =
+    typeof body.quotaOverdraftTokens === "number" && body.quotaOverdraftTokens >= 0
+      ? Math.min(10_000_000, Math.floor(body.quotaOverdraftTokens))
+      : 500_000;
 
   // Image pipeline (Phase 2) — provider whitelist + sane budget bounds.
   const imageProvider = body.imageProvider === "openai" ? "openai" : "local";
@@ -142,6 +151,7 @@ async function updateSettings(body: {
     umamiSiteId: body.umamiSiteId ?? null,
     mockPayment: body.mockPayment ?? true,
     aiMockDisabled: body.aiMockDisabled ?? false,
+    quotaOverdraftTokens,
     imageProvider,
     imageModel: body.imageModel ?? null,
     maxImagesPerBuild: maxImages,

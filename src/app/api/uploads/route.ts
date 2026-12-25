@@ -28,7 +28,12 @@ export async function POST(req: NextRequest) {
     const file = form?.get("file");
     if (!(file instanceof File)) return bad("No file received.", 400);
 
-    const upload = await saveUpload(guard.user.id, file);
+    // Optional brand-asset role from the wizard brief: "logo" (image) or
+    // "brandguide" (txt/md/pdf). Anything else / missing → generic reference.
+    const rawKind = form?.get("kind");
+    const kind = rawKind === "logo" || rawKind === "brandguide" ? rawKind : null;
+
+    const upload = await saveUpload(guard.user.id, file, kind);
     return ok({ upload });
   } catch (e) {
     return errorResponse(e);

@@ -299,18 +299,31 @@ model AiCall {
   id           String   @id @default(cuid())
   userId       String?
   siteId       String?
-  purpose      String // e.g. "planning" | "build" | "revision" | "chat"
+  purpose      String // e.g. "plan" | "build" | "chat" | "extend"
   model        String
   provider     String
   inputTokens  Int      @default(0)
   outputTokens Int      @default(0)
   createdAt    DateTime @default(now())
 
+  // Quota-overdraft metering: true when this REAL call started while the
+  // user was already over the monthly quota (soft-overdraft grace policy).
+  // Sum of tokens where overdraft=true tells the admin exactly how far past
+  // the plan quota each user actually ran — the data needed to size quotas.
+  overdraft    Boolean  @default(false)
+  // "stop" | "length" | … — provider finish reason; "length" rows flag
+  // truncated outputs (the gateway retries those with a doubled cap).
+  finishReason String?
+  // Owning build/plan job when the call was made inside one — enables
+  // per-job cost analysis (plan vs build vs verify-repair rounds).
+  jobId        String?
+
   user User? @relation(fields: [userId], references: [id])
   site Site? @relation(fields: [siteId], references: [id])
 
   @@index([userId, createdAt])
   @@index([siteId])
+  @@index([jobId])
 }
 
 model Upload {
@@ -322,6 +335,11 @@ model Upload {
   mime       String
   size       Int
   createdAt  DateTime @default(now())
+  // Brand-asset role picked in the wizard brief: null = generic reference
+  // material; "logo" = the site logo (materialized into a MediaAsset at plan
+  // time and rendered by the site header); "brandguide" = brand guideline
+  // document (colors/fonts/tone) fed to the planner as authoritative.
+  kind       String?
 
   owner User? @relation(fields: [ownerId], references: [id])
   site  Site? @relation(fields: [siteId], references: [id])
@@ -347,6 +365,12 @@ model Setting {
   // generators are refused everywhere with a transparent AI_MOCK_DISABLED
   // error instead of silently producing demo content.
   aiMockDisabled    Boolean  @default(false)
+  // Soft-overdraft grace (quota policy): when a user's monthly usage passes
+  // the plan quota, running jobs are NOT killed mid-flight — real AI calls
+  // keep working until usage exceeds quota + this many tokens. Every
+  // over-quota call is metered in the AiCall ledger (overdraft=true) so the
+  // admin can size per-user quotas from real data instead of guessing.
+  quotaOverdraftTokens Int @default(500000)
   // Phase 2 (roadmap): image pipeline.
   // imageProvider: "local" = deterministic built-in generator (no external
   // calls); "openai" = OpenAI-compatible images endpoint (requires aiBaseUrl/

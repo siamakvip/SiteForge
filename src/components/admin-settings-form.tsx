@@ -17,6 +17,7 @@ type SettingsPayload = {
   umamiUrl: string;
   umamiSiteId: string;
   aiMockDisabled: boolean;
+  quotaOverdraftTokens: number;
   imageProvider: string;
   imageModel: string;
   maxImagesPerBuild: number;
@@ -63,6 +64,7 @@ const empty: SettingsPayload = {
   umamiUrl: "",
   umamiSiteId: "",
   aiMockDisabled: false,
+  quotaOverdraftTokens: 500000,
   imageProvider: "local",
   imageModel: "",
   maxImagesPerBuild: 24,
@@ -148,6 +150,7 @@ export function AdminSettingsForm() {
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
           aiMockDisabled: form.aiMockDisabled,
+          quotaOverdraftTokens: Number(form.quotaOverdraftTokens) || 0,
           imageProvider: form.imageProvider === "openai" ? "openai" : "local",
           imageModel: form.imageModel || null,
           maxImagesPerBuild: Number(form.maxImagesPerBuild) || 24,
@@ -251,6 +254,23 @@ export function AdminSettingsForm() {
               transport failure — the job falls back to mock / retries.
             </p>
           </div>
+        </div>
+        <div className="mt-5">
+          <Label htmlFor="quotaOverdraftTokens">Quota overage grace (tokens)</Label>
+          <Input
+            id="quotaOverdraftTokens"
+            type="number"
+            min={0}
+            step={50000}
+            value={form.quotaOverdraftTokens}
+            onChange={(e) => set("quotaOverdraftTokens", Number(e.target.value))}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Soft quota: when a user passes their monthly quota, running jobs are
+            NOT killed — AI calls keep working until usage passes quota + this
+            grace. Every over-quota token is metered (AiCall.overdraft), so you
+            can size per-user quotas from real data. 0 = hard stop at the quota.
+          </p>
         </div>
         <label className="mt-5 flex cursor-pointer items-start gap-3">
           <button

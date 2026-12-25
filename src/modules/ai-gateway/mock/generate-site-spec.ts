@@ -12,6 +12,16 @@ import { safeSlug } from "../spec";
 
 export type IntakeFile = { filename: string; mime: string };
 
+/** Brand assets declared by the brief (logo / brand guidelines). */
+export type IntakeBrandAssets = {
+  /** A logo image was uploaded for this site (materialized at plan time). */
+  hasLogo: boolean;
+  logoFileName?: string;
+  logoMime?: string;
+  /** Brand-guideline document filenames (colors/fonts/tone — authoritative). */
+  brandGuideFileNames?: string[];
+};
+
 export type Intake = {
   siteName: string;
   businessType: string;
@@ -26,6 +36,10 @@ export type Intake = {
   showcaseSlug?: string;
   showcaseSpec?: unknown;
   fileNames?: IntakeFile[];
+  /** Logo / brand-guideline declaration (brief step 4). */
+  brandAssets?: IntakeBrandAssets;
+  /** Free-text brand direction from the brief: colors, fonts, tone, must-keeps. */
+  brandNotes?: string;
 };
 
 export type BizType =

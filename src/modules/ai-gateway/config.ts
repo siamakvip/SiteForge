@@ -24,6 +24,10 @@ export type SystemSettings = {
   mockPayment: boolean;
   /** Kill-switch: refuse mock generation with a transparent error (Phase 0). */
   aiMockDisabled: boolean;
+  /** Soft-overdraft grace (quota policy): real AI calls keep working until
+   *  monthly usage passes quota + this many tokens; every over-quota call is
+   *  metered (AiCall.overdraft) so the admin can size per-user quotas. */
+  quotaOverdraftTokens: number;
   /** Image pipeline (Phase 2): "local" | "openai" + budget + real model name. */
   imageProvider: string;
   imageModel: string | null;

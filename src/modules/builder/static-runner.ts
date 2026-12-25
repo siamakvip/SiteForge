@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { stampBrandLogo } from "@/modules/builder/brand-assets";
 import {
   gatewayStaticDesign,
   gatewayStaticPage,
@@ -68,6 +69,9 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   const userId = site.ownerId;
   const spec: SiteSpec | null = sanitizeSpec(site.specJson);
   if (!spec) throw new Error("SITE_HAS_NO_SPEC");
+  // Brand logo (brief step 4): materialize + stamp before any agent call so
+  // the header renders the real logo and the agent sees it in brand JSON.
+  await stampBrandLogo(siteId, userId, spec);
 
   await db.buildJob.update({ where: { id: jobId }, data: { status: "RUNNING" } });
   const phases: BuildPhase[] = STATIC_BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
@@ -102,7 +106,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   phases[1].status = "RUNNING";
   logCache.push(stamp("design", "Generating the shared stylesheet (AI gateway)"));
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
-  const design = await gatewayStaticDesign(userId, siteId, blueprint, spec, media);
+  const design = await gatewayStaticDesign(userId, siteId, blueprint, spec, media, jobId);
   logCache.push(
     stamp(
       "design",
@@ -124,7 +128,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   const worker = async () => {
     while (cursor < blueprint.pages.length) {
       const pg = blueprint.pages[cursor++];
-      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, pg.path, design, media);
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, pg.path, design, media, undefined, jobId);
       pageHtml[pg.path] = res.html;
       if (res.fallback) {
         fallbacks += 1;
@@ -223,7 +227,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
     logCache.push(stamp("verify", `repair round ${repairRounds}/2 — regenerating pages with the structured report: ${slugs.join(", ")}`));
     await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
     for (const slug of slugs) {
-      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, slug, design, media, hints[slug]);
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, slug, design, media, hints[slug], jobId);
       pageHtml[slug] = sanitizeStaticHtml(res.html);
     }
     const rebuilt = assembleBundle({

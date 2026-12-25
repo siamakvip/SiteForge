@@ -40,14 +40,28 @@ export type StoredUpload = {
   size: number;
 };
 
+/** Brand-asset roles the wizard can declare for an upload (Upload.kind). */
+export type UploadKind = "logo" | "brandguide";
+
 /**
  * Persist one uploaded file for a user. Validates mime + size, stores bytes
  * under a server-generated UUID name (original filename is kept in the DB
- * row only — never on disk), and enforces the per-user cap.
+ * row only — never on disk), and enforces the per-user cap. `kind` marks the
+ * brief's brand-asset role: "logo" (images only) or "brandguide"
+ * (text/pdf only); null = generic reference material.
  */
-export async function saveUpload(userId: string, file: File): Promise<StoredUpload> {
+export async function saveUpload(
+  userId: string,
+  file: File,
+  kind: UploadKind | null = null
+): Promise<StoredUpload> {
   const mime = resolveUploadMime(file.type, file.name);
   if (!mime) throw new UploadValidationError("UPLOAD_TYPE_NOT_ALLOWED");
+  const kindOk =
+    kind === "logo" ? mime.startsWith("image/") :
+    kind === "brandguide" ? mime === "text/plain" || mime === "text/markdown" || mime === "application/pdf" :
+    true;
+  if (!kindOk) throw new UploadValidationError("UPLOAD_TYPE_NOT_ALLOWED");
   const ext = ALLOWED_MIME[mime];
   if (file.size <= 0) throw new UploadValidationError("UPLOAD_EMPTY");
   if (file.size > MAX_UPLOAD_BYTES) throw new UploadValidationError("UPLOAD_TOO_LARGE");
@@ -71,6 +85,7 @@ export async function saveUpload(userId: string, file: File): Promise<StoredUplo
       storedPath: diskName,
       mime,
       size: bytes.length,
+      kind,
     },
   });
 

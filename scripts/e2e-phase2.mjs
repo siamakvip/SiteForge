@@ -8,6 +8,31 @@
 // generator (no real AI key needed).
 
 import process from "node:process";
+// S4 (image pipeline) is a LEGACY-engine concern by design (static-runner:
+// "the image-generation pipeline stays a legacy-engine concern for now").
+// After the plan, the blueprint is pinned to the legacy engine so this suite
+// tests the image pipeline, not the engine pivot (pdb below).
+let pdb;
+
+async function ensureDatabaseUrl() {
+  // Load the repo .env when DATABASE_URL is not in the environment (same
+  // loader as e2e-verify-gate.mjs — Prisma 7 CLI no longer loads .env itself).
+  if (!process.env.DATABASE_URL) {
+    try {
+      const { readFileSync } = await import("node:fs");
+      const text = readFileSync(new URL("../.env", import.meta.url), "utf8");
+      for (const m of text.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm)) {
+        let value = m[2].trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+        if (m[1] === "DATABASE_URL") process.env.DATABASE_URL = value.replace(/\r$/, "");
+      }
+    } catch {}
+  }
+  if (!process.env.DATABASE_URL) {
+    console.error("DATABASE_URL missing — run with the repo .env (cp .env.example .env)");
+    process.exit(1);
+  }
+}
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:3000";
 const stamp = Date.now();
@@ -88,6 +113,16 @@ async function main() {
 
   const planJob = await waitJob(`/api/sites/${siteId}/plan-job`);
   check("plan job DONE", planJob.status === "DONE");
+
+  // Pin the LEGACY engine for this site: S4 tests the image pipeline, which
+  // the static/react engines intentionally do not run (their pages receive
+  // READY assets / gradients instead — see static-runner header).
+  await ensureDatabaseUrl();
+  const { PrismaClient } = await import("../src/generated/prisma/client");
+  const { PrismaPg } = await import("@prisma/adapter-pg");
+  pdb = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+  await pdb.site.update({ where: { id: siteId }, data: { blueprintJson: { engine: "legacy" } } });
+  console.log("  (blueprint pinned to legacy engine for the S4 image pipeline)");
 
   const b = await api("POST", `/api/sites/${siteId}/build`);
   check("build enqueued", b.status === 200, JSON.stringify(b.json?.error ?? ""));

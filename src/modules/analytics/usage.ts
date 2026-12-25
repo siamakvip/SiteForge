@@ -15,6 +15,11 @@ export type UsageSummary = {
   realTokens: number;
   mockCalls: number;
   realCalls: number;
+  // Soft-overdraft metering: real tokens spent while already past the quota
+  // (the gateway keeps working inside the admin grace). This is the number
+  // that tells the admin how far past the plan quota a user ACTUALLY runs.
+  overdraftTokens: number;
+  overdraftCalls: number;
 };
 
 export function monthStart(now = new Date()) {
@@ -61,6 +66,16 @@ export async function getUserMonthUsage(userId: string): Promise<UsageSummary> {
     }
   }
 
+  // Soft-overdraft metering (real calls only).
+  const overdraftAgg = await db.aiCall.aggregate({
+    where: { ...month, overdraft: true, provider: { not: "mock" } },
+    _sum: { inputTokens: true, outputTokens: true },
+    _count: { _all: true },
+  });
+  const overdraftTokens =
+    (overdraftAgg._sum.inputTokens ?? 0) + (overdraftAgg._sum.outputTokens ?? 0);
+  const overdraftCalls = overdraftAgg._count._all;
+
   // Effective quota honors the admin per-user override when set, else the
   // active plan (management essentials — same source as the quota gate).
   const limits = await getEffectiveLimits(userId);
@@ -73,7 +88,28 @@ export async function getUserMonthUsage(userId: string): Promise<UsageSummary> {
     realTokens,
     mockCalls,
     realCalls,
+    overdraftTokens,
+    overdraftCalls,
   };
+}
+
+/** Per-user overdraft breakdown for the CURRENT month (admin quota sizing). */
+export async function getAdminOverdraftByUser(): Promise<
+  { userId: string; overdraftTokens: number; overdraftCalls: number }[]
+> {
+  const rows = await db.aiCall.groupBy({
+    by: ["userId"],
+    where: { createdAt: { gte: monthStart() }, overdraft: true, provider: { not: "mock" }, userId: { not: null } },
+    _sum: { inputTokens: true, outputTokens: true },
+    _count: { _all: true },
+  });
+  return rows
+    .map((r) => ({
+      userId: r.userId as string,
+      overdraftTokens: (r._sum.inputTokens ?? 0) + (r._sum.outputTokens ?? 0),
+      overdraftCalls: r._count._all,
+    }))
+    .sort((a, b) => b.overdraftTokens - a.overdraftTokens);
 }
 
 // ---------- Admin ----------

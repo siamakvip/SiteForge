@@ -4,6 +4,7 @@
 // truth for every locale the platform can serve, including future ar/fr/es).
 
 import { isSiteLocale, type SiteLocale } from "@/i18n/locales";
+import { isMediaRef } from "@/modules/media/refs";
 
 export type { SiteLocale };
 
@@ -124,6 +125,10 @@ export type SiteSpec = {
     name: string;
     tagline: string;
     logoText: string;
+    /** Opaque sf-media ref of the user-uploaded logo (brief step 4).
+     *  Stamped by the build runners (brand-assets.ts); the platform shell
+     *  renders it instead of the logoText mark when present. */
+    logoRef?: string;
     colors: SiteSpecColors;
     font: "modern" | "elegant" | "classic";
     theme: "dark" | "light";
@@ -381,6 +386,10 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
       name: brand.name.slice(0, 80),
       tagline: typeof brand.tagline === "string" ? brand.tagline : "",
       logoText: typeof brand.logoText === "string" && brand.logoText ? brand.logoText.slice(0, 12) : brand.name.slice(0, 2).toUpperCase(),
+      // Passthrough only for a well-formed opaque ref — anything else
+      // (external URLs, arbitrary strings) is dropped; the runners re-stamp
+      // it from the site's real logo upload on the next build.
+      ...(isMediaRef(brand.logoRef) ? { logoRef: brand.logoRef } : {}),
       colors: {
         primary: hexColor(colors.primary) ?? "#6366F1",
         secondary: hexColor(colors.secondary) ?? "#22D3EE",

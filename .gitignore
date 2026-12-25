@@ -31,3 +31,4 @@ tmp
 
 # generated Prisma 7 client (created by `prisma generate` in CI and deploy)
 src/generated
+scripts/pgdata/

@@ -3,7 +3,7 @@ import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
 import { enqueuePlanJob } from "@/modules/builder/plan-runner";
-import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
+import { assertJobStartAllowed } from "@/modules/ai-gateway/quota";
 import { db } from "@/lib/db";
 
 /** Latest PLAN job (status + phases) for the /planning progress page. */
@@ -54,8 +54,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
  * - Used by "Regenerate plan" on the plan page (the site keeps its content;
  *   on failure the job is FAILED and the previous status is restored — the
  *   site is never deleted here).
- * Quota is pre-checked synchronously so an exhausted quota returns 402
- * immediately instead of failing the job mid-flight.
+ * Quota uses the soft-overdraft policy (quota.ts): a depleted quota no
+ * longer blocks job starts while the admin-configured overage grace remains
+ * — the job runs to completion and every over-quota call is metered
+ * (AiCall.overdraft=true) so the admin can size quotas from real data.
  */
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireApiUser();
@@ -67,8 +69,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     if (!site) throw new Error("SITE_NOT_FOUND");
     if (site.status === "BUILDING") throw new Error("BUILD_IN_PROGRESS");
 
-    const { used, quota, remaining } = await getUserQuota(guard.user.id);
-    if (remaining <= 0) throw new QuotaExceededError(used, quota);
+    await assertJobStartAllowed(guard.user.id);
 
     const job = await enqueuePlanJob(id, guard.user.id);
     return ok({ jobId: job.id });

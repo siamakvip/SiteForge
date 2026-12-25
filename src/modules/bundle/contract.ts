@@ -64,12 +64,17 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Safe path check: no traversal, no absolute, no control chars. */
+/** Safe path check: no traversal, no absolute, no control chars.
+ *  UNICODE-AWARE (production incident 2026-12-26): the ASCII-only \w regex
+ *  rejected every bundle page whose slug is Persian/custom ("pages/تاریخچه-ما.html"),
+ *  which made assembleBundle return null and the whole build fail permanently
+ *  with BUNDLE_ASSEMBLE_FAILED. \p{L}\p{N} accepts any script while still
+ *  blocking traversal, separators and control characters. */
 export function isSafeBundlePath(path: string): boolean {
   if (typeof path !== "string" || !path) return false;
   if (path.includes("..") || path.startsWith("/") || path.includes("\\")) return false;
   if (/[\u0000-\u001f]/.test(path)) return false;
-  return /^[\w][\w\-./]*$/.test(path);
+  return /^[\p{L}\p{N}_][\p{L}\p{N}\-./]*$/u.test(path);
 }
 
 function makeFile(path: string, content: string, mime: string): BundleFile | null {

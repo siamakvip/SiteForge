@@ -39,7 +39,7 @@ export type UserDetail = {
     tokenQuotaOverride: number | null;
     sites: { id: string; name: string; status: string; published: boolean; createdAt: string }[];
   };
-  usage: { tokens: number; calls: number };
+  usage: { tokens: number; calls: number; monthTokens?: number; overdraftTokens?: number; overdraftCalls?: number };
   limits: UserLimits;
 };
 
@@ -268,6 +268,21 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
               <div className="rounded-xl border border-line bg-white/[0.03] p-4">
                 <p className="text-xs text-slate-400">AI calls</p>
                 <p className="mt-1.5 text-xl font-bold text-white">{detail.usage.calls.toLocaleString("en-US")}</p>
+              </div>
+              <div className="rounded-xl border border-line bg-white/[0.03] p-4">
+                <p className="text-xs text-slate-400">This month (real)</p>
+                <p className="mt-1.5 text-xl font-bold text-white">{(detail.usage.monthTokens ?? 0).toLocaleString("en-US")}</p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  quota: {detail.limits.tokenQuota.toLocaleString("en-US")}
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.05] p-4">
+                <p className="text-xs text-sky-300">Over-quota tokens (grace)</p>
+                <p className="mt-1.5 text-xl font-bold text-white">{(detail.usage.overdraftTokens ?? 0).toLocaleString("en-US")}</p>
+                <p className="mt-1 text-[11px] text-sky-300/80">
+                  {(detail.usage.overdraftCalls ?? 0)} call(s) ran past the quota —
+                  size tokenQuotaOverride from this number.
+                </p>
               </div>
             </div>
 

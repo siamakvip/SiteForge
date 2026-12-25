@@ -13,8 +13,10 @@ import { applyOps, type ApplyOpsReport } from "@/modules/builder/diff";
 import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline } from "@/modules/media/pipeline";
 import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp } from "@/modules/ai-gateway/spec";
-import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
+import { assertJobStartAllowed } from "@/modules/ai-gateway/quota";
 import { getEffectiveLimits } from "@/modules/billing/billing-service";
+import { ensureBrandLogoAsset } from "@/modules/builder/brand-assets";
+import { enqueueBuild } from "@/modules/builder/runner";
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -41,10 +43,12 @@ export async function parseSpec(site: { specJson: unknown }): Promise<SiteSpec |
 export async function createSiteFromIntake(
   user: { id: string; role: string },
   intake: Intake,
-  uploadIds: string[]
+  uploadIds: string[],
+  opts?: { logoUploadId?: string | null }
 ): Promise<{ siteId: string }> {
-  const { remaining } = await getUserQuota(user.id);
-  if (remaining <= 0) throw new QuotaExceededError(remaining, remaining);
+  // Quota: soft-overdraft policy (quota.ts) — refused only when the overage
+  // grace is exhausted; otherwise the plan runs and overage is metered.
+  await assertJobStartAllowed(user.id);
 
   // Sites limit: admin per-user override when set, else the active plan
   // (management essentials — one source of truth: billing.getEffectiveLimits).
@@ -77,6 +81,19 @@ export async function createSiteFromIntake(
       where: { id: { in: uploadIds }, ownerId: user.id },
       data: { siteId: site.id },
     });
+  }
+
+  // Mark the brand-asset role AFTER the rows are attached to the site, then
+  // materialize the logo as a READY MediaAsset so both the planner prompt
+  // (intake.brandAssets) and the site header can reference it immediately.
+  if (opts?.logoUploadId) {
+    await db.upload.updateMany({
+      where: { id: opts.logoUploadId, ownerId: user.id, siteId: site.id },
+      data: { kind: "logo" },
+    });
+    // Best-effort: a failed materialization must not fail site creation —
+    // the build runners re-run ensureBrandLogoAsset idempotently.
+    await ensureBrandLogoAsset(site.id, user.id).catch(() => undefined);
   }
 
   return { siteId: site.id };
@@ -234,6 +251,29 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
 
   if (hasImageOps) {
     void regenerateImagesInBackground(plan.siteId, report.spec);
+  }
+
+  // Static/react engines SERVE THE BUNDLE, not the spec — a chat apply must
+  // be materialized by a rebuild, otherwise the user's edit never reaches
+  // the live site (production incident 2026-12-26: rewrites were invisible
+  // on bundled sites; the legacy spec renderer had masked this). The rebuild
+  // runs through the normal queue (sanitize + VERIFY gate included).
+  try {
+    const siteRow = await db.site.findUnique({
+      where: { id: plan.siteId },
+      select: { ownerId: true, blueprintJson: true },
+    });
+    const engine =
+      siteRow?.blueprintJson && typeof siteRow.blueprintJson === "object" && !Array.isArray(siteRow.blueprintJson)
+        ? (siteRow.blueprintJson as { engine?: unknown }).engine
+        : null;
+    if (siteRow && (engine === "static" || engine === "react")) {
+      await enqueueBuild(plan.siteId, siteRow.ownerId, "REVISION");
+    }
+  } catch {
+    // BUILD_IN_PROGRESS (edit landed while a build runs — that build will
+    // already pick up the newer spec) or a deleted site: nothing to do here,
+    // the user can always rebuild manually.
   }
 
   return report;

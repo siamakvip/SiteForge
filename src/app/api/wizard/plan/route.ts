@@ -4,7 +4,7 @@ import { bad, errorResponse, ok } from "@/lib/api";
 import { createSiteFromIntake } from "@/modules/builder/site-service";
 import { enqueuePlanJob } from "@/modules/builder/plan-runner";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
-import { getUserQuota, QuotaExceededError } from "@/modules/ai-gateway/quota";
+import { assertJobStartAllowed } from "@/modules/ai-gateway/quota";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 
@@ -67,11 +67,49 @@ export async function POST(req: NextRequest) {
       ? (body!.uploadIds as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 10)
       : [];
 
-    // Synchronous quota pre-check — 402 QUOTA_EXCEEDED returns immediately.
-    const { used, quota, remaining } = await getUserQuota(guard.user.id);
-    if (remaining <= 0) throw new QuotaExceededError(used, quota);
+    // Brand brief (production incident 2026-12-26): the logo uploaded at the
+    // brief stage was stored but never marked, so the planner never knew it
+    // existed and the generated site ignored it. The wizard now sends the
+    // logo's upload id explicitly; the row is marked kind="logo" and the
+    // filename is declared inside the intake so the planner honors it.
+    const logoUploadId = typeof body?.logoUploadId === "string" && body.logoUploadId ? body.logoUploadId : null;
+    const brandNotes = typeof body?.brandNotes === "string" ? body.brandNotes.trim().slice(0, 500) : "";
+    if (logoUploadId && !uploadIds.includes(logoUploadId)) uploadIds.unshift(logoUploadId);
 
-    const site = await createSiteFromIntake(guard.user, intake, uploadIds);
+    let logoRow: { filename: string; mime: string } | null = null;
+    if (logoUploadId) {
+      logoRow = await db.upload.findFirst({
+        where: { id: logoUploadId, ownerId: guard.user.id, siteId: null },
+        select: { filename: true, mime: true },
+      });
+      if (!logoRow) return bad("Logo upload not found — upload it again.", 400, "UPLOAD_NOT_FOUND");
+    }
+
+    // Brand-guideline docs among the brief's uploads (kind="brandguide",
+    // set by /api/uploads) are declared to the planner as authoritative.
+    const brandGuideRows = uploadIds.length
+      ? await db.upload.findMany({
+          where: { id: { in: uploadIds }, ownerId: guard.user.id, siteId: null, kind: "brandguide" },
+          select: { filename: true },
+        })
+      : [];
+
+    if (logoRow || brandNotes || brandGuideRows.length > 0) {
+      intake.brandAssets = {
+        hasLogo: Boolean(logoRow),
+        logoFileName: logoRow?.filename,
+        logoMime: logoRow?.mime,
+        brandGuideFileNames: brandGuideRows.map((r) => r.filename),
+      };
+      if (brandNotes) intake.brandNotes = brandNotes;
+    }
+
+    // Quota: soft-overdraft policy (quota.ts) — job starts are refused only
+    // when the overage grace is exhausted; otherwise the job runs and every
+    // over-quota call is metered precisely in the AiCall ledger.
+    await assertJobStartAllowed(guard.user.id);
+
+    const site = await createSiteFromIntake(guard.user, intake, uploadIds, { logoUploadId });
     let jobId: string;
     try {
       const job = await enqueuePlanJob(site.siteId, guard.user.id);

@@ -20,6 +20,7 @@ import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
 import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
+import { stampBrandLogo } from "@/modules/builder/brand-assets";
 import { registerJobExecutor, withSiteLock } from "@/modules/jobs/queue";
 import { STATIC_BUILD_PHASES, executeStaticBuildJob } from "./static-runner";
 import { REACT_BUILD_PHASES, executeReactBuildJob } from "./react-runner";
@@ -238,6 +239,8 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
     data: { phasesJson: phases, logJson: logCache.slice(-200) },
   });
   spec = sanitizeSpec(spec) ?? spec;
+  // Brand logo (brief step 4): materialize + stamp before the agent calls.
+  await stampBrandLogo(siteId, userId, spec);
   const seoCount = spec.pages.filter((p) => p.seo?.title || p.seo?.description).length;
   logCache.push(stamp("schema", `Per-page SEO meta present on ${seoCount}/${spec.pages.length} pages`));
   phases[1].status = "DONE";
@@ -251,7 +254,7 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
     data: { phasesJson: phases, logJson: logCache.slice(-200) },
   });
   const enrichStart = Date.now();
-  const enrichment = await gatewayBuildEnrich(userId, siteId, spec);
+  const enrichment = await gatewayBuildEnrich(userId, siteId, spec, jobId);
   spec = enrichment.spec;
   const enrichStats = enrichment.stats;
   const enrichMs = Date.now() - enrichStart;

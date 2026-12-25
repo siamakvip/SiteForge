@@ -23,7 +23,7 @@
 
 import { db } from "@/lib/db";
 import { getSystemSettings, isRealAiConfigured } from "./config";
-import { assertQuota, QuotaExceededError } from "./quota";
+import { assertQuotaForCall, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
 import { defaultWidgets, deriveBlueprint, engineFromSpec, type SiteBlueprint } from "./blueprint";
@@ -59,6 +59,8 @@ export type ChatArgs = {
   messages: GatewayMessage[];
   maxTokens?: number;
   jsonMode?: boolean;
+  /** Owning build/plan job — written to the AiCall ledger for per-job cost analysis. */
+  jobId?: string;
   /** Structured input consumed by the deterministic mock generator. */
   mockInput?: unknown;
   /**
@@ -86,10 +88,12 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  * Core gateway call.
  * - Real API: POST {baseUrl}/chat/completions (OpenAI-compatible).
  * - Mock: deterministic generator for the given purpose.
- * Throws QuotaExceededError when the month's usage already covers the quota.
+ * Quota: soft-overdraft policy (quota.ts) — the call is refused only when
+ * usage is past quota + overage grace; calls that start in the overdraft
+ * zone are metered with overdraft=true (real calls only).
  */
 export async function chat(args: ChatArgs): Promise<ChatResult> {
-  await assertQuota(args.userId);
+  const { overdraft: overQuotaAtStart } = await assertQuotaForCall(args.userId);
 
   const settings = await getSystemSettings();
 
@@ -113,6 +117,11 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
       provider: result.provider === "mock" ? "mock" : result.provider,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
+      // Overdraft metering is a REAL-call concept: mock rows never count
+      // toward quota, so they must never pollute overage analytics either.
+      overdraft: result.provider !== "mock" && overQuotaAtStart,
+      finishReason: result.finishReason ? result.finishReason.slice(0, 30) : null,
+      jobId: args.jobId ?? null,
     },
   });
 
@@ -271,7 +280,7 @@ async function realOutputOrThrow<T>(
   purpose: GatewayPurpose,
   userId: string,
   siteId: string | undefined,
-  args: { messages: GatewayMessage[]; maxTokens: number; jsonMode?: boolean },
+  args: { messages: GatewayMessage[]; maxTokens: number; jsonMode?: boolean; jobId?: string },
   sanitize: (parsed: unknown) => T | null
 ): Promise<T | null> {
   let result: ChatResult;
@@ -371,7 +380,8 @@ export async function gatewayPlan(
   siteId: string | undefined,
   intake: Intake,
   showcaseSpec?: unknown,
-  referenceText?: string | null
+  referenceText?: string | null,
+  jobId?: string
 ): Promise<PlanResult> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -381,6 +391,7 @@ export async function gatewayPlan(
       siteId,
       {
         jsonMode: true,
+        jobId,
         maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
@@ -398,6 +409,7 @@ export async function gatewayPlan(
     userId,
     siteId,
     purpose: "plan",
+    jobId,
     messages: [{ role: "user", content: JSON.stringify(intake) }],
     mockInput: { intake, showcaseSpec },
     forceMock: true,
@@ -414,7 +426,8 @@ export async function gatewayRevision(
   spec: SiteSpec,
   userMessage: string,
   sectionList: string,
-  recentMessages: RevisionChatMessage[] = []
+  recentMessages: RevisionChatMessage[] = [],
+  jobId?: string
 ): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -424,6 +437,7 @@ export async function gatewayRevision(
       siteId,
       {
         jsonMode: true,
+        jobId,
         maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "diff"),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
@@ -438,6 +452,7 @@ export async function gatewayRevision(
     userId,
     siteId,
     purpose: "chat",
+    jobId,
     messages: [{ role: "user", content: userMessage }],
     mockInput: { spec, userMessage, sectionList, recentMessages },
     forceMock: true,
@@ -448,7 +463,7 @@ export async function gatewayRevision(
   return diff;
 }
 
-export async function gatewayExtend(userId: string, siteId: string, spec: SiteSpec, description: string): Promise<ChangePlanDiff> {
+export async function gatewayExtend(userId: string, siteId: string, spec: SiteSpec, description: string, jobId?: string): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
     const diff = await realOutputOrThrow(
@@ -457,6 +472,7 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
       siteId,
       {
         jsonMode: true,
+        jobId,
         maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "diff"),
         messages: [
           { role: "system", content: EXTEND_SYSTEM },
@@ -471,6 +487,7 @@ export async function gatewayExtend(userId: string, siteId: string, spec: SiteSp
     userId,
     siteId,
     purpose: "extend",
+    jobId,
     messages: [{ role: "user", content: description }],
     mockInput: { spec, description },
     forceMock: true,
@@ -502,7 +519,8 @@ export type BuildEnrichStats = {
 export async function gatewayBuildEnrich(
   userId: string,
   siteId: string,
-  spec: SiteSpec
+  spec: SiteSpec,
+  jobId?: string
 ): Promise<{ spec: SiteSpec; stats: BuildEnrichStats }> {
   const startedAt = Date.now();
   const settings = await getSystemSettings();
@@ -523,6 +541,7 @@ export async function gatewayBuildEnrich(
             siteId,
             {
               jsonMode: true,
+              jobId,
               maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
               messages: [
                 { role: "system", content: BUILD_PAGE_SYSTEM },
@@ -597,6 +616,7 @@ export async function gatewayBuildEnrich(
     userId,
     siteId,
     purpose: "build",
+    jobId,
     messages: [{ role: "user", content: "validate site spec" }],
     mockInput: { spec },
     forceMock: true,
@@ -687,7 +707,8 @@ export async function gatewayStaticDesign(
   siteId: string,
   bp: SiteBlueprint,
   spec: SiteSpec,
-  media: StaticMediaRef[]
+  media: StaticMediaRef[],
+  jobId?: string
 ): Promise<StaticDesignResult> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -698,6 +719,7 @@ export async function gatewayStaticDesign(
         siteId,
         {
           jsonMode: true,
+          jobId,
           maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
           messages: [
             { role: "system", content: STATIC_DESIGN_SYSTEM },
@@ -736,6 +758,7 @@ export async function gatewayStaticDesign(
     userId,
     siteId,
     purpose: "build",
+    jobId,
     messages: [{ role: "user", content: "static design" }],
     mockInput: { spec },
     forceMock: true,
@@ -760,7 +783,8 @@ export async function gatewayStaticPage(
   slug: string,
   design: { css: string; js: string },
   media: StaticMediaRef[],
-  repairIssues?: string[]
+  repairIssues?: string[],
+  jobId?: string
 ): Promise<StaticPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -774,6 +798,7 @@ export async function gatewayStaticPage(
         siteId,
         {
           jsonMode: true,
+          jobId,
           maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
           messages: [
             { role: "system", content: STATIC_PAGE_SYSTEM },
@@ -861,7 +886,8 @@ export async function gatewayReactPage(
   spec: SiteSpec,
   slug: string,
   design: { css: string; js: string },
-  repairIssues?: string[]
+  repairIssues?: string[],
+  jobId?: string
 ): Promise<ReactPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -875,6 +901,7 @@ export async function gatewayReactPage(
         siteId,
         {
           jsonMode: true,
+          jobId,
           maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
           messages: [
             { role: "system", content: REACT_PAGE_SYSTEM },

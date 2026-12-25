@@ -3,7 +3,35 @@
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import type { SiteSpec } from "@/modules/ai-gateway/spec";
+import { mediaRefOf, mediaUrl } from "@/modules/media/refs";
 import { hexAlpha } from "./helpers";
+
+/** Brand mark: the user-uploaded logo image when present, else the
+ *  logoText initial mark (production incident 2026-12-26 — the brief's
+ *  logo was ignored; now it is materialized and rendered everywhere). */
+export function BrandMark({ spec, size = 32 }: { spec: SiteSpec; size?: number }) {
+  const colors = spec.brand.colors;
+  const logoRef = mediaRefOf(spec.brand.logoRef);
+  if (logoRef) {
+    // Served by /api/media — no next/image optimizer involvement wanted here.
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={mediaUrl(logoRef)}
+        alt={`${spec.brand.name} logo`}
+        style={{ height: size, width: "auto", maxWidth: size * 3, objectFit: "contain", display: "block" }}
+      />
+    );
+  }
+  return (
+    <span
+      className="grid place-items-center rounded-lg text-sm font-bold text-white"
+      style={{ height: size, width: size, background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})` }}
+    >
+      {spec.brand.logoText}
+    </span>
+  );
+}
 
 export function SiteNav({ spec, activeSlug }: { spec: SiteSpec; activeSlug: string }) {
   const [open, setOpen] = useState(false);
@@ -14,10 +42,7 @@ export function SiteNav({ spec, activeSlug }: { spec: SiteSpec; activeSlug: stri
       style={{ background: hexAlpha(colors.bg, 0.8), borderBottom: `1px solid ${hexAlpha(colors.muted, 0.15)}` }}>
       <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <a href={`/${spec.pages[0]?.slug ?? ""}`} className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-white"
-            style={{ background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})` }}>
-            {spec.brand.logoText}
-          </span>
+          <BrandMark spec={spec} />
           <span className="text-base font-bold tracking-tight" style={{ color: colors.text }}>
             {spec.brand.name}
           </span>
@@ -70,10 +95,7 @@ export function SiteFooter({ spec }: { spec: SiteSpec }) {
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
         <div>
           <div className="flex items-center gap-2.5">
-            <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-white"
-              style={{ background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})` }}>
-              {spec.brand.logoText}
-            </span>
+            <BrandMark spec={spec} />
             <span className="text-base font-bold" style={{ color: colors.text }}>{spec.brand.name}</span>
           </div>
           <p className="mt-4 max-w-xs text-sm leading-relaxed" style={{ color: colors.muted }}>

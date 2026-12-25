@@ -177,12 +177,14 @@ export const en = {
   "usage.byPurpose": "Breakdown by purpose",
   "usage.quotaLeft": "of quota used",
   "usage.overage":
-    "Overage: when you exceed your monthly quota, new AI jobs pause until the next cycle or an upgrade.",
+    "Grace period: when you pass your monthly quota, running work can still finish inside a small overage grace — every over-quota token is metered, then AI pauses.",
+  "usage.overdraft": "Over-quota tokens (grace):",
   "usage.noData": "No AI usage recorded yet this month.",
   "usage.of": "of",
   "usage.mockSplit": "Demo (mock) content:",
   "usage.realTokens": "Real AI",
   "usage.mockFree": "demo content does not consume your quota",
+  "usage.overdraftCalls": "{n} call(s) ran past your quota and were allowed to finish (grace).",
 
   // ---------- Billing ----------
   "bill.title": "Billing",
@@ -293,6 +295,12 @@ export const en = {
   "wiz.err.uploadSize": "File is too large (5 MB max).",
   "wiz.err.uploadLimit": "Too many open uploads — please remove a few first.",
   "wiz.filesAck": "{n} file(s) will be used to inform your plan.",
+  "wiz.logoTitle": "Logo & brand identity",
+  "wiz.logoDesc": "Upload your logo (PNG/JPG/SVG-style image) and describe your brand direction — both are used verbatim in your site's header and design.",
+  "wiz.logoUpload": "Upload your logo",
+  "wiz.logoSet": "Logo set — it will appear in your site header",
+  "wiz.brandNotesLabel": "Brand direction (optional)",
+  "wiz.brandNotesPlaceholder": "e.g. primary color #1B4B8F, minimal modern font, friendly formal tone",
   "wiz.reviewTitle": "Review your brief",
   "wiz.reviewDesc": "Check everything, then generate the plan. Nothing is built yet.",
   "wiz.quotaNote": "AI token usage this month",

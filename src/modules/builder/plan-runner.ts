@@ -244,7 +244,7 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
     });
     return null;
   });
-  const rawPlan = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText);
+  const rawPlan = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText, job.id);
   await setPhase(jobId, 2, "DONE");
 
   // Phase 4: finalize — REAL work: coverage repair (S1: every confirmed page

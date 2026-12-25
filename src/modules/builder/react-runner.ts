@@ -14,6 +14,7 @@ import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { stampBrandLogo } from "@/modules/builder/brand-assets";
 import { gatewayReactPage, gatewayStaticDesign, type StaticMediaRef } from "@/modules/ai-gateway";
 import { mockReactPage } from "@/modules/ai-gateway/mock/generate-react-pages";
 import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
@@ -61,6 +62,9 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
   const userId = site.ownerId;
   const spec: SiteSpec | null = sanitizeSpec(site.specJson);
   if (!spec) throw new Error("SITE_HAS_NO_SPEC");
+  // Brand logo (brief step 4): materialize + stamp before any agent call so
+  // the header renders the real logo and the agent sees it in brand JSON.
+  await stampBrandLogo(siteId, userId, spec);
 
   await db.buildJob.update({ where: { id: jobId }, data: { status: "RUNNING" } });
   const phases: BuildPhase[] = REACT_BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
@@ -89,7 +93,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
   phases[1].status = "RUNNING";
   logCache.push(stamp("design", "Generating the shared stylesheet (AI gateway)"));
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
-  const design = await gatewayStaticDesign(userId, siteId, blueprint, spec, media);
+  const design = await gatewayStaticDesign(userId, siteId, blueprint, spec, media, jobId);
   logCache.push(stamp("design", `Stylesheet ready — provider=${design.provider}, ${design.css.length} bytes`));
   phases[1].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
@@ -108,7 +112,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
     const worker = async () => {
       while (cursor < blueprint.pages.length) {
         const pg = blueprint.pages[cursor++];
-        const res = await gatewayReactPage(userId, siteId, blueprint, spec, pg.path, design);
+        const res = await gatewayReactPage(userId, siteId, blueprint, spec, pg.path, design, undefined, jobId);
         tsxBySlug[pg.path] = res.tsx;
         if (res.fallback) {
           fallbacks += 1;
@@ -157,7 +161,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
       logCache.push(stamp("compile", `compile errors on: ${failed.join(", ")} — repair round with the esbuild report`));
       await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
       for (const slug of failed) {
-        const fixed = await gatewayReactPage(userId, siteId, blueprint, spec, slug, design, compiled.errors[slug]);
+        const fixed = await gatewayReactPage(userId, siteId, blueprint, spec, slug, design, compiled.errors[slug], jobId);
         tsxBySlug[slug] = fixed.tsx;
       }
       const retry = await compileReactSite({ jobId, pages: sourcesFor(failed), dir, lang: blueprint.locale });
@@ -267,7 +271,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
     logCache.push(stamp("verify", `repair round ${repairRounds}/${MAX_REPAIR_ROUNDS} — regenerating: ${slugs.join(", ")}`));
     await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
     for (const slug of slugs) {
-      const res = await gatewayReactPage(userId, siteId, blueprint, spec, slug, design, hints[slug]);
+      const res = await gatewayReactPage(userId, siteId, blueprint, spec, slug, design, hints[slug], jobId);
       tsxBySlug[slug] = res.tsx;
     }
     const recompiled = await compileReactSite({

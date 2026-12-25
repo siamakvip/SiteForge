@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { getEffectiveLimits } from "@/modules/billing/billing-service";
+import { monthStart } from "@/modules/analytics/usage";
 
 // Service errors are thrown as bare Error codes; route handlers map them to
 // HTTP responses (see src/lib/api.ts STATUS_BY_ERROR and route-level maps).
@@ -209,6 +210,19 @@ export async function getUserDetail(userId: string) {
     _count: true,
   });
 
+  // Quota-sizing data (soft-overdraft policy): this month's real usage and
+  // how far past the quota the user actually ran — the admin sets
+  // tokenQuotaOverride from these numbers instead of guessing.
+  const monthAgg = await db.aiCall.aggregate({
+    where: { userId, provider: { not: "mock" }, createdAt: { gte: monthStart() } },
+    _sum: { inputTokens: true, outputTokens: true },
+  });
+  const overdraftAgg = await db.aiCall.aggregate({
+    where: { userId, provider: { not: "mock" }, createdAt: { gte: monthStart() }, overdraft: true },
+    _sum: { inputTokens: true, outputTokens: true },
+    _count: { _all: true },
+  });
+
   // Effective limits + plan defaults for the admin limits editor.
   const limits = await getEffectiveLimits(userId);
   const activeSites = user.sites.filter((s) => s.status !== "DELETED").length;
@@ -218,6 +232,9 @@ export async function getUserDetail(userId: string) {
     usage: {
       tokens: (usage._sum.inputTokens ?? 0) + (usage._sum.outputTokens ?? 0),
       calls: usage._count,
+      monthTokens: (monthAgg._sum.inputTokens ?? 0) + (monthAgg._sum.outputTokens ?? 0),
+      overdraftTokens: (overdraftAgg._sum.inputTokens ?? 0) + (overdraftAgg._sum.outputTokens ?? 0),
+      overdraftCalls: overdraftAgg._count._all,
     },
     limits: {
       sitesLimit: limits.sitesLimit,
