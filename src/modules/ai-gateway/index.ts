@@ -80,9 +80,18 @@ export type ChatResult = {
   finishReason?: string | null;
 };
 
-// Per-call timeout comes from admin settings (Setting.aiTimeoutMs, Phase 3)
-// with this floor as fallback for rows predating the column.
+// Per-call timeout comes from admin settings (Setting.aiTimeoutMs, Phase 3).
+// The fallback floor is PURPOSE-AWARE (incident 2026-12-25: Kimi K3 needs
+// ~90–200 s for a full stylesheet; the flat 120 s default aborted the design
+// call mid-generation, and the abort was then mis-reported as
+// AI_MOCK_DISABLED "no provider configured"): generation-scale purposes
+// (plan/build) get 300 s, small operations (chat/extend) keep 120 s.
 const DEFAULT_TIMEOUT_MS = 120_000;
+const GENERATION_TIMEOUT_MS = 300_000;
+
+function defaultTimeoutFor(purpose: GatewayPurpose): number {
+  return purpose === "plan" || purpose === "build" ? GENERATION_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+}
 
 /**
  * Core gateway call.
@@ -141,18 +150,41 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
   if (args.jsonMode) body.response_format = { type: "json_object" };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), settings.aiTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+  // 120000 is the LEGACY flat default (schema @default(120000) + the old form
+  // default) — stored in existing DB rows without a deliberate admin choice.
+  // Treat exactly that value as "unset" so generation-scale purposes get the
+  // 300 s floor; any other stored value is an explicit admin decision.
+  const storedTimeout = settings.aiTimeoutMs;
+  const timeoutMs =
+    !storedTimeout || storedTimeout === DEFAULT_TIMEOUT_MS
+      ? defaultTimeoutFor(args.purpose)
+      : storedTimeout;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
   try {
-    const res = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${settings.aiApiKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${settings.aiApiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (e) {
+      // An abort here is OUR OWN timeout firing (the only abort source) —
+      // say so plainly. The raw fetch abort text ("This operation was
+      // aborted") reads like a infrastructure fault and hides the fix
+      // (raise Setting.aiTimeoutMs).
+      if (controller.signal.aborted) {
+        throw new AiApiError(
+          `AI API call timed out after ${Math.round(timeoutMs / 1000)}s (slow model or large output — raise Setting.aiTimeoutMs if this recurs)`
+        );
+      }
+      throw new AiApiError(`AI API network error: ${e instanceof Error ? e.message : String(e)}`);
+    }
     if (!res.ok) {
       // Read the provider's own error body — it is the single most useful
       // diagnostic (e.g. "no providers available for this model", quota
@@ -747,6 +779,13 @@ export async function gatewayStaticDesign(
       if (design) return { css: design.css, js: design.js, provider: "model", fallback: false };
     } catch (e) {
       if (e instanceof QuotaExceededError) throw e;
+      // Provider failed while the kill-switch forbids the mock: rethrow the
+      // TRUTHFUL error — swallowing it here made the forced-mock path below
+      // throw MockDisabledError ("no real AI provider is configured"), which
+      // is factually wrong (a provider IS configured) and non-transient, so
+      // the build died with no retry (incident 2026-12-25). AiProviderFailedError
+      // is transient — the queue retries with backoff.
+      if (e instanceof AiProviderFailedError) throw e;
       log.warn("ai-gateway", "static design call failed — deterministic design fallback", {
         siteId,
         error: e instanceof Error ? e.message : String(e),
@@ -833,6 +872,8 @@ export async function gatewayStaticPage(
       if (pageResult) return { slug, html: pageResult.html, fallback: false };
     } catch (e) {
       if (e instanceof QuotaExceededError) throw e;
+      // Truthful transient error must reach the queue (see gatewayStaticDesign).
+      if (e instanceof AiProviderFailedError) throw e;
       log.warn("ai-gateway", "static page call failed — deterministic page fallback", {
         siteId,
         pageSlug: slug,
@@ -935,6 +976,8 @@ export async function gatewayReactPage(
       if (pageResult) return { slug, tsx: pageResult.tsx, fallback: false };
     } catch (e) {
       if (e instanceof QuotaExceededError) throw e;
+      // Truthful transient error must reach the queue (see gatewayStaticDesign).
+      if (e instanceof AiProviderFailedError) throw e;
       log.warn("ai-gateway", "react page call failed — deterministic page fallback", {
         siteId,
         pageSlug: slug,

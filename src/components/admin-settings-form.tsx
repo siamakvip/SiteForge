@@ -60,7 +60,10 @@ const empty: SettingsPayload = {
   aiApiKey: "",
   aiModel: "",
   aiMaxTokensPerJob: 200000,
-  aiTimeoutMs: 120000,
+  // Generation-scale calls (plan/build) need minutes, not seconds — Kimi-class
+  // models spend 90–200 s on a full stylesheet. 120000 was the legacy default
+  // and aborted those calls mid-generation (incident 2026-12-25).
+  aiTimeoutMs: 300000,
   umamiUrl: "",
   umamiSiteId: "",
   aiMockDisabled: false,
@@ -146,7 +149,7 @@ export function AdminSettingsForm() {
           aiApiKey: form.aiApiKey || null,
           aiModel: form.aiModel || null,
           aiMaxTokensPerJob: Number(form.aiMaxTokensPerJob) || 200000,
-          aiTimeoutMs: Number(form.aiTimeoutMs) || 120000,
+          aiTimeoutMs: Number(form.aiTimeoutMs) || 300000,
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
           aiMockDisabled: form.aiMockDisabled,
