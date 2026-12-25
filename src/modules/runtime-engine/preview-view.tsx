@@ -219,8 +219,17 @@ export async function PreviewView({
   // Mock transparency (Phase 0, problem 5): when this site's content came from
   // the deterministic sample generator, the owner sees an honest banner. The
   // ledger row always exists for mock-generated sites (provider = "mock").
+  // PROVENANCE, not history: the banner tracks the LATEST generation ledger
+  // row for the site. A historical mock row must NOT brand a site forever —
+  // once a later plan/build/chat ran on the real model, the current content
+  // is real AI output and the banner clears (e.g. admin configured the API
+  // key after an earlier mock build, then rebuilt).
   const mockGenerated = isOwner
-    ? (await db.aiCall.findFirst({ where: { siteId: site.id, provider: "mock" }, select: { id: true } })) !== null
+    ? (await db.aiCall.findFirst({
+        where: { siteId: site.id },
+        orderBy: { createdAt: "desc" },
+        select: { provider: true },
+      }))?.provider === "mock"
     : false;
 
   // ENGINE-PIVOT P2: a committed static bundle is the PRIMARY artifact — the

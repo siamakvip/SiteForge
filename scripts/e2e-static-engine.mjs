@@ -68,10 +68,15 @@ async function seedUserContext(name, planSlug = "pro") {
     .setExpirationTime("7d")
     .sign(secret);
   return async function api(method, path, body, headers = {}) {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const res = await fetch(BASE + path, {
       method,
-      headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), Cookie: `sf_session=${token}`, ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        ...((body !== undefined && !isForm) ? { "Content-Type": "application/json" } : {}),
+        Cookie: `sf_session=${token}`,
+        ...headers,
+      },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
     const raw = await res.text();
     let json = null;
@@ -101,6 +106,33 @@ async function main() {
   pdb = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
   const owner = await seedUserContext("owner");
+
+  // ---------- U. wizard brief uploads (/api/uploads) ----------
+  // The wizard posts brief reference files BEFORE the site exists; the route
+  // was historically missing (404 → generic "Something went wrong"), so this
+  // section locks the contract: POST allowlisted, DELETE owned, reject bad
+  // mime with the coded error the client translates.
+  {
+    const good = new File(["Brief notes: seasonal menu, local suppliers."], "brief.txt", { type: "text/plain" });
+    const formOk = new FormData();
+    formOk.append("file", good);
+    const up = await owner("POST", "/api/uploads", formOk);
+    check("upload txt → 200 + upload payload", up.status === 200 && typeof up.json?.upload?.id === "string" && up.json.upload.filename === "brief.txt",
+      JSON.stringify(up.json?.error ?? up.json?.upload?.filename ?? up.status));
+    check("upload size recorded", typeof up.json?.upload?.size === "number" && up.json.upload.size > 0, String(up.json?.upload?.size));
+
+    const bad = new File(["MZ"], "tool.exe", { type: "application/octet-stream" });
+    const formBad = new FormData();
+    formBad.append("file", bad);
+    const rejected = await owner("POST", "/api/uploads", formBad);
+    check("upload exe → 415 UPLOAD_TYPE_NOT_ALLOWED", rejected.status === 415 && rejected.json?.code === "UPLOAD_TYPE_NOT_ALLOWED",
+      JSON.stringify(rejected.json ?? rejected.status));
+
+    const del = await owner("DELETE", `/api/uploads?id=${up.json?.upload?.id ?? "nope"}`);
+    check("delete own upload → 200", del.status === 200 && del.json?.removed === true, JSON.stringify(del.json ?? del.status));
+    const delAgain = await owner("DELETE", `/api/uploads?id=${up.json?.upload?.id ?? "nope"}`);
+    check("delete missing upload → 404", delAgain.status === 404, String(delAgain.status));
+  }
 
   // ---------- A. plan + static build ----------
   const w = await owner("POST", "/api/wizard/plan", {
