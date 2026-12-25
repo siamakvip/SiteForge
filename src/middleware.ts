@@ -1,5 +1,14 @@
-// Route protection for /dashboard and /admin, plus a baseline CSRF defense for
-// /api (Phase 0 — basic security).
+// Middleware — three jobs, in priority order:
+//
+// 1. HOST BRIDGE (Phase 4): when PLATFORM_ROOT_HOST is configured (e.g.
+//    burya.ir), any request arriving on a different host is a public site
+//    host — either a platform subdomain ({publicSlug}.burya.ir) or a
+//    verified custom domain. Those requests are rewritten to the
+//    /site-bridge routes, which resolve the host to a published site.
+//    Unset PLATFORM_ROOT_HOST (local dev/sandbox) disables this entirely and
+//    everything keeps working through path URLs (/s/{publicSlug}).
+// 2. Route protection for /dashboard and /admin (Phase 0).
+// 3. Baseline CSRF defense for /api (Phase 0).
 //
 // Edge runtime: verify the JWT directly with jose (no Prisma here). Suspended
 // users are caught server-side in requirePageUser() with a redirect to
@@ -38,7 +47,42 @@ function crossOrigin(req: NextRequest): boolean {
   }
 }
 
+function requestHost(req: NextRequest): string {
+  const h = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "";
+  return h.split(":")[0]?.toLowerCase() ?? "";
+}
+
+/**
+ * Rewrite site-host traffic to the bridge, or null when the request belongs
+ * to the platform itself. Exported for unit tests.
+ */
+export function hostBridgeRewrite(req: NextRequest): NextResponse | null {
+  const root = (process.env.PLATFORM_ROOT_HOST ?? "").trim().toLowerCase();
+  if (!root) return null;
+  const host = requestHost(req);
+  if (!host) return null;
+  if (host === root || host === `www.${root}`) return null;
+
+  const url = req.nextUrl.clone();
+  const path = url.pathname === "/" ? "" : url.pathname;
+  if (host.endsWith(`.${root}`)) {
+    const sub = host.slice(0, host.length - root.length - 1);
+    if (!sub || sub === "www") return null;
+    url.pathname = `/site-bridge/${encodeURIComponent(sub)}${path}`;
+  } else {
+    // A host that is neither the platform nor a platform subdomain is treated
+    // as a custom domain; the bridge resolves it via the SiteDomain table.
+    url.pathname = `/site-bridge/_d${path}`;
+  }
+  return NextResponse.rewrite(url);
+}
+
 export async function middleware(req: NextRequest) {
+  // 1. Public site hosts → site-bridge (before any auth logic).
+  const bridge = hostBridgeRewrite(req);
+  if (bridge) return bridge;
+
+  // 2. Baseline CSRF for API routes.
   if (req.nextUrl.pathname.startsWith("/api/")) {
     if (crossOrigin(req)) {
       return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
@@ -47,12 +91,19 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // 3. Auth-protected areas only — every other matched path passes through
+  //    (the matcher is broad so custom-host requests always reach rule 1).
+  const p = req.nextUrl.pathname;
+  if (!p.startsWith("/dashboard") && !p.startsWith("/admin")) {
+    return NextResponse.next();
+  }
+
   const token = req.cookies.get("sf_session")?.value;
   if (!token) return redirectToLogin(req);
 
   try {
     const { payload } = await jwtVerify(token, authSecret());
-    if (req.nextUrl.pathname.startsWith("/admin") && payload.role !== "ADMIN") {
+    if (p.startsWith("/admin") && payload.role !== "ADMIN") {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
     return NextResponse.next();
@@ -62,5 +113,10 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/admin/:path*", "/api/:path*"],
+  // Broad page coverage so site hosts always hit the bridge rewrite; _next
+  // assets and the media byte route are excluded (hot path, never a site host).
+  matcher: [
+    "/api/:path*",
+    "/((?!_next/|favicon.ico|robots.txt|sitemap.xml|api/media/).*)",
+  ],
 };

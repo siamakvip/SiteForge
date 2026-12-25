@@ -69,6 +69,27 @@ export default async function DashboardPage() {
         </div>
       </div>
 
+      {/* Onboarding (Phase 4): a first-time checklist shown until the user
+          creates their first site — the S1→S5 journey in four steps. */}
+      {sitesCount === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface/60 p-6">
+          <h2 className="text-sm font-semibold text-white">{t("dash.onboard.title")}</h2>
+          <ol className="mt-4 grid gap-3 sm:grid-cols-2">
+            {(["1", "2", "3", "4"] as const).map((n) => (
+              <li key={n} className="flex items-start gap-3 rounded-xl border border-line bg-white/[0.02] p-3.5">
+                <span className="btn-grad grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold text-white">
+                  {locale === "fa" ? ["۱", "۲", "۳", "۴"][Number(n) - 1] : n}
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-white">{t(`dash.onboard.s${n}Title`)}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-400">{t(`dash.onboard.s${n}Body`)}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+
       {/* Quick action */}
       <div className="noise hero-mesh relative overflow-hidden rounded-2xl border border-line p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">

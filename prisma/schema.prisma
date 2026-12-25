@@ -43,6 +43,16 @@ enum DomainMode {
   CUSTOM
 }
 
+// Phase 4 (roadmap): custom-domain connection lifecycle.
+// PENDING  — waiting for the owner to create the DNS TXT verification record
+// VERIFIED — the TXT record was found via DNS lookup; middleware routes the host
+// FAILED   — last verification attempt did not find the token (retryable)
+enum DomainStatus {
+  PENDING
+  VERIFIED
+  FAILED
+}
+
 enum JobType {
   PLAN
   BUILD
@@ -173,6 +183,14 @@ model Site {
   domainMode   DomainMode @default(SUBDOMAIN)
   customDomain String?
   published    Boolean    @default(false)
+  // Phase 4 (roadmap): when the site was published (for sitemap lastmod +
+  // dashboard display). NULL = never published.
+  publishedAt  DateTime?
+  // Phase 4: globally-unique public handle assigned at first publish. The
+  // per-owner `slug` is not unique platform-wide, so public URLs
+  // (/s/{publicSlug} and {publicSlug}.{platform-domain}) need their own
+  // namespace. ASCII-safe so it can also serve as a subdomain label.
+  publicSlug   String?    @unique
   previewToken String     @unique @default(cuid())
   // Soft delete (management essentials): stamp time; NULL = active.
   deletedAt    DateTime?
@@ -192,6 +210,9 @@ model Site {
   tickets     SupportTicket[]
   versions    SiteVersion[]
   mediaAssets MediaAsset[]
+  domains          SiteDomain[]
+  pageViews        PageView[]
+  formSubmissions  FormSubmission[]
 
   @@unique([ownerId, slug])
   @@index([ownerId])
@@ -316,7 +337,18 @@ model Setting {
   // "openai"). Null → the openai provider is not usable and the pipeline
   // falls back to local generation per slot.
   imageModel        String?
-  updatedAt         DateTime @updatedAt
+  // ---- Phase 4 (roadmap): real payments (Zarinpal) ----
+  // "mock" = instant fake checkout (previous behavior); "zarinpal" = real
+  // gateway. mockPayment stays the AI-mock kill-switch — this key governs
+  // BILLING only.
+  paymentProvider    String   @default("mock")
+  zarinpalMerchantId String?
+  zarinpalSandbox    Boolean  @default(true)
+  // Rials charged per 1 USD (plan.priceUsd is cents). Required for zarinpal;
+  // missing/0 → checkout fails with PAYMENT_NOT_CONFIGURED (we never invent
+  // an exchange rate silently).
+  rialPerUsd         Int?
+  updatedAt          DateTime @updatedAt
 }
 
 // One binary image asset + its slot metadata (Phase 2, scenario S4).
@@ -369,12 +401,18 @@ model Payment {
   amountUsd Int // cents
   provider  String        @default("MOCK")
   status    PaymentStatus @default(PENDING)
+  // Phase 4: real-gateway correlation — the Zarinpal "authority" token while
+  // PENDING, the gateway receipt id (refId) once PAID. Mock payments leave
+  // both NULL.
+  providerRef String?
+  receiptRef  String?
   createdAt DateTime      @default(now())
 
   user User @relation(fields: [userId], references: [id])
   plan Plan @relation(fields: [planId], references: [id])
 
   @@index([userId])
+  @@index([providerRef])
 }
 
 model Showcase {
@@ -428,8 +466,78 @@ model SupportTicket {
   @@index([userId])
 }
 
-// AI-proposed change plans (chat edits). Applied via the versioning service so
-// every apply lands as a CHAT_APPLY version.
+// Phase 4 (roadmap): custom domains connected by owners. Verification is a
+// DNS TXT record `_siteforge.<domain>` containing `verificationToken` — the
+// same token model Let's Encrypt-style ACME challengers use, but read-only
+// (we only ever LOOK UP DNS; the platform never needs to write DNS).
+// SSL issuance itself stays at the reverse-proxy layer (Plesk/Let's Encrypt)
+// — see docs/RUNBOOK.md, "Custom domains".
+model SiteDomain {
+  id                String       @id @default(cuid())
+  siteId            String
+  // lowercase, host-only (no scheme/port/path) — routing matches on it
+  domain            String       @unique
+  status            DomainStatus @default(PENDING)
+  verificationToken String
+  verifiedAt        DateTime?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime     @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+}
+
+// Phase 4: per-site visitor analytics (owner-facing stats page).
+// One row per public page view. Preview and dashboard views are NEVER logged —
+// only the public routes (/s/..., subdomains, custom domains) record views.
+model PageView {
+  id        String   @id @default(cuid())
+  siteId    String
+  path      String
+  // Referrer host only (privacy: we drop the full URL/query)
+  referrer  String?
+  host      String?
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, createdAt])
+}
+
+// Phase 5 slice: contact-form submissions from PUBLISHED sites. The contact
+// section renders a real form on public routes only; messages land here and
+// the owner reads them in the dashboard. No SiteSpec change — the form is a
+// platform-level behavior, not part of the contract.
+model FormSubmission {
+  id        String   @id @default(cuid())
+  siteId    String
+  pageSlug  String?
+  name      String
+  email     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, createdAt])
+}
+
+// Phase 4 (roadmap): abuse reporting for the public hosting surface.
+// Anyone can report a published site; admins triage in /admin/reports and can
+// unpublish the site with one click.
+model AbuseReport {
+  id        String   @id @default(cuid())
+  url       String
+  email     String?
+  details   String
+  status    String   @default("OPEN") // OPEN | REVIEWED
+  action    String? // e.g. "unpublished" | "dismissed"
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+}
 model ChangePlan {
   id        String           @id @default(cuid())
   siteId    String

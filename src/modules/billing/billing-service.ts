@@ -1,7 +1,8 @@
-// Billing module — plans, subscriptions and mock payments.
+// Billing module — plans, subscriptions and payments (mock + real gateway).
 
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/utils";
+import type { PrismaClient } from "@prisma/client";
 
 export async function listPlans() {
   return db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } });
@@ -67,6 +68,25 @@ export type CheckoutResult = {
   subscription: { id: string; planId: string };
 };
 
+/**
+ * Shared activation used by BOTH the mock checkout and the real gateway
+ * (payment-gateway.ts): cancel prior ACTIVE subscriptions, start the new one
+ * with a 30-day period.
+ */
+export async function activateSubscription(
+  tx: Pick<PrismaClient, "subscription">,
+  userId: string,
+  planId: string
+) {
+  await tx.subscription.updateMany({
+    where: { userId, status: "ACTIVE" },
+    data: { status: "CANCELED" },
+  });
+  return tx.subscription.create({
+    data: { userId, planId, status: "ACTIVE", currentPeriodEnd: addDays(new Date(), 30) },
+  });
+}
+
 /** Mock checkout: creates a PAID Payment and an ACTIVE Subscription. */
 export async function mockCheckout(
   userId: string,
@@ -86,20 +106,7 @@ export async function mockCheckout(
       },
     });
 
-    // Cancel any previous active subscriptions, then start the new one.
-    await tx.subscription.updateMany({
-      where: { userId, status: "ACTIVE" },
-      data: { status: "CANCELED" },
-    });
-
-    const subscription = await tx.subscription.create({
-      data: {
-        userId,
-        planId: plan.id,
-        status: "ACTIVE",
-        currentPeriodEnd: addDays(new Date(), 30),
-      },
-    });
+    const subscription = await activateSubscription(tx, userId, plan.id);
 
     return {
       payment: { id: payment.id, status: payment.status },
