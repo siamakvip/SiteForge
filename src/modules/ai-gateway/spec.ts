@@ -1,7 +1,11 @@
 // SiteSpec — the permanent, portable JSON contract for SiteForge sites.
 // Full documentation: agent-ctx/SITESPEC.md
+// SiteLocale + its validation live in src/i18n/locales.ts (single source of
+// truth for every locale the platform can serve, including future ar/fr/es).
 
-export type SiteLocale = "en" | "fa";
+import { isSiteLocale, type SiteLocale } from "@/i18n/locales";
+
+export type { SiteLocale };
 
 export type SiteSpecSectionType =
   | "hero"
@@ -286,7 +290,7 @@ export function sanitizeSpec(raw: unknown): SiteSpec | null {
   if (!Array.isArray(raw.pages) || raw.pages.length === 0) return null;
 
   const colors = isRecord(brand.colors) ? brand.colors : {};
-  const locale: SiteLocale = raw.locale === "fa" ? "fa" : "en";
+  const locale: SiteLocale = isSiteLocale(raw.locale) ? raw.locale : "en";
   const theme: "dark" | "light" = brand.theme === "light" ? "light" : "dark";
 
   const pages: SiteSpecPage[] = [];

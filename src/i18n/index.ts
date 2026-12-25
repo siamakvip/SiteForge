@@ -4,22 +4,26 @@
 import { cookies } from "next/headers";
 import { en, type TranslationKey } from "./en";
 import { fa } from "./fa";
+import { DEFAULT_LOCALE, ENABLED_LOCALE_CODES, localeDir, type SiteLocale } from "./locales";
 
 const dictionaries = { en, fa } as const;
 
-export type Locale = "en" | "fa";
+export type Locale = SiteLocale;
 
 export async function getLocale(): Promise<Locale> {
   const store = await cookies();
-  return store.get("sf_locale")?.value === "fa" ? "fa" : "en";
+  const value = store.get("sf_locale")?.value;
+  return ENABLED_LOCALE_CODES.includes(value as Locale) && value
+    ? (value as Locale)
+    : DEFAULT_LOCALE;
 }
 
 export async function getT() {
   const locale = await getLocale();
-  const dict = dictionaries[locale];
+  const dict = dictionaries[locale] ?? dictionaries.en;
   return {
     locale,
-    dir: (locale === "fa" ? "rtl" : "ltr") as "rtl" | "ltr",
+    dir: localeDir(locale),
     t: (key: TranslationKey) => dict[key] ?? en[key] ?? key,
   };
 }

@@ -23,6 +23,7 @@
 
 import type { SiteLocale, SiteSpec, SiteSpecColors, SiteSpecDesign, SiteSpecPageSeo } from "./spec";
 import { DEFAULT_DESIGN, hexColor } from "./spec";
+import { isSiteLocale } from "@/i18n/locales";
 
 export const BLUEPRINT_VERSION = 1;
 
@@ -206,7 +207,7 @@ export function sanitizeBlueprint(raw: unknown): SiteBlueprint | null {
   return {
     blueprintVersion: 1,
     engine: raw.engine as BlueprintEngine,
-    locale: raw.locale === "fa" ? "fa" : "en",
+    locale: isSiteLocale(raw.locale) ? raw.locale : "en",
     contentLocales: Array.isArray(raw.contentLocales)
       ? raw.contentLocales.filter((l) => typeof l === "string").slice(0, 4)
       : undefined,

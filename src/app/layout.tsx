@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
 import { getLocale } from "@/i18n";
+import { localeDir } from "@/i18n/locales";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { ToastProvider } from "@/components/ui/toast";
 
@@ -19,7 +20,7 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const locale = await getLocale();
-  const dir = locale === "fa" ? "rtl" : "ltr";
+  const dir = localeDir(locale);
 
   // Umami analytics config is DB-driven; injected when umamiUrl is set.
   const settings = await getSystemSettings().catch(() => null);

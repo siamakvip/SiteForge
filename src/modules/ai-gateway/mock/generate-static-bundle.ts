@@ -13,6 +13,7 @@
 import type { SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import type { SiteSpec, SiteSpecPage, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import { mockAppJs, mockDesignCss } from "@/modules/bundle/tokens-css";
+import { localeDir } from "@/i18n/locales";
 
 export function escapeHtml(v: unknown): string {
   return String(v ?? "")
@@ -202,8 +203,8 @@ function chromeHtml(bp: SiteBlueprint, spec: SiteSpec, active: string): { nav: s
 function pageDocument(bp: SiteBlueprint, spec: SiteSpec, page: SiteSpecPage, active: string): string {
   const { nav, footer } = chromeHtml(bp, spec, active);
   const sections = page.sections.map((s) => sectionHtml(s, bp)).join("\n");
-  const lang = bp.locale === "fa" ? "fa" : "en";
-  const dir = bp.locale === "fa" ? ` dir="rtl"` : "";
+  const lang = bp.locale;
+  const dir = localeDir(bp.locale) === "rtl" ? ` dir="rtl"` : "";
   const seoTitle = page.seo?.title ?? (page.slug === "home" ? `${spec.brand?.name ?? page.title}` : `${page.title} | ${spec.brand?.name ?? ""}`);
   return `<!doctype html>
 <html lang="${lang}"${dir}>
@@ -226,8 +227,8 @@ ${footer}
 }
 
 function placeholderPage(bp: SiteBlueprint, slug: string, brand: string): string {
-  const lang = bp.locale === "fa" ? "fa" : "en";
-  const dir = bp.locale === "fa" ? ` dir="rtl"` : "";
+  const lang = bp.locale;
+  const dir = localeDir(bp.locale) === "rtl" ? ` dir="rtl"` : "";
   const title = bp.pages.find((p) => p.path === slug)?.title ?? slug;
   const bodyText = lang === "fa" ? "این صفحه به‌زودی با محتوای اختصاصی تکمیل می‌شود." : "This page will be filled with dedicated content shortly.";
   return `<!doctype html>

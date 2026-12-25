@@ -10,6 +10,7 @@
 
 import type { SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import type { SiteSpec } from "@/modules/ai-gateway/spec";
+import { localeMeta } from "@/i18n/locales";
 
 export function radiusVarOf(bp: SiteBlueprint): string {
   switch (bp.tokens.design.radius) {
@@ -37,20 +38,22 @@ export function padVarOf(bp: SiteBlueprint): { y: string; yLg: string } {
 export function cssVariableBlock(bp: SiteBlueprint): string {
   const c = bp.tokens.palette;
   const pad = padVarOf(bp);
+  // Locale-specific font comes from the locale registry (fa → Vazirmatn now;
+  // any future RTL locale like ar gets its own stack without touching this
+  // file). Empty siteFont (latin locales) falls through to the design tokens.
+  const localeFont = localeMeta(bp.locale)?.siteFont;
   const fontBody =
-    bp.locale === "fa"
-      ? `"Vazirmatn", ui-sans-serif, system-ui, sans-serif`
-      : bp.tokens.font === "classic"
-        ? `"Georgia", "Lora", "Times New Roman", serif`
-        : `"Inter", ui-sans-serif, system-ui, sans-serif`;
+    localeFont ||
+    (bp.tokens.font === "classic"
+      ? `"Georgia", "Lora", "Times New Roman", serif`
+      : `"Inter", ui-sans-serif, system-ui, sans-serif`);
   const fontHeading =
-    bp.locale === "fa"
-      ? `"Vazirmatn", ui-sans-serif, system-ui, sans-serif`
-      : bp.tokens.font === "classic"
-        ? `"Lora", "Georgia", serif`
-        : bp.tokens.font === "elegant"
-          ? `"Playfair Display", "Georgia", serif`
-          : `"Inter", ui-sans-serif, system-ui, sans-serif`;
+    localeFont ||
+    (bp.tokens.font === "classic"
+      ? `"Lora", "Georgia", serif`
+      : bp.tokens.font === "elegant"
+        ? `"Playfair Display", "Georgia", serif`
+        : `"Inter", ui-sans-serif, system-ui, sans-serif`);
   return [
     `:root{`,
     `--sf-primary:${c.primary};`,
@@ -134,7 +137,7 @@ a{color:var(--sf-primary)}
 .sf-hero{padding:var(--sf-pad-y-lg) 0;text-align:${align};background:
   radial-gradient(60% 80% at 80% 10%,color-mix(in srgb,var(--sf-primary) 22%,transparent),transparent),
   radial-gradient(50% 70% at 10% 90%,color-mix(in srgb,var(--sf-secondary) 18%,transparent),transparent)}
-.sf-hero h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:${bp.locale === "fa" ? "800" : bp.tokens.font === "elegant" ? "600" : "800"}}
+.sf-hero h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:${localeMeta(bp.locale)?.dir === "rtl" ? "800" : bp.tokens.font === "elegant" ? "600" : "800"}}
 .sf-hero p{color:var(--sf-muted);font-size:1.1rem;max-width:60ch;margin-inline:${align === "center" ? "auto" : "0"}}
 .sf-hero-actions{display:flex;gap:12px;justify-content:${align === "center" ? "center" : "flex-start"};flex-wrap:wrap;margin-top:24px}
 .sf-badge{display:inline-block;padding:.3em .8em;border-radius:999px;border:1px solid color-mix(in srgb,var(--sf-primary) 45%,transparent);color:var(--sf-primary);font-size:.8rem;margin:4px 4px 0 0}
