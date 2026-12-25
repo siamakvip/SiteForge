@@ -25,6 +25,8 @@ function friendlyError(code: string | undefined): TranslationKey | null {
       return "build.errQuota";
     case "AI_OUTPUT_INVALID":
       return "build.errAiInvalid";
+    case "AI_PROVIDER_FAILED":
+      return "build.errAiProvider";
     case "SITE_HAS_NO_SPEC":
       return "build.errNoSpec";
     case "BUILD_IN_PROGRESS":

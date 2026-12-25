@@ -5,14 +5,20 @@
 // Failure policy (do not regress):
 // - No real API configured  → mock generator.
 // - Real API fails at network/HTTP level (timeout, 5xx, DNS, non-JSON HTTP
-//   envelope) → mock fallback (same as before).
+//   envelope) → mock fallback (same as before). The provider's own error body
+//   is logged (server logs) and carried as a compact hint in the AiApiError.
+// - Real API fails AND the kill-switch is on → AiProviderFailedError
+//   ("AI_PROVIDER_FAILED", HTTP 502, job-level transient retry). NEVER the
+//   "no real AI provider is configured" message — that would be factually
+//   wrong when a provider is configured but down.
 // - Real API responds but the output cannot be parsed into a valid spec/diff
 //   → AiOutputInvalidError ("AI_OUTPUT_INVALID", HTTP 502). NEVER a silent
 //   mock fallback — users pay for the real model and must not be charged
 //   mock results.
 // - Mock generation never consumes the monthly quota (quota.ts ignores
 //   provider="mock" ledger rows) and is refused entirely when the admin
-//   kill-switch is on (MockDisabledError, "AI_MOCK_DISABLED", HTTP 503).
+//   kill-switch is on AND no real provider is configured (MockDisabledError,
+//   "AI_MOCK_DISABLED", HTTP 503).
 // - Quota errors always propagate.
 
 import { db } from "@/lib/db";
@@ -26,13 +32,13 @@ import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
-import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
+import { AiApiError, AiOutputInvalidError, MockDisabledError, AiProviderFailedError } from "./errors";
 import { effectiveMaxTokens, MAX_OUTPUT_TOKENS_HARD_CAP } from "./token-budget";
 import { widgetSlotPromptSection } from "@/widgets/registry";
 import { log } from "@/lib/logger";
 
 export { QuotaExceededError };
-export { AiApiError, AiOutputInvalidError, MockDisabledError };
+export { AiApiError, AiOutputInvalidError, MockDisabledError, AiProviderFailedError };
 export { extractJson, effectiveMaxTokens };
 export { generateSiteSpec, planRevision, planContentType };
 export * from "./blueprint";
@@ -139,7 +145,31 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new AiApiError(`AI API responded ${res.status}`);
+      // Read the provider's own error body — it is the single most useful
+      // diagnostic (e.g. "no providers available for this model", quota
+      // exhaustion, relay overload) and was previously discarded, which made
+      // incidents like a persistent HTTP 503 undiagnosable from the logs.
+      let bodyHead = "";
+      try {
+        bodyHead = (await res.text()).slice(0, 300).replace(/\s+/g, " ").trim();
+      } catch {
+        bodyHead = "";
+      }
+      if (bodyHead) {
+        // Server logs only — never rendered to end users unfiltered.
+        log.error("ai-gateway", "AI API responded with an error", {
+          purpose: args.purpose,
+          httpStatus: res.status,
+          baseUrl: base,
+          model: settings.aiModel,
+          durationMs: Date.now() - startedAt,
+          bodyHead,
+        });
+      }
+      // The compact hint travels with the error into the job log / kill-switch
+      // failure message. Provider bodies never echo our credentials.
+      const hint = bodyHead ? ` — ${bodyHead.slice(0, 160)}` : "";
+      throw new AiApiError(`AI API responded ${res.status}${hint}`, res.status);
     }
     // Read the body as text first so a non-JSON envelope (HTML error page,
     // plain text…) can be logged for the server without double-reading.
@@ -250,10 +280,24 @@ async function realOutputOrThrow<T>(
   } catch (e) {
     if (e instanceof QuotaExceededError) throw e;
     if (e instanceof AiOutputInvalidError) throw e;
+    const cause = e instanceof Error ? e.message : String(e);
+    // Kill-switch on + real call failed → the accurate error is "the provider
+    // failed", NOT MockDisabledError's "no real AI provider is configured"
+    // (a provider IS configured — that is exactly why the real call happened).
+    // Production incident 2026-12-25: a provider that answers HTTP 503 to
+    // every completion produced "AI_MOCK_DISABLED: no real AI provider is
+    // configured", which sent the admin chasing the wrong cause.
+    try {
+      const s = await getSystemSettings();
+      if (s?.aiMockDisabled) throw new AiProviderFailedError(cause);
+    } catch (inner) {
+      if (inner instanceof AiProviderFailedError) throw inner;
+      // settings read failed — fall through to the legacy mock-fallback path
+    }
     // AiApiError (or unexpected transport failure) → mock fallback downstream.
     log.warn("ai-gateway", "real API call failed — using mock fallback", {
       purpose,
-      error: e instanceof Error ? e.message : String(e),
+      error: cause,
     });
     return null;
   }

@@ -18,6 +18,7 @@
     "worker": "tsx scripts/worker.ts",
     "smoke:versioning": "tsx scripts/smoke-versioning.ts",
     "smoke:mock": "tsx scripts/smoke-mock-kill-switch.ts",
+    "smoke:p503": "tsx scripts/smoke-provider-503.ts",
     "smoke:phase1": "node scripts/e2e-phase1.mjs",
     "smoke:phase2": "node scripts/e2e-phase2.mjs",
     "smoke:phase3": "tsx scripts/e2e-phase3.mjs",

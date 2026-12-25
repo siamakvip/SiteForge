@@ -233,6 +233,10 @@ export function PlanProgress({
                 {t("quota.upgradeNow")}
               </Link>
             </div>
+          ) : failedCode === "AI_PROVIDER_FAILED" ? (
+            <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {t("planjob.aiProviderFailed")}
+            </div>
           ) : failedCode === "AI_OUTPUT_INVALID" ? (
             <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-300">
               {t("planjob.aiInvalid")}

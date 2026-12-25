@@ -23,7 +23,7 @@ import { log } from "@/lib/logger";
 import type { Prisma, BuildJob as BuildJobRow } from "@/generated/prisma/client";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { gatewayPlan, QuotaExceededError } from "@/modules/ai-gateway";
-import { AiOutputInvalidError } from "@/modules/ai-gateway/errors";
+import { AiOutputInvalidError, AiProviderFailedError } from "@/modules/ai-gateway/errors";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import { deriveBlueprint } from "@/modules/ai-gateway/blueprint";
@@ -40,7 +40,7 @@ export const PLAN_PHASES: { key: string; label: string }[] = [
 ];
 
 /** Machine-readable failure codes stored in resultJson.error. */
-export type PlanJobErrorCode = "QUOTA_EXCEEDED" | "AI_OUTPUT_INVALID" | "PAGES_COVERAGE_FAILED" | "GENERIC";
+export type PlanJobErrorCode = "QUOTA_EXCEEDED" | "AI_OUTPUT_INVALID" | "AI_PROVIDER_FAILED" | "PAGES_COVERAGE_FAILED" | "GENERIC";
 
 // Jsonb columns arrive already parsed — just validate the shape.
 function readPhases(job: { phasesJson: unknown }): BuildPhase[] {
@@ -106,6 +106,11 @@ registerJobExecutor("PLAN", {
     let message = e instanceof Error ? e.message : "Unknown planning error";
     if (e instanceof QuotaExceededError) {
       code = "QUOTA_EXCEEDED";
+    } else if (e instanceof AiProviderFailedError) {
+      // Provider configured but the call failed (5xx/timeout) while the mock
+      // kill-switch is on — keep the provider's own hint in the message.
+      code = "AI_PROVIDER_FAILED";
+      message = e.message;
     } else if (e instanceof AiOutputInvalidError) {
       code = "AI_OUTPUT_INVALID";
       message = e.message;

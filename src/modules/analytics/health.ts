@@ -40,7 +40,11 @@ export async function runHealthChecks(): Promise<HealthCheck[]> {
         key: "ai",
         label: "AI API",
         status: res.ok ? "ok" : "warn",
-        detail: `GET ${settings.aiBaseUrl}/models → HTTP ${res.status} · model: ${settings.aiModel}`,
+        // Incident 2026-12-25: /models answered 200 while POST /chat/completions
+        // failed with 503 on every plan — this probe alone is NOT proof that
+        // generation works. The definitive test is admin Settings →
+        // "Test connection (real completion)".
+        detail: `GET ${settings.aiBaseUrl}/models → HTTP ${res.status} · model: ${settings.aiModel} (models endpoint only — use Settings → Test connection to probe a real completion)`,
       });
     } catch {
       checks.push({

@@ -6,7 +6,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { AiApiError, AiOutputInvalidError, MockDisabledError } from "../../src/modules/ai-gateway/errors";
+import { AiApiError, AiOutputInvalidError, AiProviderFailedError, MockDisabledError } from "../../src/modules/ai-gateway/errors";
 import { QuotaExceededError } from "../../src/modules/ai-gateway/quota";
 import {
   isTransientJobError,
@@ -19,6 +19,13 @@ describe("isTransientJobError", () => {
   it("classifies gateway transport errors as transient", () => {
     assert.equal(isTransientJobError(new AiApiError("AI API responded 502")), true);
     assert.equal(isTransientJobError(new AiApiError("AI API returned a non-JSON response (HTTP 502)")), true);
+    assert.equal(isTransientJobError(new AiApiError("AI API responded 503 — provider overloaded", 503)), true);
+  });
+
+  it("classifies AI_PROVIDER_FAILED (provider down + kill-switch on) as transient", () => {
+    // Incident 2026-12-25: a provider answering 503 to every completion must
+    // be retried with backoff, not fail the job on the first attempt.
+    assert.equal(isTransientJobError(new AiProviderFailedError("AI API responded 503")), true);
   });
 
   it("classifies raw network failures as transient", () => {

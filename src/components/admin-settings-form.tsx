@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,28 @@ type SettingsPayload = {
   smtpFrom: string;
   smtpSecure: boolean;
 };
+
+type AiProbeResult = {
+  ok_probe?: boolean;
+  baseUrl?: string;
+  host?: string;
+  model?: string;
+  models?: { ok: boolean; httpStatus?: number; latencyMs?: number; bodyHead?: string; error?: string };
+  chat?: { ok: boolean; httpStatus?: number; latencyMs?: number; bodyHead?: string; error?: string };
+  error?: string;
+};
+
+/** Short hint for the most common completion-probe failure shapes. */
+function probeHint(chat: NonNullable<AiProbeResult["chat"]>): string | null {
+  const s = chat.httpStatus ?? 0;
+  if (chat.error) return "The endpoint was unreachable at the network level (DNS / connection refused / timeout).";
+  if (s === 401 || s === 403) return "Authentication rejected — check the API key (and whether the provider needs a different key scope).";
+  if (s === 404) return "Endpoint not found — the base URL is probably missing the /v1 segment (OpenAI-compatible APIs expect https://host/v1).";
+  if (s === 400 || s === 422) return "The request was rejected — the model name is likely not available on this provider.";
+  if (s === 402 || s === 429) return "Quota / rate limit at the provider — check credit balance and plan limits.";
+  if (s >= 500) return "The provider's completion backend is failing (its own outage/overload) — the error body above is from the provider itself. /models can still work while completions fail.";
+  return null;
+}
 
 const empty: SettingsPayload = {
   aiBaseUrl: "",
@@ -62,6 +84,28 @@ export function AdminSettingsForm() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [probe, setProbe] = useState<AiProbeResult | null>(null);
+
+  async function testAi() {
+    setTesting(true);
+    setProbe(null);
+    try {
+      // Tests the SAVED values (server-side) — save first if the admin just
+      // edited fields; the button label says so.
+      const res = await fetch("/api/admin/settings/test-ai", { method: "POST" });
+      const data = (await res.json().catch(() => null)) as (AiProbeResult & { error?: string }) | null;
+      if (res.ok && data) {
+        setProbe(data);
+      } else {
+        setProbe({ error: data?.error || `Probe failed (HTTP ${res.status}).` });
+      }
+    } catch {
+      setProbe({ error: "Probe request failed — network error." });
+    } finally {
+      setTesting(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -232,6 +276,69 @@ export function AdminSettingsForm() {
             </span>
           </span>
         </label>
+
+        {/* Live provider probe — runs BOTH GET /models (what the Health page
+            checks) and a minimal POST /chat/completions (what plan/build
+            actually call) against the SAVED settings and shows the provider's
+            own response bodies. */}
+        <div className="mt-5 border-t border-line pt-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => void testAi()} disabled={testing}>
+              {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {testing ? "Testing…" : "Test connection (real completion)"}
+            </Button>
+            <span className="text-xs text-slate-500">
+              Probes the saved provider with a real 8-token completion — shows the provider&apos;s own error body when it fails.
+            </span>
+          </div>
+
+          {probe ? (
+            <div className="mt-4 space-y-3">
+              {probe.error ? (
+                <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-300">{probe.error}</div>
+              ) : (
+                <>
+                  <div
+                    className={cn(
+                      "rounded-xl border px-4 py-3 text-sm",
+                      probe.chat?.ok
+                        ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
+                        : "border-red-500/25 bg-red-500/10 text-red-300"
+                    )}
+                  >
+                    <p className="flex items-center gap-2 font-semibold">
+                      {probe.chat?.ok ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                      POST /chat/completions — {probe.chat?.ok ? "OK" : "FAILED"}
+                      {typeof probe.chat?.httpStatus === "number" ? ` · HTTP ${probe.chat.httpStatus}` : ""}
+                      {typeof probe.chat?.latencyMs === "number" ? ` · ${probe.chat.latencyMs} ms` : ""}
+                    </p>
+                    {probe.chat?.bodyHead ? (
+                      <p className="mt-2 break-words font-mono text-xs text-slate-300">{probe.chat.bodyHead}</p>
+                    ) : null}
+                    {probe.chat && !probe.chat.ok && probeHint(probe.chat) ? (
+                      <p className="mt-2 text-xs text-amber-200/90">Hint: {probeHint(probe.chat)}</p>
+                    ) : null}
+                  </div>
+                  <div className="rounded-xl border border-line px-4 py-3 text-xs text-slate-400">
+                    <p className="flex items-center gap-2">
+                      GET /models —{" "}
+                      {probe.models?.ok ? (
+                        <span className="text-emerald-300">OK · HTTP {probe.models.httpStatus} · {probe.models.latencyMs} ms</span>
+                      ) : (
+                        <span className="text-amber-300">
+                          FAILED · {probe.models?.httpStatus ? `HTTP ${probe.models.httpStatus}` : probe.models?.error || "no response"}
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-1 text-slate-500">
+                      This is the endpoint the admin Health page probes — it can answer 200 while completions still fail.
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Images (Phase 2) */}

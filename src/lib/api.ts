@@ -43,6 +43,9 @@ const STATUS_BY_ERROR: Record<string, number> = {
   AI_OUTPUT_INVALID: 502,
   // Mock kill-switch active and no real AI provider configured (Phase 0).
   AI_MOCK_DISABLED: 503,
+  // Real provider configured but the call failed while the kill-switch is on
+  // (provider outage/5xx). Retried at the job level with backoff.
+  AI_PROVIDER_FAILED: 502,
   // Spec version lock (Phase 2): a ChangePlan is PENDING — content-manager
   // saves and version restores must wait until it is applied/discarded,
   // otherwise the plan's ops (computed against the older spec) would clobber

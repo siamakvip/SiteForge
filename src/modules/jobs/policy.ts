@@ -42,7 +42,13 @@ export function isTransientJobError(e: unknown): boolean {
   if (e instanceof Error) {
     // The gateway's transport-error class (timeout, 5xx, DNS, non-JSON envelope).
     if (e.name === "AiApiError") return true;
-    if (typeof (e as { code?: unknown }).code === "string") return false; // coded errors are classified
+    if (typeof (e as { code?: unknown }).code === "string") {
+      // Provider failed while the mock kill-switch is on: the provider itself
+      // is the transient part (outage/overload), so retry with backoff instead
+      // of failing the job on the first 503 (incident 2026-12-25).
+      if ((e as { code?: unknown }).code === "AI_PROVIDER_FAILED") return true;
+      return false; // other coded errors are classified
+    }
     const msg = e.message;
     if (DETERMINISTIC_CODES.has(msg)) return false;
     return TRANSIENT_PATTERNS.some((p) => msg.includes(p));
