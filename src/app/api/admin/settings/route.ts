@@ -33,6 +33,10 @@ export async function PUT(req: NextRequest) {
     imageProvider?: string | null;
     imageModel?: string | null;
     maxImagesPerBuild?: number;
+    paymentProvider?: string;
+    zarinpalMerchantId?: string | null;
+    zarinpalSandbox?: boolean;
+    rialPerUsd?: number | null;
   } | null;
 
   if (!body) return bad("Invalid payload.");
@@ -60,6 +64,10 @@ async function updateSettings(body: {
   imageProvider?: string | null;
   imageModel?: string | null;
   maxImagesPerBuild?: number;
+  paymentProvider?: string;
+  zarinpalMerchantId?: string | null;
+  zarinpalSandbox?: boolean;
+  rialPerUsd?: number | null;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
@@ -81,6 +89,16 @@ async function updateSettings(body: {
       ? Math.min(200, Math.floor(body.maxImagesPerBuild))
       : 24;
 
+  // Payments (Phase 4) — provider whitelist; zarinpal needs merchant + rate,
+  // but storing an incomplete config is fine: checkout then fails with
+  // PAYMENT_NOT_CONFIGURED (the gateway never guesses a rate).
+  const paymentProvider = body.paymentProvider === "zarinpal" ? "zarinpal" : "mock";
+  const merchant = (body.zarinpalMerchantId ?? "").trim() || null;
+  const rialPerUsd =
+    typeof body.rialPerUsd === "number" && Number.isFinite(body.rialPerUsd) && body.rialPerUsd > 0
+      ? Math.floor(body.rialPerUsd)
+      : null;
+
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
     aiApiKey: body.aiApiKey ?? null,
@@ -94,5 +112,9 @@ async function updateSettings(body: {
     imageProvider,
     imageModel: body.imageModel ?? null,
     maxImagesPerBuild: maxImages,
+    paymentProvider,
+    zarinpalMerchantId: merchant,
+    zarinpalSandbox: body.zarinpalSandbox ?? true,
+    rialPerUsd,
   });
 }

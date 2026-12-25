@@ -187,3 +187,75 @@ key, so S4 is fully testable in mock mode.
 - A broken image icon or a failed page render when the image service is down.
 - Images disappearing after a server restart (expiring/relative temp links).
 - A save succeeding silently while a plan is pending (lock bypassed).
+
+---
+
+## S5 — publishing ("publish → public URL → found → paid → reported")
+
+**Goal:** the owner can take a finished site live with one click; the public
+web sees a complete, SEO-valid site with no login; a custom domain can be
+verified and served; a real payment activates a plan; abuse reporting and
+per-site analytics exist before the platform scales publicly.
+
+Publishing mechanics are covered by `npm run smoke:phase4`
+(`scripts/e2e-phase4.mjs`, 42 checks). This scenario is the human walk-through
+on top of it.
+
+### Steps
+
+1. Log in as a normal user, finish a site through the wizard + build until it
+   is READY. Dashboard → Sites → the site row now shows **Publish**; open it.
+2. On the Publish page press **Publish site**:
+   - the badge flips to **Live** and the public URLs appear
+     (`/s/{slug}` always; the subdomain URL when `PLATFORM_ROOT_HOST` is set);
+   - copy the path URL and open it in a **private browser window** (no
+     session): the full site renders, navigation works, no chat/preview
+     chrome, a small "Report this site" link sits at the bottom.
+3. SEO check (SEO tool or view-source): per-page `<title>`/description/OG
+   tags, `rel=canonical`; platform `/sitemap.xml` lists the site;
+   `/robots.txt` allows `/s/` but disallows `/dashboard`, `/admin`,
+   `/preview`, `/api`.
+4. Privacy check: **unpublish** → the public URL and the preview surface both
+   404 anonymously; re-publish → they come back.
+5. Custom domain: add a domain you control → create the shown
+   `TXT _siteforge.<domain>` record → **Verify** turns it green (Verified) →
+   point DNS at the server → after ops SSL issuance the domain serves the
+   site (see docs/PUBLISHING.md §3). Wrong/missing TXT → Verify reports
+   FAILED with a clear message, nothing crashes.
+6. Analytics: open the public site in a normal window, then Dashboard →
+   Analytics: the view appears within the 7/14/30-day chart, top pages list
+   the path, a Google referrer shows as host `google.com` (no full URL).
+7. Payments (admin sets the provider first):
+   - provider **mock** → buying Starter activates instantly, Cancel stops it;
+   - provider **zarinpal** without merchant/rate → checkout fails with a
+     clear "not configured" message (never a made-up charge);
+   - provider **zarinpal** + sandbox credentials → the browser redirects to
+     the sandbox gateway, paying flips the plan; a canceled gateway payment
+     returns to the dashboard with a failure message and no activation.
+8. Abuse: on the public site use "Report this site" → Admin → Reports shows
+   it → **Unpublish site** → the public URL 404s immediately; the owner still
+   sees the site in their dashboard.
+
+### Pass criteria
+
+- The whole journey (register → publish) is doable without team help; the
+  public URL requires no session anywhere.
+- An unpublished or failed site can never be published (clear error), and a
+  published site can always be taken offline (owner or admin).
+- sitemap/robots/OG/canonical are correct per page for both platform and
+  site-host surfaces.
+- Domain verification is read-only DNS with a clear UI; a wrong record never
+  marks the domain verified.
+- Payment activation, cancellation and the not-configured guard behave as
+  described; no checkout succeeds without explicit credentials.
+- Reports reach the admin queue and unpublish works instantly.
+
+### Fail signals
+
+- The public URL 404s while the badge says Live (or the reverse).
+- Preview/chat chrome leaking onto the public site.
+- `sitemap.xml` listing draft/deleted sites or a wrong origin.
+- A checkout succeeding with an invented exchange rate or missing merchant.
+- A domain flipping to VERIFIED without the TXT record matching the token.
+- A report form that always fails, or an admin unpublish that leaves the
+  site online.

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Settings,
   Users,
+  Flag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/logo";
@@ -31,6 +32,7 @@ const icons = {
   activity: Activity,
   refresh: RefreshCw,
   ticket: LifeBuoy,
+  flag: Flag,
 } as const;
 
 export type NavItem = { href: string; label: string; icon: keyof typeof icons };

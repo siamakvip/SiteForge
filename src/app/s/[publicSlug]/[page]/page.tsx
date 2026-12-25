@@ -9,6 +9,7 @@ import {
   buildPublicMetadata,
   loadPublicSiteBySlug,
 } from "@/modules/publish/public-view";
+import { getT } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export default async function PublicSubPage({ params }: Props) {
   const site = await loadPublicSiteBySlug(decodeURIComponent(publicSlug));
   if (!site?.publicSlug) notFound();
   const base = await absoluteBaseUrl();
+  const { locale } = await getT();
 
   return (
     <PublicSiteView
@@ -43,6 +45,7 @@ export default async function PublicSubPage({ params }: Props) {
       trackPath={`/${decodeURIComponent(page)}`}
       canonicalUrl={`${base}/s/${site.publicSlug}/${page}`}
       absoluteBase={base}
+      locale={locale}
     />
   );
 }

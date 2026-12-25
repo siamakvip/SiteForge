@@ -16,23 +16,24 @@ export async function POST(req: NextRequest) {
     hp?: string;
   } | null;
 
-  const okShape =
-    body &&
-    typeof body.publicSlug === "string" &&
-    typeof body.name === "string" &&
-    typeof body.email === "string" &&
-    typeof body.message === "string" &&
-    body.name.trim().length > 0 &&
-    body.name.length <= 120 &&
-    /.+@.+\..+/.test(body.email) &&
-    body.email.length <= 200 &&
-    body.message.trim().length > 0 &&
-    body.message.length <= 4000;
-
-  if (!okShape) return new Response(null, { status: 204 });
+  if (
+    !body ||
+    typeof body.publicSlug !== "string" ||
+    typeof body.name !== "string" ||
+    typeof body.email !== "string" ||
+    typeof body.message !== "string" ||
+    body.name.trim().length === 0 ||
+    body.name.length > 120 ||
+    !/.+@.+\..+/.test(body.email) ||
+    body.email.length > 200 ||
+    body.message.trim().length === 0 ||
+    body.message.length > 4000
+  ) {
+    return new Response(null, { status: 204 });
+  }
 
   const site = await db.site.findUnique({
-    where: { publicSlug: body!.publicSlug },
+    where: { publicSlug: body.publicSlug },
     select: { id: true, published: true, status: true },
   });
   if (!site || !site.published || site.status === "DELETED") {
@@ -40,17 +41,17 @@ export async function POST(req: NextRequest) {
   }
 
   // Honeypot: pretend success, store nothing.
-  if (typeof body!.hp === "string" && body!.hp.length > 0) {
+  if (typeof body.hp === "string" && body.hp.length > 0) {
     return new Response(null, { status: 204 });
   }
 
   await db.formSubmission.create({
     data: {
       siteId: site.id,
-      pageSlug: typeof body!.pageSlug === "string" ? body!.pageSlug.slice(0, 120) : null,
-      name: body!.name.trim(),
-      email: body!.email.trim(),
-      message: body!.message.trim(),
+      pageSlug: typeof body.pageSlug === "string" ? body.pageSlug.slice(0, 120) : null,
+      name: body.name.trim(),
+      email: body.email.trim(),
+      message: body.message.trim(),
     },
   });
   return new Response(null, { status: 204 });

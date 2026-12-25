@@ -28,6 +28,12 @@ export type SystemSettings = {
   imageProvider: string;
   imageModel: string | null;
   maxImagesPerBuild: number;
+  /** Payments (Phase 4): "mock" | "zarinpal" — see billing/payment-gateway.ts. */
+  paymentProvider: string;
+  zarinpalMerchantId: string | null;
+  zarinpalSandbox: boolean;
+  /** Rials per 1 USD — required for zarinpal; we never invent an exchange rate. */
+  rialPerUsd: number | null;
 };
 
 export async function getSystemSettings() {

@@ -14,6 +14,7 @@ import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
 import { TrackView } from "@/components/track-view";
+import { ReportSiteForm } from "@/components/report-site-form";
 import type { Site } from "@prisma/client";
 
 export async function loadPublicSiteBySlug(publicSlug: string): Promise<Site | null> {
@@ -95,6 +96,7 @@ export type PublicViewInput = {
   trackPath: string; // "/" or "/{page}" — what analytics records
   canonicalUrl: string;
   absoluteBase: string;
+  locale: string; // for the report form
 };
 
 export async function PublicSiteView(input: PublicViewInput) {
@@ -119,6 +121,8 @@ export async function PublicSiteView(input: PublicViewInput) {
       {input.site.publicSlug ? (
         <TrackView publicSlug={input.site.publicSlug} trackPath={input.trackPath} />
       ) : null}
+      {/* Abuse report form — legal safety net for public hosting (Phase 4). */}
+      <ReportSiteForm reportedUrl={input.canonicalUrl} locale={input.locale} />
     </>
   );
 }

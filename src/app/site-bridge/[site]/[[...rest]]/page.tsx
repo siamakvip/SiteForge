@@ -18,6 +18,7 @@ import {
   loadPublicSiteBySlug,
 } from "@/modules/publish/public-view";
 import { loadSiteIdForHost } from "@/modules/publish/domains";
+import { getT } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -95,6 +96,7 @@ export default async function SiteBridgePage({ params }: Props) {
   const platformBase = await absoluteBaseUrl();
   const origin = await canonicalOrigin(resolved);
   const requested = pageParamOf(rest);
+  const { locale } = await getT();
 
   return (
     <PublicSiteView
@@ -104,6 +106,7 @@ export default async function SiteBridgePage({ params }: Props) {
       trackPath={requested === "home" ? "/" : `/${decodeParam(requested)}`}
       canonicalUrl={canonicalUrlOf(origin, rest)}
       absoluteBase={platformBase}
+      locale={locale}
     />
   );
 }

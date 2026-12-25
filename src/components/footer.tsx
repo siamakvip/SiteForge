@@ -25,7 +25,8 @@ export async function SiteFooter() {
           <p className="text-sm font-semibold text-white">{t("footer.company")}</p>
           <ul className="mt-4 space-y-2.5 text-sm text-slate-400">
             <li><span className="cursor-default text-slate-500">{t("footer.contact")} — coming soon</span></li>
-            <li><span className="cursor-default text-slate-500">About — coming soon</span></li>
+            <li><Link className="hover:text-white" href="/legal/terms">{t("footer.terms")}</Link></li>
+            <li><Link className="hover:text-white" href="/legal/privacy">{t("footer.privacy")}</Link></li>
           </ul>
         </div>
         <div>

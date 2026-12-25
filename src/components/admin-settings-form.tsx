@@ -16,11 +16,14 @@ type SettingsPayload = {
   aiTimeoutMs: number;
   umamiUrl: string;
   umamiSiteId: string;
-  mockPayment: boolean;
   aiMockDisabled: boolean;
   imageProvider: string;
   imageModel: string;
   maxImagesPerBuild: number;
+  paymentProvider: string;
+  zarinpalMerchantId: string;
+  zarinpalSandbox: boolean;
+  rialPerUsd: string; // kept as a string in the form; parsed on save
 };
 
 const empty: SettingsPayload = {
@@ -31,11 +34,14 @@ const empty: SettingsPayload = {
   aiTimeoutMs: 120000,
   umamiUrl: "",
   umamiSiteId: "",
-  mockPayment: true,
   aiMockDisabled: false,
   imageProvider: "local",
   imageModel: "",
   maxImagesPerBuild: 24,
+  paymentProvider: "mock",
+  zarinpalMerchantId: "",
+  zarinpalSandbox: true,
+  rialPerUsd: "",
 };
 
 export function AdminSettingsForm() {
@@ -85,11 +91,14 @@ export function AdminSettingsForm() {
           aiTimeoutMs: Number(form.aiTimeoutMs) || 120000,
           umamiUrl: form.umamiUrl || null,
           umamiSiteId: form.umamiSiteId || null,
-          mockPayment: form.mockPayment,
           aiMockDisabled: form.aiMockDisabled,
           imageProvider: form.imageProvider === "openai" ? "openai" : "local",
           imageModel: form.imageModel || null,
           maxImagesPerBuild: Number(form.maxImagesPerBuild) || 24,
+          paymentProvider: form.paymentProvider === "zarinpal" ? "zarinpal" : "mock",
+          zarinpalMerchantId: form.zarinpalMerchantId || null,
+          zarinpalSandbox: form.zarinpalSandbox,
+          rialPerUsd: form.rialPerUsd ? Number(form.rialPerUsd) : null,
         }),
       });
       if (res.ok) {
@@ -271,30 +280,79 @@ export function AdminSettingsForm() {
         </div>
       </div>
 
-      {/* Payments */}
+      {/* Payments (Phase 4) */}
       <div className="rounded-2xl border border-line bg-surface/60 p-6">
         <h2 className="text-base font-semibold text-white">Payments</h2>
-        <label className="mt-4 flex cursor-pointer items-center gap-3">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={form.mockPayment}
-            onClick={() => set("mockPayment", !form.mockPayment)}
-            className={cn(
-              "relative h-6 w-11 rounded-full transition-colors",
-              form.mockPayment ? "bg-emerald-500/70" : "bg-white/10"
-            )}
-          >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
-                form.mockPayment ? "start-[22px]" : "start-0.5"
-              }`}
+        <p className="mt-1 text-xs text-slate-500">
+          Mock checkout activates plans instantly for testing. Zarinpal is the
+          real Iranian gateway (v4 REST) — a merchant ID and the Rial-per-USD
+          rate are required, and checkout fails with a clear error when either
+          is missing (the platform never invents an exchange rate).
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="paymentProvider">Provider</Label>
+            <select
+              id="paymentProvider"
+              value={form.paymentProvider}
+              onChange={(e) => set("paymentProvider", e.target.value)}
+              className="h-10 w-full rounded-xl border border-line bg-white/[0.03] px-3 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25"
+            >
+              <option value="mock">Mock (instant fake checkout)</option>
+              <option value="zarinpal">Zarinpal (real gateway)</option>
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="zarinpalMerchantId">Zarinpal merchant ID</Label>
+            <Input
+              id="zarinpalMerchantId"
+              value={form.zarinpalMerchantId ?? ""}
+              onChange={(e) => set("zarinpalMerchantId", e.target.value)}
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              disabled={form.paymentProvider !== "zarinpal"}
             />
-          </button>
-          <span className="text-sm text-slate-300">
-            Mock payments (checkout creates PAID payments without a real gateway)
-          </span>
-        </label>
+          </div>
+          <div>
+            <Label htmlFor="rialPerUsd">Rials per 1 USD</Label>
+            <Input
+              id="rialPerUsd"
+              type="number"
+              min={1}
+              value={form.rialPerUsd ?? ""}
+              onChange={(e) => set("rialPerUsd", e.target.value)}
+              placeholder="600000"
+              disabled={form.paymentProvider !== "zarinpal"}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Plan prices are stored in USD — this rate converts them at checkout.
+            </p>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 sm:pt-6">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.zarinpalSandbox}
+              disabled={form.paymentProvider !== "zarinpal"}
+              onClick={() => set("zarinpalSandbox", !form.zarinpalSandbox)}
+              className={cn(
+                "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50",
+                form.zarinpalSandbox && form.paymentProvider === "zarinpal" ? "bg-amber-500/70" : "bg-white/10"
+              )}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                  form.zarinpalSandbox && form.paymentProvider === "zarinpal" ? "start-[22px]" : "start-0.5"
+                }`}
+              />
+            </button>
+            <span className="text-sm text-slate-300">
+              Sandbox mode
+              <span className="mt-0.5 block text-xs text-slate-500">
+                Use sandbox.zarinpal.com for safe testing. Turn off only with live credentials.
+              </span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <div className="flex justify-end">
