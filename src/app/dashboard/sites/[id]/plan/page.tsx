@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
 import { PlanActions } from "@/components/plan-actions";
 import { formatNumber } from "@/lib/utils";
 import { hexAlpha } from "@/modules/runtime-engine/helpers";
@@ -16,6 +17,9 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec) notFound();
+  // Blueprint (ENGINE-PIVOT P1): engine/tokens/brief/widgets. Older plans
+  // (pre-pivot) have no blueprintJson — the section simply stays hidden.
+  const blueprint = site.blueprintJson ? sanitizeBlueprint(site.blueprintJson) : null;
 
   const intake = (site.intakeJson && typeof site.intakeJson === "object" && !Array.isArray(site.intakeJson)
     ? site.intakeJson
@@ -61,6 +65,55 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
       </div>
+
+      {/* Blueprint: engine choice + creative brief + widget refs */}
+      {blueprint ? (
+        <div className="rounded-2xl border border-line bg-surface/60">
+          <h2 className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 text-sm font-semibold text-white">
+            {t("plan.engine")}
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                blueprint.engine === "react"
+                  ? "bg-amber-400/15 text-amber-300"
+                  : "bg-emerald-400/15 text-emerald-300"
+              }`}
+            >
+              {blueprint.engine === "react" ? t("plan.engineReact") : t("plan.engineStatic")}
+            </span>
+          </h2>
+          <div className="space-y-4 p-5">
+            <div>
+              <p className="text-xs font-medium text-slate-500">{t("plan.brief")}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-300">{blueprint.brief}</p>
+            </div>
+            {blueprint.widgets.length > 0 ? (
+              <div>
+                <p className="text-xs font-medium text-slate-500">{t("plan.widgets")}</p>
+                <ul className="mt-1.5 flex flex-wrap gap-2">
+                  {blueprint.widgets.map((w) => {
+                    // Closed widget list — map to typed translation keys.
+                    const widgetLabel = {
+                      "contact-form": t("plan.widgetNames.contact-form"),
+                      "newsletter-form": t("plan.widgetNames.newsletter-form"),
+                      slider: t("plan.widgetNames.slider"),
+                      "faq-accordion": t("plan.widgetNames.faq-accordion"),
+                    }[w.widget];
+                    return (
+                      <li
+                        key={w.id}
+                        className="rounded-full border border-line bg-white/5 px-3 py-1 text-xs text-slate-300"
+                      >
+                        {widgetLabel}
+                        <span className="ms-1.5 text-slate-500">/{w.pagePath}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {/* Sitemap tree */}
       <div className="rounded-2xl border border-line bg-surface/60">

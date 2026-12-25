@@ -18,6 +18,7 @@
 import { Prisma, type SiteVersionSource, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import { diffSpecs, type SpecChange } from "./version-diff";
 
 export type VersionSource = SiteVersionSource;
@@ -27,6 +28,9 @@ export type CommitOptions = {
   label?: string;
   changePlanId?: string;
   buildJobId?: string;
+  /** SiteBlueprint snapshot (ENGINE-PIVOT P1) — stored on the version row and
+   *  mirrored to Site.blueprintJson in the same transaction. */
+  blueprint?: SiteBlueprint | null;
   /** Extra site columns persisted in the same transaction (e.g. status). */
   also?: Prisma.SiteUpdateInput;
 };
@@ -63,6 +67,20 @@ export async function commitSpec(
   tx?: TransactionClient
 ): Promise<{ versionNo: number }> {
   const run = async (client: TransactionClient) => {
+    // Blueprint handling (ENGINE-PIVOT P1): opts.blueprint === undefined means
+    // "unchanged" — carry the site's current blueprint forward so later
+    // commits (build, chat apply) keep it in the ledger instead of wiping it.
+    // Explicit null clears it; a blueprint object replaces it.
+    const site = await client.site.findUnique({
+      where: { id: siteId },
+      select: { blueprintJson: true },
+    });
+    const blueprint =
+      opts.blueprint !== undefined
+        ? opts.blueprint
+        : site?.blueprintJson
+          ? sanitizeBlueprint(site.blueprintJson)
+          : null;
     const last = await client.siteVersion.findFirst({
       where: { siteId },
       orderBy: { versionNo: "desc" },
@@ -76,6 +94,7 @@ export async function commitSpec(
           siteId,
           versionNo,
           spec: asJson(spec),
+          blueprint: blueprint ? (blueprint as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           source,
           label: opts.label ?? null,
           changePlanId: opts.changePlanId ?? null,
@@ -85,7 +104,15 @@ export async function commitSpec(
     }
     await client.site.update({
       where: { id: siteId },
-      data: { specJson: asJson(spec), ...opts.also },
+      data: {
+        specJson: asJson(spec),
+        // Write the site column only when the caller expressed an opinion
+        // (undefined = keep whatever is there — e.g. the build pipeline).
+        ...(opts.blueprint !== undefined
+          ? { blueprintJson: opts.blueprint ? (opts.blueprint as unknown as Prisma.InputJsonValue) : Prisma.DbNull }
+          : {}),
+        ...opts.also,
+      },
     });
     return { versionNo };
   };
@@ -167,6 +194,9 @@ export async function restoreVersion(
 
   const spec = sanitizeSpec(target.spec);
   if (!spec) throw new Error("VERSION_SPEC_INVALID");
+  // Restore the blueprint snapshot alongside the spec (null for pre-pivot
+  // versions — the site row follows the version, never the other way round).
+  const blueprint = target.blueprint ? sanitizeBlueprint(target.blueprint) : null;
 
   const last = await db.siteVersion.findFirst({
     where: { siteId },
@@ -178,7 +208,7 @@ export async function restoreVersion(
     return { versionNo: last.versionNo, restoredFrom: versionNo };
   }
 
-  const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}` });
+  const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}`, blueprint });
   return { versionNo: res.versionNo, restoredFrom: versionNo };
 }
 

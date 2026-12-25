@@ -20,6 +20,7 @@ import { getSystemSettings, isRealAiConfigured } from "./config";
 import { assertQuota, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
+import { defaultWidgets, deriveBlueprint, type SiteBlueprint } from "./blueprint";
 import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, BUILD_PAGE_SYSTEM, type RevisionChatMessage } from "./prompts";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
@@ -33,6 +34,7 @@ export { QuotaExceededError };
 export { AiApiError, AiOutputInvalidError, MockDisabledError };
 export { extractJson, effectiveMaxTokens };
 export { generateSiteSpec, planRevision, planContentType };
+export * from "./blueprint";
 export type { Intake };
 export type { SiteSpec, ChangePlanDiff };
 
@@ -292,16 +294,38 @@ async function realOutputOrThrow<T>(
 
 // ---------- purpose-level helpers ----------
 
+/**
+ * PLAN stage output (ENGINE-PIVOT P1): the model returns the transitional
+ * SiteSpec PLUS the blueprint extras (engine / brief / widgets). Both shapes
+ * are accepted for resilience: the enveloped { spec, engine, brief, widgets }
+ * object and a bare spec (then the blueprint extras fall back to defaults).
+ */
+export type PlanResult = { spec: SiteSpec; blueprint: SiteBlueprint };
+
+function planResultFromParsed(parsed: unknown): PlanResult | null {
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "spec" in (parsed as Record<string, unknown>)) {
+    const env = parsed as Record<string, unknown>;
+    const spec = sanitizeSpec(env.spec);
+    if (!spec) return null;
+    return { spec, blueprint: deriveBlueprint(spec, env) };
+  }
+  // Bare spec (legacy shape or mock) — blueprint derived with deterministic
+  // widget defaults so mock and real output have the same shape.
+  const spec = sanitizeSpec(parsed);
+  if (!spec) return null;
+  return { spec, blueprint: deriveBlueprint(spec, { widgets: defaultWidgets(spec) }) };
+}
+
 export async function gatewayPlan(
   userId: string,
   siteId: string | undefined,
   intake: Intake,
   showcaseSpec?: unknown,
   referenceText?: string | null
-): Promise<SiteSpec> {
+): Promise<PlanResult> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
-    const spec = await realOutputOrThrow(
+    const plan = await realOutputOrThrow(
       "plan",
       userId,
       siteId,
@@ -313,9 +337,9 @@ export async function gatewayPlan(
           { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null, referenceText) },
         ],
       },
-      (parsed) => sanitizeSpec(parsed)
+      planResultFromParsed
     );
-    if (spec) return spec;
+    if (plan) return plan;
     // null → transport-level failure; mock fallback below.
   }
   // Mock path (also the transport-failure fallback — forceMock keeps a dead
@@ -329,9 +353,9 @@ export async function gatewayPlan(
     forceMock: true,
   });
   const parsed = extractJson(result.text);
-  const spec = parsed ? sanitizeSpec(parsed) : null;
-  if (!spec) throw new Error("Plan generation produced an invalid spec");
-  return spec;
+  const plan = parsed ? planResultFromParsed(parsed) : null;
+  if (!plan) throw new Error("Plan generation produced an invalid spec");
+  return plan;
 }
 
 export async function gatewayRevision(

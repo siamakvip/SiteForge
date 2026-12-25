@@ -26,6 +26,7 @@ import { gatewayPlan, QuotaExceededError } from "@/modules/ai-gateway";
 import { AiOutputInvalidError } from "@/modules/ai-gateway/errors";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
+import { deriveBlueprint } from "@/modules/ai-gateway/blueprint";
 import { commitSpec } from "@/modules/builder/versioning";
 import { validateAndRepairCoverage } from "@/modules/builder/coverage";
 import { readUpload } from "@/modules/builder/uploads";
@@ -238,14 +239,23 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
     });
     return null;
   });
-  const rawSpec = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText);
+  const rawPlan = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText);
   await setPhase(jobId, 2, "DONE");
 
   // Phase 4: finalize — REAL work: coverage repair (S1: every confirmed page
-  // exists with a dedicated route + nav entry + SEO meta) and version commit.
+  // exists with a dedicated route + nav entry + SEO meta), blueprint rebuild
+  // (pages must match the REPAIRED spec, not the model's draft) and version
+  // commit.
   await setPhase(jobId, 3, "RUNNING");
-  const coverage = validateAndRepairCoverage(intake, rawSpec);
-  const spec = sanitizeSpec(coverage.spec) ?? rawSpec;
+  const coverage = validateAndRepairCoverage(intake, rawPlan.spec);
+  const spec = sanitizeSpec(coverage.spec) ?? rawPlan.spec;
+  // Blueprint mirrors the final spec (coverage-repaired pages) but keeps the
+  // model's free-creation extras (engine / brief / widgets).
+  const blueprint = deriveBlueprint(spec, {
+    engine: rawPlan.blueprint.engine,
+    brief: rawPlan.blueprint.brief,
+    widgets: rawPlan.blueprint.widgets,
+  });
   // Management essentials: if the site was soft-deleted while the plan was in
   // flight, discard the result — no version commit, no status flip; the site
   // stays DELETED (admin-restorable).
@@ -265,6 +275,7 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
   await commitSpec(siteId, spec, hadSpec ? "REBUILD" : "BUILD", {
     label: hadSpec ? "plan regen" : "plan",
     buildJobId: jobId,
+    blueprint,
     also: { status: "PLANNING", intakeJson: intake as unknown as Prisma.InputJsonValue },
   });
   await setPhase(jobId, 3, "DONE");
@@ -279,6 +290,10 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
         confirmedPages: confirmedPages.length,
         sections: pageSections,
         contentTypes: spec.contentTypes?.length ?? 0,
+        // ENGINE-PIVOT P1: engine choice + widget refs are now part of every
+        // plan (visible on the plan page, consumed by the build from P2 on).
+        engine: blueprint.engine,
+        widgets: blueprint.widgets.length,
         // S1 transparency: pages the plan missed and were rebuilt locally.
         coverageRepaired: coverage.repaired,
         regenerated: hadSpec,

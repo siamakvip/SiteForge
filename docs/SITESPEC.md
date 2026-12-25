@@ -8,6 +8,33 @@ and mutated only through applied ChangePlan ops (`src/modules/builder/diff.ts`).
 Canonical TypeScript: `src/modules/ai-gateway/spec.ts` (with `sanitizeSpec()`
 as the validation boundary for both mock and real-API output).
 
+## SiteBlueprint (ENGINE-PIVOT P1, 2026-12-25)
+
+Since the agent-driven pivot, PLAN additionally produces a **SiteBlueprint**
+(`blueprintVersion: 1`, canonical type `src/modules/ai-gateway/blueprint.ts`,
+stored in `Site.blueprintJson` + `SiteVersion.blueprint`):
+
+```ts
+type SiteBlueprint = {
+  blueprintVersion: 1,
+  engine: "static" | "react",       // build engine — decided by the need
+  locale, contentLocales?,
+  tokens: { theme, palette, font, design },   // design foundation of the site
+  pages: [{ path, title, navLabel?, seo? }],  // mirrors the (repaired) spec pages
+  widgets: [{ id, widget, pagePath, props? }],// widget-library refs (v1: 4 widgets)
+  brief: string,                    // free-creation guidance for the build agent
+  contentTypes?,                    // transitional, carried over from the spec
+}
+```
+
+- The PLAN prompt returns `{ spec, engine, brief, widgets }`; a bare spec is
+  still accepted (blueprint derived with deterministic defaults).
+- `deriveBlueprint()` rebuilds the blueprint from the coverage-REPAIRED spec,
+  so pages always match what is committed; the model's engine/brief/widgets
+  extras are preserved.
+- P1 keeps rendering the transitional SiteSpec; P2 swaps the build to the
+  agent-written SiteBundle (`Site.bundleJson` column already exists).
+
 ## Top-level shape
 
 ```ts

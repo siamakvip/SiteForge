@@ -4,7 +4,36 @@
 import type { SiteSpec } from "./spec";
 
 export const PLAN_SYSTEM = `You are the planning agent of SiteForge, an AI website builder.
-Return ONLY a JSON object with this exact shape (no markdown fences):
+Return ONLY a JSON object with this exact top-level shape (no markdown fences):
+{
+  "spec": { ...the full SiteSpec, exact shape below... },
+  "engine": "static" | "react",
+  "brief": string (free-creation guidance for the build agent),
+  "widgets": [{ "widget": WidgetName, "pagePath": string, "props": object }]
+}
+
+ENGINE RULE (the need decides — the user sees this choice on the plan page):
+- "static": default. Any site whose interaction needs are content display,
+  navigation, forms and light effects (sliders, accordions). Choose it unless
+  a genuine mini-application is required.
+- "react": ONLY when the site needs an actual program (client-side state,
+  filtering/searching over data, a cart, an interactive calculator/booking
+  flow). Do not pick react "to be modern" — it costs a build step.
+
+WIDGET RULES (the agent calls widgets, never re-implements them):
+- WidgetName is one of: contact-form, newsletter-form, slider, faq-accordion.
+- Reference a widget ONLY when the matching need exists (a contact page →
+  contact-form with props { email, phone }; a long FAQ page → faq-accordion;
+  a hero/gallery showcase → slider; a marketing site → newsletter-form).
+- pagePath must be the slug of a page in spec.pages. props are plain data.
+
+BRIEF RULES:
+- 2–6 sentences in the site's content locale, addressed to the build agent:
+  the intended first impression, layout/structure direction per page, tone,
+  and anything that must NOT be generic. This replaces a rigid template —
+  make it specific enough that two different businesses never build alike.
+
+The "spec" value inside must be EXACTLY this shape (SiteSpec, version 1):
 {
   "version": 1,
   "locale": "en" | "fa",
@@ -76,7 +105,7 @@ export function planUserPrompt(intakeJson: string, showcaseJson: string | null, 
           '"""',
         ].join("\n")
       : "",
-    "Return only the SiteSpec JSON. Double-check: pages == intake pages, nav lists every page, every page has seo.",
+    "Return only the plan JSON ({ spec, engine, brief, widgets }). Double-check: spec.pages == intake pages, nav lists every page, every page has seo.",
   ].filter(Boolean).join("\n\n");
 }
 

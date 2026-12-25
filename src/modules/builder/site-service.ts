@@ -91,16 +91,17 @@ export async function generatePlan(
   const site = await getSiteForOwnerOrAdmin(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
-  const spec = await gatewayPlan(user.id, siteId, intake, showcaseSpec);
+  const plan = await gatewayPlan(user.id, siteId, intake, showcaseSpec);
 
   // Commit as a version: first plan draft → BUILD, regeneration over an
   // existing spec → REBUILD (the replaced state stays recoverable, S3).
   const existingVersions = await db.siteVersion.count({ where: { siteId } });
-  await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
+  await commitSpec(siteId, plan.spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
     label: existingVersions > 0 ? "plan regen" : "plan",
+    blueprint: plan.blueprint,
     also: { status: "PLANNING", intakeJson: asJson(intake) },
   });
-  return spec;
+  return plan.spec;
 }
 
 /** Read the stored intake (for plan regeneration). */

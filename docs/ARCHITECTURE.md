@@ -20,9 +20,10 @@ src/
 │  │   ├─ index.ts          #   chat() — provider dispatch + ledger + quota
 │  │   ├─ quota.ts          #   monthly token quota enforcement (402 on exceed)
 │  │   ├─ spec.ts           #   SiteSpec types + sanitizeSpec()/sanitizeDiff()
+│  │   ├─ blueprint.ts      #   SiteBlueprint (ENGINE-PIVOT P1): engine/tokens/pages/widgets/brief
 │  │   ├─ prompts.ts        #   prompt templates (tuning point)
 │  │   └─ mock/             #   deterministic generators (no API key needed)
-│  ├─ builder/              # runner.ts / plan-runner.ts (in-process job pipelines), site-service.ts, diff.ts, versioning.ts (spec ledger + rollback)
+│  ├─ builder/              # runner.ts / plan-runner.ts (in-process job pipelines), site-service.ts, diff.ts, versioning.ts (spec+blueprint ledger + rollback)
 │  ├─ media/                # Phase 2 image pipeline: slots.ts (content-aware slots), generate.ts (local SVG + openai-images), store.ts (permanent files), pipeline.ts (build phase), service.ts (uploads/status)
 │  ├─ runtime-engine/       # SiteSpec renderer + 14 section components + media.tsx (SfImage)
 │  └─ analytics/            # usage queries, Umami config

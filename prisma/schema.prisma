@@ -198,6 +198,13 @@ model Site {
   deletedAt    DateTime?
   // SiteSpec JSON payload — shape owned by ai-gateway/spec.ts (SiteSpec).
   specJson     Json?
+  // SiteBlueprint JSON (ENGINE-PIVOT P1) — engine/tokens/pages/widgets/brief.
+  // Shape owned by ai-gateway/blueprint.ts (blueprintVersion 1). Stored next
+  // to specJson; the build pipeline still renders specJson until P2.
+  blueprintJson Json?
+  // SiteBundle placeholder (ENGINE-PIVOT P2): manifest of the agent-built
+  // bundle (files, contentHash, engine). Unused until the static engine lands.
+  bundleJson   Json?
   // Original wizard intake JSON (used for plan regeneration)
   intakeJson   Json?
   createdAt    DateTime   @default(now())
@@ -227,6 +234,9 @@ model SiteVersion {
   siteId       String
   versionNo    Int
   spec         Json
+  // SiteBlueprint snapshot of this version (ENGINE-PIVOT P1). NULL for
+  // versions committed before the blueprint contract existed.
+  blueprint    Json?
   source       SiteVersionSource
   label        String?
   changePlanId String?

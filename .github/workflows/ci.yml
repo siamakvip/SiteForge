@@ -79,3 +79,6 @@ jobs:
 
       - name: E2E — phase 3 (queue sweep, 10x load, gateway fake server)
         run: npx tsx scripts/e2e-phase3.mjs
+
+      - name: E2E — smoke (uploads route, version ledger + restore, Persian wizard)
+        run: npm run smoke:e2e

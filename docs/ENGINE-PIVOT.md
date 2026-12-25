@@ -121,7 +121,7 @@ Showcase record (kind="extracted") مستقیم در showcase ثبت می‌شو
 
 | # | محتوا | قابل تست |
 |---|---|---|
-| **P1** | قرارداد Blueprint + مدل DB (blueprintJson، bundle) + PLAN جدید با engine/tokens + ویزارد سازگار | پلن واقعی با engine و توکن تولید می‌شود |
+| **P1** ✅ 2026-12-25 | قرارداد Blueprint + مدل DB (blueprintJson، bundle) + PLAN جدید با engine/tokens + ویزارد سازگار | پلن واقعی با engine و توکن تولید می‌شود — انجام شد: blueprint.ts، ستون‌های Site.blueprintJson/Site.bundleJson/SiteVersion.blueprint، پلن‌صفحه با engine/brief/widgets، smoke کامل سبز |
 | **P2** | موتور static: ایجنت HTML/CSS/JS می‌نویسد، sanitizer، SiteBundle، سرو/پیش‌نمایش از bundle | سایت static کامل ساخت/پیش‌نمایش/انتشار/برگشت |
 | **P3** | ویجت‌ها v1 (۴ ویجت + registry + تزریق + داشبورد) | فرم تماس → FormSubmission داشبورد |
 | **P4** | VERIFY (Playwright + axe + ۳ عرض) به‌عنوان دروازه انتشار | انتشار سایت بد رد می‌شود با گزارش اصلاح |

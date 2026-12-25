@@ -89,26 +89,28 @@ async function main() {
   check("apply works with op report", apply.status === 200 && typeof apply.json?.opsApplied === "number" && Array.isArray(apply.json?.opsRejected),
     JSON.stringify(apply.json?.error ?? apply.json));
 
-  // 7) Version ledger. Mock-mode build enrichment is a no-op, so the build
-  // commit dedupes against the plan draft — no phantom REBUILD row.
+  // 7) Version ledger. Since the S4 image pipeline (phase 2) runs during the
+  // build and inserts sf-media refs into the spec, the build commit now
+  // legitimately lands as REBUILD on top of the plan draft (v1 BUILD,
+  // v2 REBUILD), with the chat apply as v3.
   const versions = await api("GET", `/api/sites/${siteId}/versions`);
   const vs = versions.json?.versions ?? [];
   const sources = vs.map((v) => v.source).join(",");
-  check("versions list CHAT_APPLY,BUILD (deduped build)", sources === "CHAT_APPLY,BUILD", sources);
+  check("versions list CHAT_APPLY,REBUILD,BUILD", sources === "CHAT_APPLY,REBUILD,BUILD", sources);
   check("current = highest version", versions.json?.currentVersionNo === vs[0]?.versionNo);
 
-  // 8) Restore to v1 (pre-chat state) — appends MANUAL v3.
+  // 8) Restore to v1 (pre-chat state) — appends MANUAL v4.
   const restore = await api("POST", `/api/sites/${siteId}/versions/1/restore`);
-  check("restore v1 appends MANUAL v3", restore.status === 200 && restore.json?.versionNo === 3 && restore.json?.restoredFrom === 1,
+  check("restore v1 appends MANUAL v4", restore.status === 200 && restore.json?.versionNo === 4 && restore.json?.restoredFrom === 1,
     JSON.stringify(restore.json?.error ?? ""));
 
-  // 9) The chat edit (v2) is still recoverable — restoring it appends v4.
-  const restore2 = await api("POST", `/api/sites/${siteId}/versions/2/restore`);
-  check("chat edit recoverable → v4", restore2.status === 200 && restore2.json?.versionNo === 4,
+  // 9) The chat edit (v3) is still recoverable — restoring it appends v5.
+  const restore2 = await api("POST", `/api/sites/${siteId}/versions/3/restore`);
+  check("chat edit recoverable → v5", restore2.status === 200 && restore2.json?.versionNo === 5,
     JSON.stringify(restore2.json?.error ?? ""));
 
   const after = await api("GET", `/api/sites/${siteId}/versions`);
-  check("after restores: 4 versions, current v4", after.json?.currentVersionNo === 4 && (after.json?.versions?.length ?? 0) === 4,
+  check("after restores: 5 versions, current v5", after.json?.currentVersionNo === 5 && (after.json?.versions?.length ?? 0) === 5,
     JSON.stringify((after.json?.versions ?? []).map((v) => v.versionNo + ":" + v.source)));
 
   // 9) Unauthenticated access to the ledger must be rejected
