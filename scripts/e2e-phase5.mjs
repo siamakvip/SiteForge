@@ -173,8 +173,16 @@ async function main() {
   check("build enqueued", b.status === 200, JSON.stringify(b.json?.error ?? ""));
   const buildJob = await waitJob(owner, `/api/sites/${siteId}/job`);
   check("build DONE (page-by-page enrich survived)", buildJob.status === "DONE", buildJob.status);
-  check("enrich stats recorded in result", !!buildJob?.result?.enrich?.pages,
-    JSON.stringify(buildJob?.result?.enrich ?? null));
+  // ENGINE-PIVOT P2: mock plans default to engine=static, so a NEW site builds
+  // through the agent-written-HTML pipeline (no legacy enrich stats). The
+  // page-by-page enrich path remains the legacy/react-engine concern.
+  if (buildJob?.result?.engine === "static") {
+    check("static engine took over (P2 default)", Array.isArray(buildJob.phases) && buildJob.phases.some((p) => p.key === "pages"),
+      JSON.stringify((buildJob.phases ?? []).map((p) => p.key)));
+  } else {
+    check("enrich stats recorded in result", !!buildJob?.result?.enrich?.pages,
+      JSON.stringify(buildJob?.result?.enrich ?? null));
+  }
 
   // ---------- B. advanced versioning ----------
   const vl = await owner("GET", `/api/sites/${siteId}/versions`);

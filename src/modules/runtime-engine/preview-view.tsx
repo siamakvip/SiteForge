@@ -7,6 +7,9 @@ import { getSession } from "@/lib/auth";
 import { getLocale } from "@/i18n";
 import { parseSpec } from "@/modules/builder/site-service";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
+import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
+import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "./renderer";
 import { ChatPanel } from "@/components/chat-panel";
 import { RetryBuildButton } from "@/components/retry-build-button";
@@ -49,9 +52,28 @@ export async function buildPreviewMetadata(
 ): Promise<{ title: string; description: string; openGraph: { title: string; description: string; type: string }; robots: { index: boolean; follow: boolean } } | null> {
   const loaded = await loadPreviewSite(ownerId, slug);
   if (!loaded) return null;
+  const requested = decodeParam(pageParam);
+
+  // ENGINE-PIVOT P2: bundle-built sites take their SEO from the blueprint.
+  const bundle = sanitizeBundle(loaded.site.bundleJson);
+  if (bundle) {
+    const bp = sanitizeBlueprint(loaded.site.blueprintJson);
+    const pageSlug =
+      requested === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : requested;
+    const page = bp?.pages.find((p) => p.path === pageSlug);
+    if (!page) return null;
+    const title = page.seo?.title ?? page.title;
+    const description = page.seo?.description ?? "";
+    return {
+      title,
+      description,
+      openGraph: { title: page.seo?.ogTitle ?? title, description: page.seo?.ogDescription ?? description, type: "website" },
+      robots: loaded.published ? { index: true, follow: true } : { index: false, follow: false },
+    };
+  }
+
   const spec: SiteSpec | null = sanitizeSpec(loaded.site.specJson);
   if (!spec) return null;
-  const requested = decodeParam(pageParam);
   // The bare home route may fall back to the first page; an explicit unknown
   // slug has no page and therefore no metadata (route 404s anyway).
   const page: SiteSpecPage | undefined =
@@ -175,19 +197,8 @@ export async function PreviewView({
     );
   }
 
-  const spec = await parseSpec(site);
-  if (!spec) notFound();
-
-  // Phase 1 (S1): a slug that matches NO page is a hard 404 — the previous
-  // `?? spec.pages[0]` fallback silently rendered the first page for any
-  // garbage slug (bad for SEO and confusing for the user). Only the bare
-  // home route is allowed to fall back to the first page.
-  const pageExists =
-    spec.pages.some((p) => p.slug === activePageSlug) ||
-    (pageSlug === "home" && !spec.pages.some((p) => p.slug === "home"));
-  if (!pageExists) notFound();
-
-  // Owner/admin chrome: revision chat with pending plan gate.
+  // Owner/admin chrome: revision chat with pending plan gate. Shared by BOTH
+  // engines (spec-rendered and bundle) — loaded before the engine branch.
   let chatMessages: { role: "user" | "assistant"; content: string }[] = [];
   let pendingPlan: { id: string; summary: string; ops: { type: string; params: Record<string, unknown> }[] } | null = null;
   if (isOwner) {
@@ -211,6 +222,58 @@ export async function PreviewView({
   const mockGenerated = isOwner
     ? (await db.aiCall.findFirst({ where: { siteId: site.id, provider: "mock" }, select: { id: true } })) !== null
     : false;
+
+  // ENGINE-PIVOT P2: a committed static bundle is the PRIMARY artifact — the
+  // agent-written HTML is extracted and served inside the platform shell
+  // (chat chrome for the owner keeps working unchanged).
+  const bundle = sanitizeBundle(site.bundleJson);
+  if (bundle) {
+    const pageExistsInBundle =
+      bundle.pages.includes(activePageSlug) ||
+      (pageSlug === "home" && !bundle.pages.includes("home"));
+    if (!pageExistsInBundle) notFound();
+    const bp = sanitizeBlueprint(site.blueprintJson);
+    const accent = bp?.tokens.palette.primary ?? "#6366F1";
+    return (
+      <>
+        {mockGenerated ? (
+          <div className="sticky top-0 z-40 border-b border-amber-400/25 bg-amber-500/[0.08] px-4 py-2 text-center text-xs font-medium text-amber-200 backdrop-blur">
+            {uiLocale === "fa"
+              ? "این محتوا با مولد نمونه‌ی داخلی ساخته شده است، نه هوش مصنوعی واقعی."
+              : "This content was produced by the built-in sample generator, not a real AI model."}
+          </div>
+        ) : null}
+        <BundleSiteView
+          bundle={bundle}
+          requestedPage={activePageSlug === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : activePageSlug}
+          basePath={basePath}
+        />
+        {isOwner ? (
+          <ChatPanel
+            siteId={site.id}
+            locale={uiLocale}
+            siteName={site.name}
+            initialMessages={chatMessages}
+            initialPendingPlan={pendingPlan}
+            accent={accent}
+            accentSoft={hexAlpha(accent, 0.15)}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  const spec = await parseSpec(site);
+  if (!spec) notFound();
+
+  // Phase 1 (S1): a slug that matches NO page is a hard 404 — the previous
+  // `?? spec.pages[0]` fallback silently rendered the first page for any
+  // garbage slug (bad for SEO and confusing for the user). Only the bare
+  // home route is allowed to fall back to the first page.
+  const pageExists =
+    spec.pages.some((p) => p.slug === activePageSlug) ||
+    (pageSlug === "home" && !spec.pages.some((p) => p.slug === "home"));
+  if (!pageExists) notFound();
 
   return (
     <>

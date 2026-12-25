@@ -1,0 +1,215 @@
+// Static-engine build pipeline (ENGINE-PIVOT P2).
+//
+// Runs instead of the legacy spec pipeline when the site's blueprint says
+// engine === "static": the build agent writes REAL HTML/CSS per page
+// (ai-gateway gatewayStaticDesign/gatewayStaticPage), the platform sanitizes
+// everything, assembles a SiteBundle and commits it through the SAME
+// append-only version ledger as specs (SiteVersion.bundle + Site.bundleJson).
+//
+// Phases: analyze → design → pages → sanitize → assemble.
+// Media: existing READY MediaAssets are passed to the agent as referenceable
+// URLs (/api/media/<id>); the image-generation pipeline stays a legacy-engine
+// concern for now (the agent uses gradients or existing assets).
+
+import { db } from "@/lib/db";
+import { log } from "@/lib/logger";
+import type { BuildPhase } from "@/modules/ai-gateway/config";
+import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import {
+  gatewayStaticDesign,
+  gatewayStaticPage,
+  type StaticMediaRef,
+} from "@/modules/ai-gateway";
+import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
+import { assembleBundle, bundleBytes, type SiteBundle } from "@/modules/bundle/contract";
+import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
+import { commitSpec } from "./versioning";
+import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
+
+export const STATIC_BUILD_PHASES: { key: string; label: string }[] = [
+  { key: "analyze", label: "Reading the blueprint" },
+  { key: "design", label: "Designing the stylesheet" },
+  { key: "pages", label: "Agent writes pages (real HTML/CSS)" },
+  { key: "sanitize", label: "Sanitizing the bundle" },
+  { key: "assemble", label: "Assembling the bundle" },
+];
+
+export type BuildLogEntry = { ts: string; phase: string; msg: string };
+
+function readPhases(job: { phasesJson: unknown }): BuildPhase[] {
+  return Array.isArray(job.phasesJson) && job.phasesJson.length > 0
+    ? (job.phasesJson as BuildPhase[])
+    : STATIC_BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
+}
+
+function readLog(job: { logJson: unknown }): BuildLogEntry[] {
+  return Array.isArray(job.logJson) ? (job.logJson as BuildLogEntry[]) : [];
+}
+
+/**
+ * Execute a claimed BUILD/REVISION job for a static-engine site. Thrown
+ * errors propagate to the queue (retry policy) / failJob (terminal state).
+ */
+export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unknown): Promise<void> {
+  const jobId = job.id;
+  const siteId = job.siteId;
+  const startedAt = Date.now();
+  const stamp = (phase: string, msg: string) =>
+    ({ ts: new Date().toISOString(), phase, msg } satisfies BuildLogEntry);
+
+  const blueprint: SiteBlueprint | null = sanitizeBlueprint(rawBlueprint);
+  if (!blueprint || blueprint.engine !== "static") throw new Error("SITE_HAS_NO_STATIC_BLUEPRINT");
+
+  const site = await db.site.findUnique({ where: { id: siteId } });
+  if (!site) throw new Error("Site not found");
+  const userId = site.ownerId;
+  const spec: SiteSpec | null = sanitizeSpec(site.specJson);
+  if (!spec) throw new Error("SITE_HAS_NO_SPEC");
+
+  await db.buildJob.update({ where: { id: jobId }, data: { status: "RUNNING" } });
+  const phases: BuildPhase[] = STATIC_BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" as const }));
+  const logCache: BuildLogEntry[] = readLog(await db.buildJob.findUniqueOrThrow({ where: { id: jobId } }));
+
+  logCache.push(stamp("pipeline", `Static build started for site "${site.name}" (${site.slug})`));
+  await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+
+  // Phase 1: analyze — blueprint coverage + content source stats.
+  phases[0].status = "RUNNING";
+  logCache.push(
+    stamp("analyze", `Blueprint: engine=${blueprint.engine}, ${blueprint.pages.length} pages, ${blueprint.widgets.length} widget slots, brief ${blueprint.brief.length} chars`)
+  );
+  const specSections = spec.pages.reduce((a, p) => a + p.sections.length, 0);
+  logCache.push(stamp("analyze", `Content source: spec has ${spec.pages.length} pages / ${specSections} sections`));
+  phases[0].status = "DONE";
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+
+  // Media the agent may reference (existing READY assets only — no image
+  // generation in the static pipeline yet).
+  const mediaAssets = await db.mediaAsset.findMany({
+    where: { siteId, status: "READY" },
+    select: { id: true, alt: true },
+    orderBy: { createdAt: "asc" },
+    take: 24,
+  });
+  const media: StaticMediaRef[] = mediaAssets.map((m) => ({ url: `/api/media/${m.id}`, alt: m.alt }));
+  if (media.length) logCache.push(stamp("analyze", `${media.length} READY media assets passed to the agent`));
+  await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+
+  // Phase 2: design — one shared stylesheet (mock: token CSS; real: model CSS).
+  phases[1].status = "RUNNING";
+  logCache.push(stamp("design", "Generating the shared stylesheet (AI gateway)"));
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+  const design = await gatewayStaticDesign(userId, siteId, blueprint, spec, media);
+  logCache.push(
+    stamp(
+      "design",
+      `Stylesheet ready — provider=${design.provider}, ${design.css.length} bytes${design.fallback ? " (deterministic fallback)" : ""}`
+    )
+  );
+  phases[1].status = "DONE";
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+
+  // Phase 3: pages — one agent document per blueprint page (bounded parallelism).
+  phases[2].status = "RUNNING";
+  logCache.push(stamp("pages", `Writing ${blueprint.pages.length} page documents`));
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+  const pageHtml: Record<string, string> = {};
+  let generated = 0;
+  let fallbacks = 0;
+  let cursor = 0;
+  const concurrency = Math.min(3, Math.max(1, blueprint.pages.length));
+  const worker = async () => {
+    while (cursor < blueprint.pages.length) {
+      const pg = blueprint.pages[cursor++];
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, pg.path, design, media);
+      pageHtml[pg.path] = res.html;
+      if (res.fallback) {
+        fallbacks += 1;
+        logCache.push(stamp("pages", `page "${pg.path}" — deterministic fallback used`));
+      } else {
+        generated += 1;
+        logCache.push(stamp("pages", `page "${pg.path}" — agent document (${res.html.length} bytes)`));
+      }
+      await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  phases[2].status = "DONE";
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
+
+  // Phase 4: sanitize — defense in depth (the gateway already sanitized each
+  // part; re-run idempotently so nothing can bypass the strip list).
+  phases[3].status = "RUNNING";
+  for (const slug of Object.keys(pageHtml)) {
+    pageHtml[slug] = sanitizeStaticHtml(pageHtml[slug]);
+  }
+  const css = sanitizeStaticCss(design.css);
+  const js = design.js;
+  logCache.push(stamp("sanitize", "External scripts/styles/images/iframes/base stripped; inline JS allowed"));
+  phases[3].status = "DONE";
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+
+  // Phase 5: assemble — SiteBundle manifest + version commit (append-only).
+  phases[4].status = "RUNNING";
+  logCache.push(stamp("assemble", "Assembling bundle and committing version"));
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+
+  const bundle: SiteBundle | null = assembleBundle({
+    engine: "static",
+    pages: blueprint.pages.map((p) => p.path),
+    home: blueprint.pages[0]?.path ?? "home",
+    pageHtml,
+    css,
+    js,
+    buildJobId: jobId,
+  });
+  if (!bundle) throw new Error("BUNDLE_ASSEMBLE_FAILED");
+
+  const existingVersions = await db.siteVersion.count({ where: { siteId } });
+  // Management essentials: discard silently when the site was soft-deleted
+  // while this job was in flight (same contract as the legacy pipeline).
+  const siteNow = await db.site.findUnique({ where: { id: siteId }, select: { status: true } });
+  if (siteNow?.status === "DELETED") {
+    logCache.push(stamp("pipeline", "Site was deleted during the build — result discarded"));
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: {
+        status: "DONE",
+        phasesJson: phases,
+        logJson: logCache.slice(-200),
+        resultJson: { discarded: "SITE_DELETED", durationMs: Date.now() - startedAt },
+      },
+    });
+    return;
+  }
+  await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
+    label: "static build",
+    buildJobId: jobId,
+    bundle,
+    also: { status: "READY" },
+  });
+
+  logCache.push(
+    stamp("pipeline", `Static build completed: ${bundle.files.length} files, ${bundleBytes(bundle)} bytes, contentHash ${bundle.contentHash.slice(0, 12)}…`)
+  );
+  await db.buildJob.update({
+    where: { id: jobId },
+    data: {
+      status: "DONE",
+      phasesJson: phases,
+      logJson: logCache.slice(-200),
+      resultJson: {
+        engine: "static",
+        pages: blueprint.pages.length,
+        files: bundle.files.length,
+        bytes: bundleBytes(bundle),
+        contentHash: bundle.contentHash,
+        provider: generated > 0 ? "model" : "mock",
+        agentPages: generated,
+        fallbackPages: fallbacks,
+        durationMs: Date.now() - startedAt,
+      },
+    },
+  });
+  log.info("static-runner", "static build done", { siteId, jobId, files: bundle.files.length });
+}

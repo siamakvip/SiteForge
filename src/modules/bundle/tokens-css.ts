@@ -1,0 +1,202 @@
+// Static-engine token CSS — the shared design-variable contract.
+//
+// Both the REAL build agent and the deterministic mock subscribe to the same
+// contract, which makes per-page fallbacks and the reusable component
+// vocabulary consistent:
+//   1. EVERY stylesheet (agent-written or mock) MUST define the :root
+//      variables below (the prompt embeds them verbatim).
+//   2. A small set of structural classes (sf-*) is part of the contract so a
+//      deterministic fallback page renders coherently inside agent CSS.
+
+import type { SiteBlueprint } from "@/modules/ai-gateway/blueprint";
+import type { SiteSpec } from "@/modules/ai-gateway/spec";
+
+export function radiusVarOf(bp: SiteBlueprint): string {
+  switch (bp.tokens.design.radius) {
+    case "sharp":
+      return "4px";
+    case "rounded":
+      return "24px";
+    default:
+      return "14px";
+  }
+}
+
+export function padVarOf(bp: SiteBlueprint): { y: string; yLg: string } {
+  switch (bp.tokens.design.density) {
+    case "compact":
+      return { y: "44px", yLg: "60px" };
+    case "airy":
+      return { y: "96px", yLg: "128px" };
+    default:
+      return { y: "64px", yLg: "88px" };
+  }
+}
+
+/** The exact :root variable block required from every static stylesheet. */
+export function cssVariableBlock(bp: SiteBlueprint): string {
+  const c = bp.tokens.palette;
+  const pad = padVarOf(bp);
+  const fontBody =
+    bp.locale === "fa"
+      ? `"Vazirmatn", ui-sans-serif, system-ui, sans-serif`
+      : bp.tokens.font === "classic"
+        ? `"Georgia", "Lora", "Times New Roman", serif`
+        : `"Inter", ui-sans-serif, system-ui, sans-serif`;
+  const fontHeading =
+    bp.locale === "fa"
+      ? `"Vazirmatn", ui-sans-serif, system-ui, sans-serif`
+      : bp.tokens.font === "classic"
+        ? `"Lora", "Georgia", serif`
+        : bp.tokens.font === "elegant"
+          ? `"Playfair Display", "Georgia", serif`
+          : `"Inter", ui-sans-serif, system-ui, sans-serif`;
+  return [
+    `:root{`,
+    `--sf-primary:${c.primary};`,
+    `--sf-secondary:${c.secondary};`,
+    `--sf-bg:${c.bg};`,
+    `--sf-surface:${c.surface};`,
+    `--sf-text:${c.text};`,
+    `--sf-muted:${c.muted};`,
+    `--sf-radius:${radiusVarOf(bp)};`,
+    `--sf-pad-y:${pad.y};`,
+    `--sf-pad-y-lg:${pad.yLg};`,
+    `--sf-align:${bp.tokens.design.align};`,
+    `--sf-motion:${bp.tokens.design.motion};`,
+    `--sf-btn:${bp.tokens.design.buttonStyle};`,
+    `--sf-font-body:${fontBody};`,
+    `--sf-font-heading:${fontHeading};`,
+    `--sf-btn-text:#ffffff;`,
+    `}`,
+  ].join("");
+}
+
+/**
+ * The structural-class contract. The REAL agent is told these MUST exist in
+ * styles.css; the deterministic fallback/mock pages use exactly them.
+ */
+export const STATIC_REQUIRED_CLASSES = [
+  "sf-container",
+  "sf-nav",
+  "sf-brand",
+  "sf-nav-links",
+  "sf-hero",
+  "sf-section",
+  "sf-section-head",
+  "sf-grid",
+  "sf-card",
+  "sf-btn",
+  "sf-footer",
+] as const;
+
+/**
+ * Deterministic design CSS (mock design phase). Uses the same variables it
+ * declares, honors the design knobs (radius/density/motion/align/button)
+ * and covers every structural class of the contract.
+ */
+export function mockDesignCss(bp: SiteBlueprint): string {
+  const dark = bp.tokens.theme !== "light";
+  const motion = bp.tokens.design.motion;
+  const btn = bp.tokens.design.buttonStyle;
+  const align = bp.tokens.design.align;
+  const btnCss =
+    btn === "outline"
+      ? `.sf-btn{background:transparent;color:var(--sf-text);border:2px solid var(--sf-primary);box-shadow:none}
+.sf-btn:hover{background:var(--sf-primary);color:#fff}`
+      : btn === "solid"
+        ? `.sf-btn{background:var(--sf-primary);color:var(--sf-btn-text);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.sf-btn:hover{filter:brightness(1.08)}`
+        : `.sf-btn{background:linear-gradient(90deg,var(--sf-primary),var(--sf-secondary));color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.sf-btn:hover{filter:brightness(1.06)}`;
+  const motionCss =
+    motion === "none"
+      ? ``
+      : motion === "expressive"
+        ? `.sf-card,.sf-media{transition:transform .3s ease,box-shadow .3s ease}
+.sf-card:hover,.sf-media:hover{transform:translateY(-4px) scale(1.015);box-shadow:0 18px 44px rgba(0,0,0,.35)}`
+        : `.sf-card,.sf-media{transition:transform .25s ease,box-shadow .25s ease}
+.sf-card:hover,.sf-media:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.25)}`;
+  return `${cssVariableBlock(bp)}
+*{box-sizing:border-box}
+html{scroll-behavior:${motion === "none" ? "auto" : "smooth"}}
+body.sf-body{margin:0;background:var(--sf-bg);color:var(--sf-text);font-family:var(--sf-font-body);line-height:1.6;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-family:var(--sf-font-heading);line-height:1.25;margin:0 0 .5em}
+img{max-width:100%;display:block}
+a{color:var(--sf-primary)}
+.sf-container{max-width:1120px;margin:0 auto;padding:0 20px}
+.sf-nav{border-bottom:1px solid color-mix(in srgb,var(--sf-muted) 25%,transparent);background:var(--sf-bg)}
+.sf-nav .sf-container{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-block:14px}
+.sf-brand{font-family:var(--sf-font-heading);font-weight:800;font-size:1.15rem;color:var(--sf-text);text-decoration:none}
+.sf-nav-links{display:flex;gap:18px;flex-wrap:wrap}
+.sf-nav-links a{color:var(--sf-muted);text-decoration:none;font-size:.95rem}
+.sf-nav-links a:hover,.sf-nav-links a[aria-current="page"]{color:var(--sf-primary)}
+.sf-hero{padding:var(--sf-pad-y-lg) 0;text-align:${align};background:
+  radial-gradient(60% 80% at 80% 10%,color-mix(in srgb,var(--sf-primary) 22%,transparent),transparent),
+  radial-gradient(50% 70% at 10% 90%,color-mix(in srgb,var(--sf-secondary) 18%,transparent),transparent)}
+.sf-hero h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:${bp.locale === "fa" ? "800" : bp.tokens.font === "elegant" ? "600" : "800"}}
+.sf-hero p{color:var(--sf-muted);font-size:1.1rem;max-width:60ch;margin-inline:${align === "center" ? "auto" : "0"}}
+.sf-hero-actions{display:flex;gap:12px;justify-content:${align === "center" ? "center" : "flex-start"};flex-wrap:wrap;margin-top:24px}
+.sf-badge{display:inline-block;padding:.3em .8em;border-radius:999px;border:1px solid color-mix(in srgb,var(--sf-primary) 45%,transparent);color:var(--sf-primary);font-size:.8rem;margin:4px 4px 0 0}
+.sf-section{padding:var(--sf-pad-y) 0}
+.sf-section.alt{background:var(--sf-surface)}
+.sf-section-head{text-align:${align};max-width:720px;margin-inline:${align === "center" ? "auto" : "0"};margin-bottom:36px}
+.sf-section-head h2{font-size:clamp(1.5rem,3vw,2.2rem)}
+.sf-section-head p{color:var(--sf-muted);margin:0}
+.sf-grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.sf-card{background:var(--sf-surface);border:1px solid color-mix(in srgb,var(--sf-muted) 20%,transparent);border-radius:var(--sf-radius);padding:24px}
+.sf-card h3{font-size:1.1rem}
+.sf-card p,.sf-card li{color:var(--sf-muted);font-size:.95rem}
+.sf-media{border-radius:var(--sf-radius);min-height:180px;background:linear-gradient(135deg,var(--sf-primary),var(--sf-secondary))}
+.sf-media.tall{min-height:260px}
+.sf-btn{display:inline-block;padding:.75em 1.6em;border-radius:var(--sf-radius);font-weight:600;text-decoration:none;border:none;cursor:pointer;font-family:inherit;font-size:1rem}
+.sf-btn.ghost{background:transparent;color:var(--sf-text);border:1px solid color-mix(in srgb,var(--sf-muted) 40%,transparent);box-shadow:none}
+.sf-quote{font-size:1.05rem;font-style:italic}
+.sf-quote footer{font-style:normal;color:var(--sf-muted);font-size:.9rem;margin-top:10px}
+.sf-price-value{font-size:1.8rem;font-weight:800;font-family:var(--sf-font-heading)}
+.sf-price-list{list-style:none;padding:0;margin:14px 0;display:grid;gap:8px}
+.sf-price-list li{display:flex;gap:8px;align-items:baseline;color:var(--sf-muted);font-size:.95rem}
+.sf-price-list li::before{content:"✓";color:var(--sf-primary);font-weight:700}
+.sf-faq{display:grid;gap:10px}
+.sf-faq details{background:var(--sf-surface);border:1px solid color-mix(in srgb,var(--sf-muted) 20%,transparent);border-radius:var(--sf-radius);padding:14px 18px}
+.sf-faq summary{cursor:pointer;font-weight:600}
+.sf-faq p{color:var(--sf-muted);margin:.6em 0 0}
+.sf-stats{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));text-align:center}
+.sf-stat b{display:block;font-size:2rem;font-family:var(--sf-font-heading);color:var(--sf-primary)}
+.sf-stat span{color:var(--sf-muted);font-size:.9rem}
+.sf-list{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+.sf-list li{display:flex;gap:12px;align-items:baseline}
+.sf-list time{color:var(--sf-primary);font-size:.85rem;white-space:nowrap}
+.sf-cta{background:linear-gradient(120deg,color-mix(in srgb,var(--sf-primary) 18%,var(--sf-surface)),color-mix(in srgb,var(--sf-secondary) 18%,var(--sf-surface)));border-radius:var(--sf-radius);padding:48px 32px;text-align:center}
+.sf-contact-meta{display:grid;gap:10px;color:var(--sf-muted);margin-top:18px}
+${btnCss}
+${motionCss}
+.sf-footer{border-top:1px solid color-mix(in srgb,var(--sf-muted) 25%,transparent);padding:36px 0;color:var(--sf-muted);font-size:.9rem}
+.sf-footer .sf-container{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.sf-footer a{color:var(--sf-muted)}
+@media(max-width:640px){.sf-nav-links{gap:12px}.sf-hero-actions{flex-direction:column;align-items:${align === "center" ? "center" : "stretch"}}}
+${dark ? "" : ""}`;
+}
+
+/**
+ * Deterministic tiny site script: mobile nav toggle + scroll reveal for
+ * motion-subtle/expressive themes. Served as assets/app.js of mock bundles.
+ */
+export function mockAppJs(motion: string): string {
+  const reveal = motion === "none" ? "" : `
+// scroll reveal (motion:${motion})
+const els = document.querySelectorAll('.sf-section > .sf-container > *');
+if ('IntersectionObserver' in window) {
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) { if (e.isIntersecting) { e.target.classList.add('sf-in'); io.unobserve(e.target); } }
+  }, { threshold: 0.12 });
+  els.forEach((el) => { el.classList.add('sf-reveal'); io.observe(el); });
+}`;
+  return `// SiteForge static bundle — generated site script
+document.addEventListener('click', function (e) {
+  const btn = e.target.closest('[data-sf-nav-toggle]');
+  const links = document.querySelector('[data-sf-nav-links]');
+  if (btn && links) links.classList.toggle('sf-open');
+});
+${reveal}`;
+}

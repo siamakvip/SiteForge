@@ -237,6 +237,10 @@ model SiteVersion {
   // SiteBlueprint snapshot of this version (ENGINE-PIVOT P1). NULL for
   // versions committed before the blueprint contract existed.
   blueprint    Json?
+  // SiteBundle snapshot of this version (ENGINE-PIVOT P2 — static engine).
+  // NULL for spec-rendered versions; the static build commits its full file
+  // manifest here and Site.bundleJson mirrors the highest versionNo.
+  bundle       Json?
   source       SiteVersionSource
   label        String?
   changePlanId String?

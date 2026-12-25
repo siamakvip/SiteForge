@@ -556,3 +556,275 @@ export async function gatewayBuildEnrich(
     stats: { pages: spec.pages.length, enriched: 0, failed: 0, durationMs: Date.now() - startedAt },
   };
 }
+
+// ---------- ENGINE-PIVOT P2: static engine (agent writes real HTML/CSS) ----------
+//
+// Resilience policy mirrors the page-by-page enrich path (build purpose):
+// transport-level failures and invalid per-part outputs DEGRADE to the
+// deterministic mock instead of failing the build — every fallback is counted
+// and surfaced in the build log/result, never silent. Quota errors propagate.
+
+import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
+import { mockAppJs, mockDesignCss } from "@/modules/bundle/tokens-css";
+import { generateStaticBundleMock, mockStaticPage } from "./mock/generate-static-bundle";
+import {
+  STATIC_DESIGN_SYSTEM,
+  STATIC_PAGE_SYSTEM,
+  staticDesignUserPrompt,
+  staticPageUserPrompt,
+} from "./prompts";
+
+export type StaticDesignResult = {
+  css: string;
+  js: string;
+  provider: string;
+  /** true → the deterministic design was used (transport failure / invalid output). */
+  fallback: boolean;
+};
+
+export type StaticPageResult = {
+  slug: string;
+  html: string;
+  /** true → deterministic page used instead of the model's page. */
+  fallback: boolean;
+};
+
+export type StaticBuildResult = {
+  css: string;
+  js: string;
+  pageHtml: Record<string, string>;
+  home: string;
+  provider: string;
+  stats: {
+    pages: number;
+    generated: number;
+    fallbacks: number;
+    designFallback: boolean;
+    durationMs: number;
+  };
+};
+
+const MIN_HTML_CHARS = 300;
+
+function validStaticHtml(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = sanitizeStaticHtml(raw);
+  // A fragment is tolerated (the extractor is lenient); empty/garbage is not.
+  return clean.trim().length >= MIN_HTML_CHARS && clean.includes("<") ? clean : null;
+}
+
+function validStaticCss(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = sanitizeStaticCss(raw);
+  return clean.trim().length >= 100 && clean.includes("{") ? clean : null;
+}
+
+export type StaticMediaRef = { url: string; alt: string };
+
+function navLineOf(bp: SiteBlueprint): string {
+  return bp.pages.map((p) => `${p.path} (${p.navLabel ?? p.title ?? p.path})`).join(", ");
+}
+
+/**
+ * DESIGN phase: one shared stylesheet (+ optional site script) for the whole
+ * site. Mock → token-derived CSS; real → model CSS after sanitization.
+ */
+export async function gatewayStaticDesign(
+  userId: string,
+  siteId: string,
+  bp: SiteBlueprint,
+  spec: SiteSpec,
+  media: StaticMediaRef[]
+): Promise<StaticDesignResult> {
+  const settings = await getSystemSettings();
+  if (isRealAiConfigured(settings)) {
+    try {
+      const design = await realOutputOrThrow<{ css: string; js: string }>(
+        "build",
+        userId,
+        siteId,
+        {
+          jsonMode: true,
+          maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
+          messages: [
+            { role: "system", content: STATIC_DESIGN_SYSTEM },
+            {
+              role: "user",
+              content: staticDesignUserPrompt({
+                blueprintJson: JSON.stringify(bp),
+                brand: spec.brand,
+                brief: bp.brief,
+                pageList: navLineOf(bp),
+                locale: bp.locale,
+                mediaUrls: media.map((m) => m.url),
+              }),
+            },
+          ],
+        },
+        (parsed) => {
+          const css = validStaticCss((parsed as { css?: unknown })?.css);
+          if (!css) return null;
+          const jsRaw = (parsed as { js?: unknown }).js;
+          const js = typeof jsRaw === "string" && jsRaw.trim() ? jsRaw.trim() : mockAppJs(bp.tokens.design.motion);
+          return { css, js };
+        }
+      );
+      if (design) return { css: design.css, js: design.js, provider: "model", fallback: false };
+    } catch (e) {
+      if (e instanceof QuotaExceededError) throw e;
+      log.warn("ai-gateway", "static design call failed — deterministic design fallback", {
+        siteId,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+  // Mock (and real-API transport/invalid fallback): deterministic token CSS.
+  await chat({
+    userId,
+    siteId,
+    purpose: "build",
+    messages: [{ role: "user", content: "static design" }],
+    mockInput: { spec },
+    forceMock: true,
+  });
+  return {
+    css: mockDesignCss(bp),
+    js: mockAppJs(bp.tokens.design.motion),
+    provider: "mock",
+    fallback: true,
+  };
+}
+
+/**
+ * PAGE phase (one document per page). Real invalid output → deterministic
+ * fallback page for THAT page only (counted, never silent).
+ */
+export async function gatewayStaticPage(
+  userId: string,
+  siteId: string,
+  bp: SiteBlueprint,
+  spec: SiteSpec,
+  slug: string,
+  design: { css: string; js: string },
+  media: StaticMediaRef[]
+): Promise<StaticPageResult> {
+  const settings = await getSystemSettings();
+  const page = bp.pages.find((p) => p.path === slug);
+  if (!page) throw new Error("STATIC_PAGE_NOT_IN_BLUEPRINT");
+  const specPage = spec.pages.find((p) => p.slug === slug);
+  if (isRealAiConfigured(settings)) {
+    try {
+      const pageResult = await realOutputOrThrow<{ html: string }>(
+        "build",
+        userId,
+        siteId,
+        {
+          jsonMode: true,
+          maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
+          messages: [
+            { role: "system", content: STATIC_PAGE_SYSTEM },
+            {
+              role: "user",
+              content: staticPageUserPrompt({
+                pageSlug: slug,
+                pageTitle: page.title,
+                seo: page.seo ?? null,
+                nav: navLineOf(bp),
+                brand: spec.brand,
+                brief: bp.brief,
+                locale: bp.locale,
+                contentOutline: specPage ? { title: specPage.title, sections: specPage.sections } : { title: page.title },
+                mediaUrls: media.map((m) => `${m.url} (${m.alt})`),
+                siblingPages: bp.pages.map((p) => p.path),
+                cssSummary: `${design.css.length} bytes, defines the :root token variables and the sf-* structural classes`,
+              }),
+            },
+          ],
+        },
+        (parsed) => {
+          const html = validStaticHtml((parsed as { html?: unknown })?.html);
+          return html ? { html } : null;
+        }
+      );
+      if (pageResult) return { slug, html: pageResult.html, fallback: false };
+    } catch (e) {
+      if (e instanceof QuotaExceededError) throw e;
+      log.warn("ai-gateway", "static page call failed — deterministic page fallback", {
+        siteId,
+        pageSlug: slug,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+  return { slug, html: mockStaticPage(bp, spec, slug), fallback: true };
+}
+
+/**
+ * Full static-engine build: design once, then every blueprint page with
+ * bounded parallelism. Mock input → the whole bundle is deterministic.
+ */
+export async function gatewayStaticBuild(
+  userId: string,
+  siteId: string,
+  bp: SiteBlueprint,
+  spec: SiteSpec,
+  media: StaticMediaRef[]
+): Promise<StaticBuildResult> {
+  const startedAt = Date.now();
+  const design = await gatewayStaticDesign(userId, siteId, bp, spec, media);
+
+  const concurrency = Math.min(3, Math.max(1, bp.pages.length));
+  let cursor = 0;
+  const results = new Map<string, StaticPageResult>();
+
+  const worker = async () => {
+    while (cursor < bp.pages.length) {
+      const index = cursor++;
+      const slug = bp.pages[index].path;
+      const res = await gatewayStaticPage(userId, siteId, bp, spec, slug, design, media);
+      results.set(slug, res);
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  const pageHtml: Record<string, string> = {};
+  let generated = 0;
+  let fallbacks = 0;
+  for (const pg of bp.pages) {
+    const r = results.get(pg.path);
+    if (!r) throw new Error("STATIC_PAGE_MISSING_RESULT");
+    pageHtml[pg.path] = r.html;
+    if (r.fallback) fallbacks += 1;
+    else generated += 1;
+  }
+  // Design-only fallback (mock design but model pages) is still counted via
+  // the design flag; the whole-mock path reports provider "mock".
+  const wholeMock = design.fallback && generated === 0;
+  return {
+    css: design.css,
+    js: design.js,
+    pageHtml,
+    home: bp.pages[0]?.path ?? "home",
+    provider: wholeMock ? "mock" : design.provider,
+    stats: {
+      pages: bp.pages.length,
+      generated,
+      fallbacks,
+      designFallback: design.fallback,
+      durationMs: Date.now() - startedAt,
+    },
+  };
+}
+
+/** Convenience for the mock path: full deterministic bundle in one call. */
+export function mockStaticBundle(bp: SiteBlueprint, spec: SiteSpec): StaticBuildResult {
+  const m = generateStaticBundleMock(bp, spec);
+  return {
+    css: m.css,
+    js: m.js,
+    pageHtml: m.pageHtml,
+    home: m.home,
+    provider: "mock",
+    stats: { pages: bp.pages.length, generated: bp.pages.length, fallbacks: 0, designFallback: true, durationMs: 0 },
+  };
+}

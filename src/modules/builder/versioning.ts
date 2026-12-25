@@ -19,6 +19,7 @@ import { Prisma, type SiteVersionSource, type PrismaClient } from "@/generated/p
 import { db } from "@/lib/db";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBundle, type SiteBundle } from "@/modules/bundle/contract";
 import { diffSpecs, type SpecChange } from "./version-diff";
 
 export type VersionSource = SiteVersionSource;
@@ -31,6 +32,9 @@ export type CommitOptions = {
   /** SiteBlueprint snapshot (ENGINE-PIVOT P1) — stored on the version row and
    *  mirrored to Site.blueprintJson in the same transaction. */
   blueprint?: SiteBlueprint | null;
+  /** SiteBundle snapshot (ENGINE-PIVOT P2 static engine) — same ledger
+   *  semantics as blueprint: undefined = keep, null = clear, object = set. */
+  bundle?: SiteBundle | null;
   /** Extra site columns persisted in the same transaction (e.g. status). */
   also?: Prisma.SiteUpdateInput;
 };
@@ -73,7 +77,7 @@ export async function commitSpec(
     // Explicit null clears it; a blueprint object replaces it.
     const site = await client.site.findUnique({
       where: { id: siteId },
-      select: { blueprintJson: true },
+      select: { blueprintJson: true, bundleJson: true },
     });
     const blueprint =
       opts.blueprint !== undefined
@@ -81,12 +85,19 @@ export async function commitSpec(
         : site?.blueprintJson
           ? sanitizeBlueprint(site.blueprintJson)
           : null;
+    const bundle =
+      opts.bundle !== undefined ? opts.bundle : site?.bundleJson ? sanitizeBundle(site.bundleJson) : null;
     const last = await client.siteVersion.findFirst({
       where: { siteId },
       orderBy: { versionNo: "desc" },
-      select: { versionNo: true, spec: true },
+      select: { versionNo: true, spec: true, bundle: true },
     });
-    const changed = !last || canonical(last.spec) !== canonical(spec);
+    // Content equality now covers BOTH payloads (ENGINE-PIVOT P2): a static
+    // rebuild with an unchanged spec but a new bundle is a real version.
+    const changed =
+      !last ||
+      canonical(last.spec) !== canonical(spec) ||
+      canonical(last.bundle ?? null) !== canonical(bundle ?? null);
     const versionNo = changed ? (last?.versionNo ?? 0) + 1 : last.versionNo;
     if (changed) {
       await client.siteVersion.create({
@@ -95,6 +106,7 @@ export async function commitSpec(
           versionNo,
           spec: asJson(spec),
           blueprint: blueprint ? (blueprint as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          bundle: bundle ? (bundle as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           source,
           label: opts.label ?? null,
           changePlanId: opts.changePlanId ?? null,
@@ -106,10 +118,13 @@ export async function commitSpec(
       where: { id: siteId },
       data: {
         specJson: asJson(spec),
-        // Write the site column only when the caller expressed an opinion
+        // Write the site columns only when the caller expressed an opinion
         // (undefined = keep whatever is there — e.g. the build pipeline).
         ...(opts.blueprint !== undefined
           ? { blueprintJson: opts.blueprint ? (opts.blueprint as unknown as Prisma.InputJsonValue) : Prisma.DbNull }
+          : {}),
+        ...(opts.bundle !== undefined
+          ? { bundleJson: opts.bundle ? (opts.bundle as unknown as Prisma.InputJsonValue) : Prisma.DbNull }
           : {}),
         ...opts.also,
       },
@@ -197,18 +212,24 @@ export async function restoreVersion(
   // Restore the blueprint snapshot alongside the spec (null for pre-pivot
   // versions — the site row follows the version, never the other way round).
   const blueprint = target.blueprint ? sanitizeBlueprint(target.blueprint) : null;
+  // ENGINE-PIVOT P2: restore the bundle snapshot the same way.
+  const bundle = target.bundle ? sanitizeBundle(target.bundle) : null;
 
   const last = await db.siteVersion.findFirst({
     where: { siteId },
     orderBy: { versionNo: "desc" },
-    select: { versionNo: true, spec: true },
+    select: { versionNo: true, spec: true, bundle: true },
   });
-  if (last && canonical(last.spec) === canonical(spec)) {
+  if (
+    last &&
+    canonical(last.spec) === canonical(spec) &&
+    canonical(last.bundle ?? null) === canonical(bundle ?? null)
+  ) {
     // Already live — nothing to do.
     return { versionNo: last.versionNo, restoredFrom: versionNo };
   }
 
-  const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}`, blueprint });
+  const res = await commitSpec(siteId, spec, "MANUAL", { label: `restore:v${versionNo}`, blueprint, bundle });
   return { versionNo: res.versionNo, restoredFrom: versionNo };
 }
 
@@ -244,6 +265,8 @@ export type VersionDetail = {
   createdAt: Date;
   isCurrent: boolean;
   spec: SiteSpec;
+  /** ENGINE-PIVOT P2: bundle snapshot of this version (null for spec-only). */
+  bundle: SiteBundle | null;
 };
 
 /** Full spec of one stored version (for the read-only version preview). */
@@ -268,6 +291,7 @@ export async function getVersionDetail(siteId: string, versionNo: number): Promi
     createdAt: row.createdAt,
     isCurrent: row.versionNo === latest?.versionNo,
     spec,
+    bundle: row.bundle ? sanitizeBundle(row.bundle) : null,
   };
 }
 

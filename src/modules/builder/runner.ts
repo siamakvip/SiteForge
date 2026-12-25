@@ -17,9 +17,11 @@ import { log } from "@/lib/logger";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { gatewayBuildEnrich } from "@/modules/ai-gateway";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
+import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
 import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 import { registerJobExecutor, withSiteLock } from "@/modules/jobs/queue";
+import { STATIC_BUILD_PHASES, executeStaticBuildJob } from "./static-runner";
 import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
 export const BUILD_PHASES: { key: string; label: string }[] = [
@@ -30,6 +32,12 @@ export const BUILD_PHASES: { key: string; label: string }[] = [
   { key: "images", label: "Generating images" },
   { key: "assemble", label: "Assembling pages" },
 ];
+
+/** ENGINE-PIVOT P2: static-engine sites run the agent-written-HTML pipeline. */
+function isStaticEngine(rawBlueprint: unknown): boolean {
+  const bp = sanitizeBlueprint(rawBlueprint);
+  return bp?.engine === "static";
+}
 
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
 
@@ -69,7 +77,10 @@ export async function enqueueBuild(
 ): Promise<{ id: string }> {
   return withSiteLock(siteId, async (tx) => {
     // Management essentials: a soft-deleted site can never be rebuilt.
-    const site = await tx.site.findUnique({ where: { id: siteId }, select: { status: true } });
+    const site = await tx.site.findUnique({
+      where: { id: siteId },
+      select: { status: true, blueprintJson: true },
+    });
     if (site?.status === "DELETED") throw new Error("SITE_DELETED");
 
     const running = await tx.buildJob.count({
@@ -77,12 +88,15 @@ export async function enqueueBuild(
     });
     if (running > 0) throw new Error("BUILD_IN_PROGRESS");
 
+    // ENGINE-PIVOT P2: the phase list reflects the engine the pipeline will
+    // actually run, so the progress UI shows the real steps from the start.
+    const phases = isStaticEngine(site?.blueprintJson) ? STATIC_BUILD_PHASES : BUILD_PHASES;
     const job = await tx.buildJob.create({
       data: {
         siteId,
         type,
         status: "QUEUED",
-        phasesJson: BUILD_PHASES.map((p) => ({ ...p, status: "PENDING" })),
+        phasesJson: phases.map((p) => ({ ...p, status: "PENDING" })),
         logJson: [
           { ts: new Date().toISOString(), phase: "queue", msg: "Build job queued" },
         ] satisfies BuildLogEntry[],
@@ -166,6 +180,13 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
 
   const site = await db.site.findUnique({ where: { id: siteId } });
   if (!site) throw new Error("Site not found");
+  // ENGINE-PIVOT P2: static-engine blueprints route to the agent-written-HTML
+  // pipeline (same job row, same ledger, same failure handling).
+  const rawBlueprint = site.blueprintJson;
+  if (isStaticEngine(rawBlueprint)) {
+    await executeStaticBuildJob(job, rawBlueprint);
+    return;
+  }
   // Ledger attribution follows the site owner (the enqueue caller is the
   // owner — required by the routes' guards).
   const userId = site.ownerId;

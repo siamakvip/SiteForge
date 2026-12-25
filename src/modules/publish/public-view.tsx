@@ -12,6 +12,9 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
+import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
+import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
 import { TrackView } from "@/components/track-view";
 import { ReportSiteForm } from "@/components/report-site-form";
@@ -56,8 +59,43 @@ export type PublicMetadataInput = {
   absoluteBase: string; // platform absolute origin (for OG image URLs)
 };
 
-/** Per-page metadata for public pages (S5: independent SEO, index + follow). */
+/**
+ * Per-page metadata for public pages (S5: independent SEO, index + follow).
+ * ENGINE-PIVOT P2: a bundle-built site takes its SEO from the blueprint's
+ * page list (the bundle pages carry no platform-readable spec sections).
+ */
 export async function buildPublicMetadata(input: PublicMetadataInput) {
+  const bundle = sanitizeBundle(input.site.bundleJson);
+  if (bundle) {
+    const bp = sanitizeBlueprint(input.site.blueprintJson);
+    const requested = decodeParam(input.requestedPage);
+    const slug = requested === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : requested;
+    const page = bp?.pages.find((p) => p.path === slug);
+    if (!page) return null;
+    const brandName = sanitizeSpec(input.site.specJson)?.brand?.name ?? page.title;
+    const title =
+      page.seo?.title ?? (page.path === bundleHomeSlug(bundle) ? brandName : `${page.title} | ${brandName}`);
+    const description = page.seo?.description ?? "";
+    const ogAsset = await db.mediaAsset.findFirst({
+      where: { siteId: input.site.id, status: "READY", slotType: "hero" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    return {
+      title,
+      description,
+      alternates: { canonical: input.canonicalUrl },
+      openGraph: {
+        title: page.seo?.ogTitle ?? title,
+        description: page.seo?.ogDescription ?? description,
+        type: "website",
+        url: input.canonicalUrl,
+        ...(ogAsset ? { images: [{ url: `${input.absoluteBase}/api/media/${ogAsset.id}` }] } : {}),
+      },
+      robots: { index: true, follow: true },
+    };
+  }
+
   const spec = sanitizeSpec(input.site.specJson);
   if (!spec) return null;
   const page = pickPublicPage(spec, decodeParam(input.requestedPage));
@@ -100,6 +138,29 @@ export type PublicViewInput = {
 };
 
 export async function PublicSiteView(input: PublicViewInput) {
+  // ENGINE-PIVOT P2: a committed static bundle is the PRIMARY artifact — the
+  // platform shell (analytics beacon + abuse report) wraps the extracted
+  // agent HTML. Zero-downtime rule unchanged: bundleJson only swaps on commit.
+  const bundle = sanitizeBundle(input.site.bundleJson);
+  if (bundle) {
+    const requested = decodeParam(input.requestedPage);
+    const slug =
+      requested === "home" && !bundle.pages.includes("home")
+        ? bundleHomeSlug(bundle)
+        : requested;
+    if (!bundle.pages.includes(slug)) notFound();
+    return (
+      <>
+        <BundleSiteView bundle={bundle} requestedPage={slug} basePath={input.basePath} />
+        {input.site.publicSlug ? (
+          <TrackView publicSlug={input.site.publicSlug} trackPath={input.trackPath} />
+        ) : null}
+        {/* Abuse report form — legal safety net for public hosting (Phase 4). */}
+        <ReportSiteForm reportedUrl={input.canonicalUrl} locale={input.locale} />
+      </>
+    );
+  }
+
   const spec = sanitizeSpec(input.site.specJson);
   if (!spec) notFound();
 

@@ -240,3 +240,100 @@ locale, keep the section types, variants and the seo fields intact. Still no
 external image URLs. PRESERVE image plumbing untouched: any "image" prop / item
 image value (opaque sf-media refs) and any "imageQuery" hints must be passed
 through exactly as received. Return only the page JSON object, no commentary.`;
+
+// ---------- ENGINE-PIVOT P2: static-engine build agent ----------
+// The static engine's build agent writes REAL HTML/CSS. Two calls per site:
+// 1. DESIGN — one shared stylesheet for the whole site (tokens are fixed, the
+//    layout/typography/detail is the agent's creative surface).
+// 2. PAGE   — one full HTML document per page, using that stylesheet.
+
+export const STATIC_DESIGN_SYSTEM = `You are the design agent of SiteForge's static engine. You receive the site
+blueprint (fixed design tokens + free-creation brief + page list) and return
+ONLY a JSON object: { "css": "<one complete stylesheet for the whole site>",
+"js": "<optional small shared site script>" } (no markdown fences).
+
+STYLESHEET CONTRACT (all required):
+- Start by defining these variables EXACTLY: :root{--sf-primary;--sf-secondary;--sf-bg;--sf-surface;--sf-text;--sf-muted;--sf-radius;--sf-pad-y;--sf-pad-y-lg;--sf-align;--sf-motion;--sf-btn;--sf-font-body;--sf-font-heading;--sf-btn-text}
+- Style AT LEAST these structural classes (they are the platform contract used
+  by fallback pages and future reusable components): .sf-container .sf-nav
+  .sf-brand .sf-nav-links .sf-hero .sf-section .sf-section-head .sf-grid
+  .sf-card .sf-btn .sf-footer — plus you may add any of your own classes.
+- Responsive: readable at 360px, 768px and 1440px. Use logical properties so
+  RTL (dir="rtl" documents) renders correctly.
+- NO external resources: no @import, no url(https://...), no webfonts, no
+  background images from the network. Fonts: font stacks only (system / the
+  variables above). Images: CSS gradients or the provided media URLs only.
+- Honor the design knobs (--sf-radius/--sf-pad-y/--sf-motion/--sf-btn/--sf-align
+  carry the blueprint's density/radius/motion/buttonStyle/align decisions).
+
+The css value must be plain CSS (it is stored as assets/styles.css).`;
+
+export const STATIC_PAGE_SYSTEM = `You are the page build agent of SiteForge's static engine. You receive ONE page
+brief (blueprint context + the page's content outline) and return ONLY a JSON
+object: { "html": "<one complete HTML document>" } (no markdown fences).
+
+DOCUMENT CONTRACT (all required):
+- A full document: <!doctype html>, <html lang dir> per the locale given,
+  <meta charset>, <meta viewport>, <title> from the page SEO, optional
+  <meta name="description">.
+- Link the shared stylesheet: <link rel="stylesheet" href="assets/styles.css">.
+  You may add ONE extra <style> block for page-specific detail.
+- Internal navigation links MUST be href="PAGE-SLUG" or "PAGE-SLUG.html" where
+  PAGE-SLUG is a page path of the blueprint (home → href="home"). Never use
+  platform URLs. External links must be https and rel="noopener".
+- Images: ONLY the provided media URLs (already absolute paths) or pure CSS
+  gradients/SVG inline. NO external images, NO external scripts, NO iframes,
+  NO base tag. Inline <script> and inline event handlers ARE allowed.
+- Structure the page with semantic HTML (header/main/section/footer, one h1)
+  and make it genuinely beautiful and specific to this business — the brief
+  is your creative direction, not a template. Content locale is mandatory.
+- Do NOT reimplement controlled widgets (contact forms, sliders, accordions):
+  leave their section as a placeholder container (e.g. <section id="...">
+  with a heading) — the platform injects the real widget there.`;
+
+export function staticDesignUserPrompt(input: {
+  blueprintJson: string;
+  brand: unknown;
+  brief: string;
+  pageList: string;
+  locale: string;
+  mediaUrls: string[];
+}): string {
+  return [
+    `Site locale: ${input.locale}`,
+    `Brand: ${JSON.stringify(input.brand)}`,
+    `Pages: ${input.pageList}`,
+    `Provided media URLs (may be referenced as <img src="...">):`,
+    input.mediaUrls.length ? input.mediaUrls.join("\n") : "(none — use gradients)",
+    `Free-creation brief from the planner (your creative direction):`,
+    input.brief,
+    `Blueprint JSON: ${input.blueprintJson}`,
+    "Return only {css, js} JSON.",
+  ].join("\n");
+}
+
+export function staticPageUserPrompt(input: {
+  pageSlug: string;
+  pageTitle: string;
+  seo?: unknown;
+  nav: string;
+  brand: unknown;
+  brief: string;
+  locale: string;
+  contentOutline: unknown;
+  mediaUrls: string[];
+  siblingPages: string[];
+  cssSummary: string;
+}): string {
+  return [
+    `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
+    `Pages (internal link targets): ${input.siblingPages.join(", ")}`,
+    `Nav (header links): ${input.nav}`,
+    `Page to build: slug="${input.pageSlug}" title="${input.pageTitle}" seo=${JSON.stringify(input.seo ?? null)}`,
+    `Content outline for this page (from the planner/spec — enrich and elevate it): ${JSON.stringify(input.contentOutline)}`,
+    `Provided media URLs: ${input.mediaUrls.length ? input.mediaUrls.join(", ") : "(none — use gradients)"}`,
+    `Shared stylesheet is already fixed; its variable/class contract: ${input.cssSummary}`,
+    `Creative brief: ${input.brief}`,
+    "Return only {html} JSON with the complete document.",
+  ].join("\n");
+}
