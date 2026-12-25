@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { requireApiAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { bad, ok } from "@/lib/api";

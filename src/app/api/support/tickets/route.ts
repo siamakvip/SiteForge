@@ -8,7 +8,7 @@ import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
 import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
 import { isRealAiConfigured } from "@/modules/ai-gateway/config";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 

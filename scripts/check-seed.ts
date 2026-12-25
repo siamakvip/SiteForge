@@ -1,7 +1,7 @@
 // Quick shape verification after the PG migration + seed.
-import { PrismaClient } from "@prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
+const db = createPgClient();
 
-const db = new PrismaClient();
 
 async function main() {
   const sites = await db.site.findMany({ include: { versions: true } });

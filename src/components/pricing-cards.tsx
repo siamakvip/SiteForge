@@ -3,7 +3,7 @@ import { getT } from "@/i18n";
 import { formatUsd } from "@/lib/utils";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Plan } from "@prisma/client";
+import type { Plan } from "@/generated/prisma/client";
 
 /**
  * Server-rendered pricing grid shared by the landing page, /pricing and

@@ -28,3 +28,6 @@ tmp
 
 # local PostgreSQL data dir (embedded dev server)
 .pgdata/
+
+# generated Prisma 7 client (created by `prisma generate` in CI and deploy)
+src/generated

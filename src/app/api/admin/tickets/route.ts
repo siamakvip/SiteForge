@@ -3,7 +3,7 @@
 import { requireApiAdmin } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
-import type { TicketStatus } from "@prisma/client";
+import type { TicketStatus } from "@/generated/prisma/client";
 
 const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED"];
 

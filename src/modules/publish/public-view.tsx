@@ -15,7 +15,7 @@ import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gat
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
 import { TrackView } from "@/components/track-view";
 import { ReportSiteForm } from "@/components/report-site-form";
-import type { Site } from "@prisma/client";
+import type { Site } from "@/generated/prisma/client";
 
 export async function loadPublicSiteBySlug(publicSlug: string): Promise<Site | null> {
   const site = await db.site.findUnique({ where: { publicSlug } });

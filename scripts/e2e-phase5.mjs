@@ -15,6 +15,7 @@
 //   npx tsx scripts/e2e-phase5.mjs [baseUrl]
 
 import process from "node:process";
+import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { SignJWT } from "jose";
 import bcrypt from "bcryptjs";
@@ -146,8 +147,9 @@ async function patchSettings(admin, merge) {
 
 async function main() {
   ensureDatabaseUrl();
-  const { PrismaClient } = await import("@prisma/client");
-  pdb = new PrismaClient();
+  const { PrismaClient } = await import("../src/generated/prisma/client");
+  const { PrismaPg } = await import("@prisma/adapter-pg");
+  pdb = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
   const owner = await seedUserContext("owner");
   const anon = async (method, path) => {

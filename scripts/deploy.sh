@@ -179,6 +179,13 @@ echo "==> [5/10] npm ci --include=dev (the app builds on the server)"
 # with NODE_ENV=production it prunes devDependencies (prisma CLI, tsx…),
 # which historically caused "ENOENT: tsx prisma/seed.ts". --include=dev also
 # overrides any omit=dev in .npmrc / environment.
+#
+# npm ≥ 11.5 blocks dependency install scripts until they are approved.
+# The approved list lives in package.json#allowScripts (esbuild, prisma,
+# @prisma/engines, @embedded-postgres/linux-x64) — npm ci runs them
+# automatically from it. If a NEW dependency ever ships an install script,
+# npm ci stops here; approve it with `npm approve-scripts <pkg>` locally,
+# commit the allowScripts change, and re-deploy.
 npm ci --include=dev --no-audit --no-fund
 PRISMA="./node_modules/.bin/prisma"
 TSX="./node_modules/.bin/tsx"
@@ -189,9 +196,11 @@ echo "==> [6/10] prisma generate (provider: postgresql)"
 [ -x "$PRISMA" ] || fail "Prisma CLI not found at $PRISMA — npm ci did not
    install devDependencies (omit=dev somewhere?) or the install failed."
 "$PRISMA" generate --schema "$SCHEMA"
-[ -d node_modules/.prisma/client ] || fail "Prisma Client was not generated
-   (node_modules/.prisma/client missing) — check the generate output above."
-ok "Prisma Client generated (provider: postgresql)"
+[ -d src/generated/prisma ] || fail "Prisma Client was not generated
+   (src/generated/prisma missing) — check the generate output above.
+   (Prisma 7 generates into src/generated/prisma, configured by the
+   generator block in prisma/schema.prisma.)"
+ok "Prisma Client generated (src/generated/prisma, provider: postgresql)"
 
 # ---- [7/10] schema sync (data-safe) -------------------------------------------
 STEP="7/10 prisma db push"
@@ -200,7 +209,9 @@ echo "==> [7/10] prisma db push (safe sync — skipped when already in sync)"
 # changes → applied; destructive changes → REFUSED (we never pass
 # --accept-data-loss). No --force-reset, no drops — the existing PostgreSQL
 # database and its data are preserved.
-"$PRISMA" db push --skip-generate --schema "$SCHEMA" 2>&1 | redact
+# (Prisma 7: the old --skip-generate flag is gone; db push no longer
+# regenerates the client, and step 6 already generated it.)
+"$PRISMA" db push --schema "$SCHEMA" 2>&1 | redact
 ok "schema in sync (destructive changes would have aborted this deploy)"
 
 # ---- [8/10] seed (only when actually needed) -----------------------------------

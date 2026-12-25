@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { redirect } from "next/navigation";
 import type { NextResponse } from "next/server";
-import type { User } from "@prisma/client";
+import type { User } from "@/generated/prisma/client";
 import { db } from "./db";
 import { bad } from "./api";
 import { authSecret } from "./auth-secret";

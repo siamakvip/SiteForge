@@ -1,9 +1,9 @@
 /* eslint-disable no-console */
 // Verifies the SQLite→PG transfer result: shapes (jsonb objects, arrays,
 // booleans, dates) and the bootstrapped version ledger.
-import { PrismaClient } from "@prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
+const db = createPgClient();
 
-const db = new PrismaClient();
 let failed = 0;
 
 function check(label: string, cond: boolean, detail?: string) {

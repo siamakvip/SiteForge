@@ -147,7 +147,10 @@ What it does (10 fail-fast steps, see the header of `scripts/deploy.sh`):
    domain user — npm/prisma/next never run as root.
 2. Validates `.env`: exactly one `DATABASE_URL`, **PostgreSQL only** (no
    SQLite fallback), committed schema must declare `provider = "postgresql"`.
-3. `npm ci --include=dev`, `prisma generate`.
+3. `npm ci --include=dev`, `prisma generate` (the client is generated into
+   `src/generated/prisma`, which is gitignored — every install must regenerate
+   it; npm ≥ 11.5 runs the dependency install scripts approved in
+   `package.json#allowScripts` automatically).
 4. `prisma db push` **without** `--accept-data-loss` — no-op when in sync,
    refuses destructive changes (existing production data is preserved).
    The management-essentials columns (`Site.deletedAt`,
@@ -164,6 +167,27 @@ Ops tools shipped alongside:
 npx tsx scripts/reset-admin.ts <email> <newPassword>            # reset password
 npx tsx scripts/reset-admin.ts <email> <newPassword> --create   # create admin if missing
 ```
+
+## Prisma 7 notes (December 2026 upgrade)
+
+- **Client**: Rust-free (query compiler + `@prisma/adapter-pg` driver adapter,
+  no engine binaries at request time). `prisma generate` writes to
+  `src/generated/prisma` (gitignored) — not `node_modules/.prisma`.
+- **Config**: `prisma.config.ts` at the repo root is the single CLI config
+  (schema path, migrations path, seed command). The old `package.json#prisma`
+  key is gone. Since Prisma 7 the CLI no longer loads `.env` itself — the
+  config file loads it via `dotenv/config`, and `deploy.sh` exports the
+  validated `DATABASE_URL` anyway.
+- **Install scripts**: npm ≥ 11.5 refuses to run dependency install scripts
+  until approved. The approved list lives in `package.json#allowScripts`
+  (currently `esbuild`, `prisma`, `@prisma/engines`,
+  `@embedded-postgres/linux-x64`). If `npm ci` ever fails with an
+  "install scripts not yet covered by allowScripts" error, run
+  `npm approve-scripts <package>` locally, commit the diff, re-deploy.
+- **Deploy blocker (2026-12)**: the production deploy stalled at step 7/10
+  (`prisma db push`) because blocked install scripts left the Prisma engines
+  and esbuild binaries unprovisioned. The `allowScripts` policy above is the
+  fix; no server-side change is required beyond pulling this revision.
 
 ## Roadmap to production (cloud)
 

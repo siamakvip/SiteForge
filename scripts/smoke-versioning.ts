@@ -9,7 +9,7 @@
 // current marker, restore (rollback) with reversibility, VERSION_NOT_FOUND,
 // and the Site.specJson ⇄ latest-version invariant at every step.
 
-import { SiteStatus } from "@prisma/client";
+import { SiteStatus } from "../src/generated/prisma/client";
 import { db } from "../src/lib/db";
 import { commitSpec, listVersions, restoreVersion } from "../src/modules/builder/versioning";
 import { applyOps } from "../src/modules/builder/diff";

@@ -1,9 +1,11 @@
 /* eslint-disable no-console */
 // SiteForge seed — run with: npx tsx prisma/seed.ts
-import { PrismaClient, Prisma, SiteStatus } from "@prisma/client";
+import { Prisma, SiteStatus } from "../src/generated/prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
 import bcrypt from "bcryptjs";
 
-const db = new PrismaClient();
+const db = createPgClient();
+
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 

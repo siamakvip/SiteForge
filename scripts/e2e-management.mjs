@@ -14,6 +14,7 @@
 // Free-plan users hold 1 site / 50k tokens — exactly what the scenarios need.
 
 import process from "node:process";
+import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { SignJWT } from "jose";
 import bcrypt from "bcryptjs";
@@ -137,8 +138,9 @@ async function createPlannedSite(apiFn, name) {
 
 async function main() {
   ensureEnv();
-  const { PrismaClient } = await import("@prisma/client");
-  pdb = new PrismaClient();
+  const { PrismaClient } = await import("../src/generated/prisma/client");
+  const { PrismaPg } = await import("@prisma/adapter-pg");
+  pdb = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
   try {
     const adminLogin = await admin("POST", "/api/auth/login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });

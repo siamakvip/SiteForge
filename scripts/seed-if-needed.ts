@@ -8,7 +8,7 @@
 //
 // Usage (from the app root): node_modules/.bin/tsx scripts/seed-if-needed.ts
 import { readFileSync } from "node:fs";
-import { PrismaClient } from "@prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
 
 /** Minimal .env reader — DATABASE_URL only, no eval, no value echoing. */
 function readDatabaseUrlFromEnvFile(): string | null {
@@ -51,7 +51,7 @@ if (!/^postgres(ql)?:\/\//.test(databaseUrl)) {
 process.env.DATABASE_URL ??= databaseUrl;
 
 async function main() {
-  const db = new PrismaClient();
+  const db = createPgClient();
   try {
     const [admins, plans] = await Promise.all([
       db.user.count({ where: { role: "ADMIN" } }),

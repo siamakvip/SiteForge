@@ -14,7 +14,9 @@
 //
 /* eslint-disable no-console */
 
-import { PrismaClient, Prisma } from "@prisma/client";
+import { Prisma } from "../src/generated/prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
+const db = createPgClient();
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
@@ -28,7 +30,6 @@ if (!existsSync(sqlitePath)) {
   process.exit(1);
 }
 
-const db = new PrismaClient();
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
 type ColType = "json" | "jsonNullable" | "date" | "bool" | "string";

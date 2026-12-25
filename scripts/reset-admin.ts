@@ -11,10 +11,10 @@
 //   npx tsx scripts/reset-admin.ts admin@siteforge.dev 'S3cure!Pass' --create
 //
 // Safe to run on both SQLite and PostgreSQL (uses the DATABASE_URL from .env).
-import { PrismaClient } from "@prisma/client";
+import { createPgClient } from "../src/lib/pg-client";
+const db = createPgClient();
 import bcrypt from "bcryptjs";
 
-const db = new PrismaClient();
 
 async function main() {
   const args = process.argv.slice(2);

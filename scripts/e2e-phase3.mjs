@@ -19,6 +19,7 @@
 // spec fixture + sanitizeSpec from the TS sources to build a valid payload.
 
 import process from "node:process";
+import "dotenv/config";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { SignJWT } from "jose";
@@ -197,8 +198,9 @@ function envelope(content) {
 
 async function main() {
   ensureDatabaseUrl();
-  const { PrismaClient } = await import("@prisma/client");
-  pdb = new PrismaClient();
+  const { PrismaClient } = await import("../src/generated/prisma/client");
+  const { PrismaPg } = await import("@prisma/adapter-pg");
+  pdb = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
   try {
     const adminLogin = await admin("POST", "/api/auth/login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });

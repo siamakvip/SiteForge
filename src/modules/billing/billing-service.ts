@@ -2,7 +2,7 @@
 
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/utils";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@/generated/prisma/client";
 
 export async function listPlans() {
   return db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } });

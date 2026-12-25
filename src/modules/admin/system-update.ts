@@ -4,8 +4,9 @@
 // - `getUpdateStatus()` runs `git fetch origin` and compares local HEAD with
 //   `origin/{UPDATE_BRANCH}` to report whether the deployment is up to date.
 // - `startUpdate()` creates an in-memory job (QUEUED) and runs the update
-//   pipeline fire-and-forget: git pull --ff-only → npm ci → prisma db push →
-//   npm run build → touch tmp/restart.txt (Passenger restart signal).
+//   pipeline fire-and-forget: git pull --ff-only → npm ci → prisma generate →
+//   prisma db push → npm run build → touch tmp/restart.txt (Passenger restart
+//   signal).
 // - Job status and a ring-buffer log (last ~500 lines) live in module-level
 //   state — acceptable for this single-process app; state resets on restart.
 //
@@ -111,6 +112,12 @@ function stepDefs(): StepDef[] {
     {
       name: "npm ci",
       run: () => run("npm", ["ci"], STEP_TIMEOUT_MS),
+    },
+    {
+      // The generated client lives outside git (src/generated is gitignored),
+      // so every dependency install must regenerate it before db push/build.
+      name: "npx prisma generate",
+      run: () => run("npx", ["prisma", "generate"], STEP_TIMEOUT_MS),
     },
     {
       name: "npx prisma db push",

@@ -1,7 +1,7 @@
 // Site module service — wizard/plan/build/chat/content operations over sites.
 // Route handlers stay thin; everything DB-touching lives here.
 
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import {
   gatewayPlan,

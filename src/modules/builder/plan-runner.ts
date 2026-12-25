@@ -20,7 +20,7 @@
 
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
-import type { Prisma, BuildJob as BuildJobRow } from "@prisma/client";
+import type { Prisma, BuildJob as BuildJobRow } from "@/generated/prisma/client";
 import type { BuildPhase } from "@/modules/ai-gateway/config";
 import { gatewayPlan, QuotaExceededError } from "@/modules/ai-gateway";
 import { AiOutputInvalidError } from "@/modules/ai-gateway/errors";

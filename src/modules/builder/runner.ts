@@ -20,7 +20,7 @@ import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 import { registerJobExecutor, withSiteLock } from "@/modules/jobs/queue";
-import type { BuildJob as BuildJobRow } from "@prisma/client";
+import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
 export const BUILD_PHASES: { key: string; label: string }[] = [
   { key: "analyze", label: "Understanding requirements" },

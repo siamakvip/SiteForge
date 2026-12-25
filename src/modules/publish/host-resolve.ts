@@ -8,7 +8,7 @@
 
 import { db } from "@/lib/db";
 import { loadSiteIdForHost } from "@/modules/publish/domains";
-import type { Site } from "@prisma/client";
+import type { Site } from "@/generated/prisma/client";
 
 function isPubliclyVisible(site: Site | null): site is Site {
   return !!site && site.published && site.status !== "DELETED";

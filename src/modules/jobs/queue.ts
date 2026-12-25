@@ -20,7 +20,7 @@
 // - Retry with backoff for transport-level failures only (see policy.ts).
 
 import { randomUUID } from "node:crypto";
-import type { Prisma, BuildJob as BuildJobRow, JobType } from "@prisma/client";
+import type { Prisma, BuildJob as BuildJobRow, JobType } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import { backoffMs, decideOrphan, isStaleHeartbeat, isTransientJobError } from "./policy";

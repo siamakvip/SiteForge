@@ -15,7 +15,7 @@
 // - CHAT_APPLY a ChangePlan applied from the edit chat
 // - MANUAL     content-manager saves and dashboard restores
 
-import { Prisma, type SiteVersionSource, type PrismaClient } from "@prisma/client";
+import { Prisma, type SiteVersionSource, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { diffSpecs, type SpecChange } from "./version-diff";
