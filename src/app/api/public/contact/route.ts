@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { notifyOwnerOfSubmission } from "@/modules/notify/mailer";
 import { log } from "@/lib/logger";
+import { allow, clientIp } from "@/lib/rate-limit";
 
 /**
  * Phase 5 slice: contact form on PUBLISHED sites. Anonymous by design; the
@@ -9,6 +10,13 @@ import { log } from "@/lib/logger";
  * way so bots learn nothing).
  */
 export async function POST(req: NextRequest) {
+  // Rate limit: anonymous public endpoint — throttle form spam per IP.
+  // Over-limit and invalid submissions both get a silent 204 (bots learn
+  // nothing, same philosophy as the honeypot below).
+  if (!allow(`contact:${clientIp(req)}`, 10, 10 * 60_000)) {
+    return new Response(null, { status: 204 });
+  }
+
   const body = (await req.json().catch(() => null)) as {
     publicSlug?: string;
     pageSlug?: string;

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { allow, clientIp } from "@/lib/rate-limit";
 
 /**
  * Phase 4: abuse report for a published site (roadmap risk 1 — the report
@@ -7,6 +8,11 @@ import { db } from "@/lib/db";
  * strict caps, honeypot `hp`.
  */
 export async function POST(req: NextRequest) {
+  // Rate limit: anonymous public endpoint — throttle report spam per IP.
+  if (!allow(`report:${clientIp(req)}`, 5, 10 * 60_000)) {
+    return new Response(null, { status: 204 });
+  }
+
   const body = (await req.json().catch(() => null)) as {
     url?: string;
     email?: string;
