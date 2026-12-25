@@ -62,6 +62,7 @@
     "@embedded-postgres/linux-x64": true,
     "esbuild": true,
     "prisma": true,
-    "@prisma/engines": true
+    "@prisma/engines": true,
+    "fsevents": true
   }
 }
