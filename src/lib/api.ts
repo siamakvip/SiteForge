@@ -54,6 +54,8 @@ const STATUS_BY_ERROR: Record<string, number> = {
   MEDIA_EMPTY: 400,
   // Publishing + custom domains (Phase 4)
   SITE_NOT_READY: 409,
+  // ENGINE-PIVOT P4: the VERIFY gate — a FAILED bundle version can't publish
+  PUBLISH_BLOCKED_VERIFY: 403,
   INVALID_DOMAIN: 400,
   DOMAIN_LIMIT_REACHED: 409,
   DOMAIN_TAKEN: 409,

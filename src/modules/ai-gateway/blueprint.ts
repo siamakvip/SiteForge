@@ -129,6 +129,42 @@ export function defaultWidgets(spec: SiteSpec): BlueprintWidgetRef[] {
 }
 
 /**
+ * ENGINE-PIVOT P4/P5 — deterministic engine choice when the PLAN output does
+ * not carry one (mock path, or a real model that returned a bare spec).
+ * App-like needs (filters, carts, dashboards, bookings) select the react
+ * engine; everything else stays static (the default per the pivot decision).
+ * The keywords are matched against the brand name (the only intake-derived
+ * text reliably present on a bare spec).
+ */
+const REACT_HINTS = [
+  "react",
+  "web-app",
+  "webapp",
+  "dashboard",
+  "filter",
+  "filters",
+  "cart",
+  "booking",
+  "interactive",
+  "spa",
+  "فیلتر",
+  "سبد",
+  "داشبورد",
+  "تعاملی",
+  "رزرو",
+  "وب-اپ",
+];
+
+export function engineFromText(text: string): BlueprintEngine {
+  const t = (text ?? "").toLowerCase();
+  return REACT_HINTS.some((h) => t.includes(h)) ? "react" : "static";
+}
+
+export function engineFromSpec(spec: SiteSpec): BlueprintEngine {
+  return engineFromText(`${spec.brand?.name ?? ""} ${spec.brand?.tagline ?? ""}`);
+}
+
+/**
  * Build the blueprint from a sanitized spec (single source of truth for
  * tokens/pages in P1) plus the model's free-creation extras.
  * `extras.engine/brief/widgets` come from the PLAN output; missing/invalid

@@ -242,6 +242,12 @@ model SiteVersion {
   // NULL for spec-rendered versions; the static build commits its full file
   // manifest here and Site.bundleJson mirrors the highest versionNo.
   bundle       Json?
+  // VERIFY gate (ENGINE-PIVOT P4): report + status of the headless render
+  // check for THIS version's bundle. verifyStatus: PASSED | FAILED | SKIPPED.
+  // NULL = never verified (pre-P4 rows / legacy spec versions). The publish
+  // gate refuses a bundle version whose verifyStatus is FAILED.
+  verifyJson   Json?
+  verifyStatus String?
   source       SiteVersionSource
   label        String?
   changePlanId String?

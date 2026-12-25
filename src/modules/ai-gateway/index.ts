@@ -20,7 +20,7 @@ import { getSystemSettings, isRealAiConfigured } from "./config";
 import { assertQuota, QuotaExceededError } from "./quota";
 import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
-import { defaultWidgets, deriveBlueprint, type SiteBlueprint } from "./blueprint";
+import { defaultWidgets, deriveBlueprint, engineFromSpec, type SiteBlueprint } from "./blueprint";
 import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, BUILD_PAGE_SYSTEM, type RevisionChatMessage } from "./prompts";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
@@ -311,10 +311,15 @@ function planResultFromParsed(parsed: unknown): PlanResult | null {
     return { spec, blueprint: deriveBlueprint(spec, env) };
   }
   // Bare spec (legacy shape or mock) — blueprint derived with deterministic
-  // widget defaults so mock and real output have the same shape.
+  // widget defaults + the deterministic engine heuristic (ENGINE-PIVOT P5:
+  // app-like needs select react; everything else stays static) so mock and
+  // real output have the same shape.
   const spec = sanitizeSpec(parsed);
   if (!spec) return null;
-  return { spec, blueprint: deriveBlueprint(spec, { widgets: defaultWidgets(spec) }) };
+  return {
+    spec,
+    blueprint: deriveBlueprint(spec, { engine: engineFromSpec(spec), widgets: defaultWidgets(spec) }),
+  };
 }
 
 export async function gatewayPlan(
@@ -568,11 +573,14 @@ export async function gatewayBuildEnrich(
 import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
 import { mockAppJs, mockDesignCss } from "@/modules/bundle/tokens-css";
 import { generateStaticBundleMock, mockStaticPage } from "./mock/generate-static-bundle";
+import { mockReactPage } from "./mock/generate-react-pages";
 import {
   STATIC_DESIGN_SYSTEM,
   STATIC_PAGE_SYSTEM,
+  REACT_PAGE_SYSTEM,
   staticDesignUserPrompt,
   staticPageUserPrompt,
+  reactPageUserPrompt,
 } from "./prompts";
 
 export type StaticDesignResult = {
@@ -707,7 +715,8 @@ export async function gatewayStaticPage(
   spec: SiteSpec,
   slug: string,
   design: { css: string; js: string },
-  media: StaticMediaRef[]
+  media: StaticMediaRef[],
+  repairIssues?: string[]
 ): Promise<StaticPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -742,6 +751,7 @@ export async function gatewayStaticPage(
                   bp.widgets.filter((w) => w.pagePath === slug),
                   bp.locale
                 ),
+                repairIssues: repairIssues?.length ? repairIssues : undefined,
               }),
             },
           ],
@@ -762,6 +772,106 @@ export async function gatewayStaticPage(
     }
   }
   return { slug, html: mockStaticPage(bp, spec, slug), fallback: true };
+}
+
+// ---------- ENGINE-PIVOT P5: react engine gateway ----------
+
+export type ReactPageResult = {
+  slug: string;
+  tsx: string;
+  /** true → deterministic page used instead of the model's page. */
+  fallback: boolean;
+};
+
+const MIN_TSX_CHARS = 200;
+
+/** Structural validation of an agent TSX page module (cheap, no compile). */
+function validReactTsx(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const tsx = raw.trim();
+  if (tsx.length < MIN_TSX_CHARS) return null;
+  if (!/export\s+default/.test(tsx)) return null;
+  // Only react/react-dom imports — no packages, no relative, no http imports.
+  const importRe = /(?:^|[;\s])import\s+(?:[\w*{},\s]+from\s+)?["']([^"']+)["']/g;
+  for (const m of tsx.matchAll(importRe)) {
+    const src = m[1];
+    if (src === "react" || src === "react-dom" || src === "react-dom/client") continue;
+    if (src.startsWith(".")) return null;
+    if (/^https?:/i.test(src)) return null;
+    return null;
+  }
+  // No absolute external requests in code (runtime VERIFY enforces for real;
+  // this keeps obvious offenders off the bundle before it is built).
+  if (/fetch\s*\(\s*["']https?:\/\//i.test(tsx)) return null;
+  return tsx;
+}
+
+/**
+ * REACT PAGE phase (one TSX module per page). Real invalid output →
+ * deterministic fallback module for THAT page only (counted, never silent).
+ */
+export async function gatewayReactPage(
+  userId: string,
+  siteId: string,
+  bp: SiteBlueprint,
+  spec: SiteSpec,
+  slug: string,
+  design: { css: string; js: string },
+  repairIssues?: string[]
+): Promise<ReactPageResult> {
+  const settings = await getSystemSettings();
+  const page = bp.pages.find((p) => p.path === slug);
+  if (!page) throw new Error("REACT_PAGE_NOT_IN_BLUEPRINT");
+  const specPage = spec.pages.find((p) => p.slug === slug);
+  if (isRealAiConfigured(settings)) {
+    try {
+      const pageResult = await realOutputOrThrow<{ tsx: string }>(
+        "build",
+        userId,
+        siteId,
+        {
+          jsonMode: true,
+          maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
+          messages: [
+            { role: "system", content: REACT_PAGE_SYSTEM },
+            {
+              role: "user",
+              content: reactPageUserPrompt({
+                pageSlug: slug,
+                pageTitle: page.title,
+                seo: page.seo ?? null,
+                nav: navLineOf(bp),
+                brand: spec.brand,
+                brief: bp.brief,
+                locale: bp.locale,
+                contentOutline: specPage ? { title: specPage.title, sections: specPage.sections } : { title: page.title },
+                siblingPages: bp.pages.map((p) => p.path),
+                cssSummary: `${design.css.length} bytes, defines the :root token variables and the sf-* structural classes`,
+                widgetSlots: widgetSlotPromptSection(
+                  bp.widgets.filter((w) => w.pagePath === slug),
+                  bp.locale
+                ),
+                repairIssues: repairIssues?.length ? repairIssues : undefined,
+              }),
+            },
+          ],
+        },
+        (parsed) => {
+          const tsx = validReactTsx((parsed as { tsx?: unknown })?.tsx);
+          return tsx ? { tsx } : null;
+        }
+      );
+      if (pageResult) return { slug, tsx: pageResult.tsx, fallback: false };
+    } catch (e) {
+      if (e instanceof QuotaExceededError) throw e;
+      log.warn("ai-gateway", "react page call failed — deterministic page fallback", {
+        siteId,
+        pageSlug: slug,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+  return { slug, tsx: mockReactPage(bp, spec, slug), fallback: true };
 }
 
 /**

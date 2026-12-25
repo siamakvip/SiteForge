@@ -85,6 +85,9 @@ export type BundleInput = {
   pageHtml: Record<string, string>;
   css?: string;
   js?: string;
+  /** Extra assets beyond the single shared app.js — e.g. the react engine's
+   *  per-page hydration bundles: assets/<slug>.js (ENGINE-PIVOT P5). */
+  assets?: { path: string; content: string }[];
   buildJobId?: string;
 };
 
@@ -108,6 +111,11 @@ export function assembleBundle(input: BundleInput): SiteBundle | null {
   }
   if (input.js?.trim()) {
     const f = makeFile("assets/app.js", input.js, BUNDLE_JS_MIME);
+    if (f) files.push(f);
+  }
+  for (const asset of input.assets ?? []) {
+    const mime = guessMime(asset.path);
+    const f = makeFile(asset.path, asset.content, mime);
     if (f) files.push(f);
   }
   // Canonical hash: file paths + content hashes, order-insensitive.

@@ -265,6 +265,10 @@ export function generateStaticBundleMock(bp: SiteBlueprint, spec: SiteSpec | nul
   const js = mockAppJs(bp.tokens.design.motion);
   const pageHtml: Record<string, string> = {};
   for (const pg of bp.pages) {
+    if (spec && isVerifyBadCase(bp, spec, pg.path)) {
+      pageHtml[pg.path] = badVerifyPage(bp, spec);
+      continue;
+    }
     const specPage = spec?.pages.find((p) => p.slug === pg.path);
     pageHtml[pg.path] = specPage && spec
       ? pageDocument(bp, spec, specPage, pg.path)
@@ -278,6 +282,47 @@ export function mockStaticPage(bp: SiteBlueprint, spec: SiteSpec, slug: string):
   const brand = str(spec.brand?.name, "Site");
   const pg = bp.pages.find((p) => p.path === slug);
   const specPage = spec.pages.find((p) => p.slug === slug);
+  if (isVerifyBadCase(bp, spec, slug)) return badVerifyPage(bp, spec);
   if (pg && specPage) return pageDocument(bp, spec, specPage, slug);
   return placeholderPage(bp, slug, brand);
+}
+
+// ---------- VERIFY-gate e2e seam (ENGINE-PIVOT P4) ----------
+//
+// A site whose brand name / brief contains the token "verify-bad" gets ONE
+// deliberately broken page (the home document) so the e2e suite can prove the
+// gate works: horizontal overflow + console.error + a foreign-origin fetch +
+// an image without alt (axe). The mock is deterministic, so the repair rounds
+// regenerate the SAME broken page — exactly the transparent FAILED path a
+// permanently-bad agent output produces.
+
+function isVerifyBadCase(bp: SiteBlueprint, spec: SiteSpec, slug: string): boolean {
+  const haystack = `${bp.brief} ${spec.brand?.name ?? ""}`.toLowerCase();
+  if (!haystack.includes("verify-bad")) return false;
+  return slug === (bp.pages[0]?.path ?? "home");
+}
+
+function badVerifyPage(bp: SiteBlueprint, spec: SiteSpec): string {
+  const lang = bp.locale;
+  const dir = localeDir(bp.locale) === "rtl" ? ` dir="rtl"` : "";
+  const brand = str(spec.brand?.name, "Site");
+  return `<!doctype html>
+<html lang="${lang}"${dir}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(brand)} — verify-bad fixture</title>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body class="sf-body">
+<section class="sf-hero"><div class="sf-container">
+<h1>${escapeHtml(brand)}</h1>
+<p>Deliberate VERIFY-gate fixture: overflow + console error + foreign request + missing alt.</p>
+<div style="width:5000px;height:12px"></div>
+<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="80" height="80" style="display:block">
+</div></section>
+<script>console.error("sf-verify-bad: intentional console error");</script>
+<script>fetch("https://external.invalid/sf-beacon").catch(function () {});</script>
+</body>
+</html>`;
 }

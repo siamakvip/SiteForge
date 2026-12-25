@@ -338,6 +338,8 @@ export function staticPageUserPrompt(input: {
   siblingPages: string[];
   cssSummary: string;
   widgetSlots: string;
+  /** VERIFY-gate repair round: structured issues found on THIS page. */
+  repairIssues?: string[];
 }): string {
   return [
     `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
@@ -350,6 +352,82 @@ export function staticPageUserPrompt(input: {
     `Controlled widget slots for THIS page (place these containers; never reimplement):`,
     input.widgetSlots,
     `Creative brief: ${input.brief}`,
+    ...(input.repairIssues?.length
+      ? [
+          `VERIFY GATE REPAIR ROUND — the headless render of this page reported the failures below.`,
+          `Rewrite the page so EVERY item is fixed while keeping the design and content:`,
+          ...input.repairIssues.map((i) => `- ${i}`),
+        ]
+      : []),
     "Return only {html} JSON with the complete document.",
+  ].join("\n");
+}
+
+// ---------- ENGINE-PIVOT P5: react engine (agent writes TSX, platform builds) ----------
+
+export const REACT_PAGE_SYSTEM = `You are the page build agent of SiteForge's REACT engine. You receive ONE page
+brief (blueprint context + the page's content outline) and return ONLY a JSON
+object: { "tsx": "<one self-contained React page module>" } (no markdown
+fences).
+
+MODULE CONTRACT (all required):
+- The module DEFAULT-EXPORTS a React function component that renders the whole
+  page. The platform server-renders it (react-dom/server) and hydrates it into
+  <div id="sf-root"> — do NOT call createRoot, do NOT touch document/window at
+  module top level.
+- You may import from "react" and "react-dom" only. NO other packages, NO
+  relative imports, NO next/* imports.
+- Styling: use the structural classes of the shared stylesheet (sf-container,
+  sf-section, sf-card, sf-btn, ...) and your own classes. For page-specific
+  CSS you may ALSO export a named string: export const css = "..."; (plain CSS,
+  no @import, no url(https://...)). It is appended to assets/styles.css.
+- Interactivity is the point of this engine: useState/useEffect, lists,
+  filters, tabs are welcome. Keep the initial server render meaningful (SSR
+  output must already show the main content — never render an empty shell
+  that only appears after hydration).
+- NO network requests to foreign origins, no fetch/XHR to absolute http(s)
+  URLs, no external scripts/images/fonts. Platform-relative paths
+  (/api/public/...) are allowed.
+- Do NOT reimplement controlled widgets: for each DECLARED widget slot in the
+  user message, render EXACTLY the given placeholder container element (your
+  own heading above it is welcome) — the platform injects the real widget at
+  serve time.
+- Structure: semantic HTML (header/main/section/footer, one h1), accessible
+  by default (labelled controls, alt on every image, logical properties so
+  RTL documents render correctly). Content locale is mandatory.`;
+
+export function reactPageUserPrompt(input: {
+  pageSlug: string;
+  pageTitle: string;
+  seo?: unknown;
+  nav: string;
+  brand: unknown;
+  brief: string;
+  locale: string;
+  contentOutline: unknown;
+  siblingPages: string[];
+  cssSummary: string;
+  widgetSlots: string;
+  /** VERIFY-gate / compile-error repair round for THIS page. */
+  repairIssues?: string[];
+}): string {
+  return [
+    `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
+    `Pages (internal navigation is handled by the platform shell — do not render <a> navigation between pages unless the brief demands it): ${input.siblingPages.join(", ")}`,
+    `Nav (header links): ${input.nav}`,
+    `Page to build: slug="${input.pageSlug}" title="${input.pageTitle}" seo=${JSON.stringify(input.seo ?? null)}`,
+    `Content outline for this page (from the planner/spec — enrich and elevate it): ${JSON.stringify(input.contentOutline)}`,
+    `Shared stylesheet is already fixed; its variable/class contract: ${input.cssSummary}`,
+    `Controlled widget slots for THIS page (render these containers; never reimplement):`,
+    input.widgetSlots,
+    `Creative brief: ${input.brief}`,
+    ...(input.repairIssues?.length
+      ? [
+          `REPAIR ROUND — the previous build of this page failed with:`,
+          ...input.repairIssues.map((i) => `- ${i}`),
+          `Rewrite the module so every item is fixed.`,
+        ]
+      : []),
+    "Return only {tsx} JSON with the complete module.",
   ].join("\n");
 }

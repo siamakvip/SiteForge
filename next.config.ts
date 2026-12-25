@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
   // Fonts are loaded via CDN <link> tags in the root layout (no next/font/google,
   // to avoid build-time font fetching in sandboxed environments).
+  // ENGINE-PIVOT P4/P5: playwright (VERIFY gate) and esbuild (react engine)
+  // must be required from node_modules at runtime — bundling them breaks
+  // their native binaries.
+  serverExternalPackages: ["playwright", "esbuild"],
 };
 
 export default nextConfig;

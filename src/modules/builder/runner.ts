@@ -22,6 +22,7 @@ import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 import { registerJobExecutor, withSiteLock } from "@/modules/jobs/queue";
 import { STATIC_BUILD_PHASES, executeStaticBuildJob } from "./static-runner";
+import { REACT_BUILD_PHASES, executeReactBuildJob } from "./react-runner";
 import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
 export const BUILD_PHASES: { key: string; label: string }[] = [
@@ -37,6 +38,12 @@ export const BUILD_PHASES: { key: string; label: string }[] = [
 function isStaticEngine(rawBlueprint: unknown): boolean {
   const bp = sanitizeBlueprint(rawBlueprint);
   return bp?.engine === "static";
+}
+
+/** ENGINE-PIVOT P5: react-engine sites run the esbuild + SSR pipeline. */
+function isReactEngine(rawBlueprint: unknown): boolean {
+  const bp = sanitizeBlueprint(rawBlueprint);
+  return bp?.engine === "react";
 }
 
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
@@ -88,9 +95,14 @@ export async function enqueueBuild(
     });
     if (running > 0) throw new Error("BUILD_IN_PROGRESS");
 
-    // ENGINE-PIVOT P2: the phase list reflects the engine the pipeline will
-    // actually run, so the progress UI shows the real steps from the start.
-    const phases = isStaticEngine(site?.blueprintJson) ? STATIC_BUILD_PHASES : BUILD_PHASES;
+    // ENGINE-PIVOT P2/P5: the phase list reflects the engine the pipeline
+    // will actually run, so the progress UI shows the real steps from the
+    // start (static / react / legacy spec pipeline).
+    const phases = isStaticEngine(site?.blueprintJson)
+      ? STATIC_BUILD_PHASES
+      : isReactEngine(site?.blueprintJson)
+        ? REACT_BUILD_PHASES
+        : BUILD_PHASES;
     const job = await tx.buildJob.create({
       data: {
         siteId,
@@ -180,11 +192,15 @@ async function executeBuildJob(job: BuildJobRow): Promise<void> {
 
   const site = await db.site.findUnique({ where: { id: siteId } });
   if (!site) throw new Error("Site not found");
-  // ENGINE-PIVOT P2: static-engine blueprints route to the agent-written-HTML
-  // pipeline (same job row, same ledger, same failure handling).
+  // ENGINE-PIVOT P2/P5: blueprint engines route to their own pipelines
+  // (same job row, same ledger, same failure handling).
   const rawBlueprint = site.blueprintJson;
   if (isStaticEngine(rawBlueprint)) {
     await executeStaticBuildJob(job, rawBlueprint);
+    return;
+  }
+  if (isReactEngine(rawBlueprint)) {
+    await executeReactBuildJob(job, rawBlueprint);
     return;
   }
   // Ledger attribution follows the site owner (the enqueue caller is the

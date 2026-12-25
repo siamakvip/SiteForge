@@ -23,7 +23,9 @@ import {
 import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import { assembleBundle, bundleBytes, type SiteBundle } from "@/modules/bundle/contract";
 import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
-import { commitSpec } from "./versioning";
+import { amendVersionBundle, commitSpec } from "./versioning";
+import { verifyBundleVersion } from "@/modules/verify/pipeline";
+import { repairHints } from "@/modules/verify/gate";
 import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
 export const STATIC_BUILD_PHASES: { key: string; label: string }[] = [
@@ -32,6 +34,7 @@ export const STATIC_BUILD_PHASES: { key: string; label: string }[] = [
   { key: "pages", label: "Agent writes pages (real HTML/CSS)" },
   { key: "sanitize", label: "Sanitizing the bundle" },
   { key: "assemble", label: "Assembling the bundle" },
+  { key: "verify", label: "VERIFY gate (headless @ 360/768/1440)" },
 ];
 
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
@@ -182,7 +185,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
     });
     return;
   }
-  await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
+  const committed = await commitSpec(siteId, spec, existingVersions > 0 ? "REBUILD" : "BUILD", {
     label: "static build",
     buildJobId: jobId,
     bundle,
@@ -190,7 +193,108 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   });
 
   logCache.push(
-    stamp("pipeline", `Static build completed: ${bundle.files.length} files, ${bundleBytes(bundle)} bytes, contentHash ${bundle.contentHash.slice(0, 12)}…`)
+    stamp("assemble", `Bundle committed as v${committed.versionNo}: ${bundle.files.length} files, ${bundleBytes(bundle)} bytes, contentHash ${bundle.contentHash.slice(0, 12)}…`)
+  );
+
+  // ---- Phase 6: VERIFY gate (ENGINE-PIVOT P4) — headless render of every
+  // page at 360/768/1440. FAILED pages go back to the agent with a structured
+  // report (max 2 repair rounds); still failing → transparent FAILED build
+  // whose bundle version can NEVER publish (publish-service gate).
+  phases[5].status = "RUNNING";
+  logCache.push(stamp("verify", "VERIFY gate: rendering every page headless at 360/768/1440 (console/requests/overflow/axe)"));
+  await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
+
+  const verifySiteCtx = { id: siteId, ownerId: userId, slug: site.slug, previewToken: site.previewToken };
+  let verify = await verifyBundleVersion({
+    site: verifySiteCtx,
+    versionNo: committed.versionNo,
+    bundleEngine: "static",
+    bundlePages: bundle.pages,
+    jobId,
+  });
+  logCache.push(stamp("verify", verify.summary));
+  await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+
+  let repairRounds = 0;
+  while (verify.status === "FAILED" && repairRounds < 2) {
+    repairRounds += 1;
+    const hints = repairHints(verify.report);
+    const slugs = Object.keys(hints);
+    logCache.push(stamp("verify", `repair round ${repairRounds}/2 — regenerating pages with the structured report: ${slugs.join(", ")}`));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    for (const slug of slugs) {
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, slug, design, media, hints[slug]);
+      pageHtml[slug] = sanitizeStaticHtml(res.html);
+    }
+    const rebuilt = assembleBundle({
+      engine: "static",
+      pages: blueprint.pages.map((p) => p.path),
+      home: blueprint.pages[0]?.path ?? "home",
+      pageHtml,
+      css,
+      js,
+      buildJobId: jobId,
+    });
+    if (!rebuilt) throw new Error("BUNDLE_ASSEMBLE_FAILED");
+    // One build job = one ledger entry: the repaired bundle REPLACES the
+    // version created by THIS job (pipeline internals — append-only is the
+    // owner-visible history, see versioning.ts).
+    await amendVersionBundle(siteId, committed.versionNo, rebuilt);
+    logCache.push(stamp("verify", `repaired bundle re-committed (${rebuilt.files.length} files) — re-rendering headless`));
+    verify = await verifyBundleVersion({
+      site: verifySiteCtx,
+      versionNo: committed.versionNo,
+      bundleEngine: "static",
+      bundlePages: rebuilt.pages,
+      jobId,
+    });
+    logCache.push(stamp("verify", verify.summary));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  }
+
+  if (verify.status === "FAILED") {
+    // Transparent FAILED: the ledger keeps the (failing) bundle so the owner
+    // can inspect it, the publish gate refuses it, and the report names every
+    // problem for the next agent run.
+    phases[5].status = "FAILED";
+    logCache.push(stamp("pipeline", `VERIFY gate rejected the bundle after ${repairRounds} repair round(s) — publishing is BLOCKED`));
+    await db.buildJob.update({
+      where: { id: jobId },
+      data: {
+        status: "FAILED",
+        phasesJson: phases,
+        logJson: logCache.slice(-200),
+        resultJson: {
+          engine: "static",
+          pages: blueprint.pages.length,
+          files: bundle.files.length,
+          bytes: bundleBytes(bundle),
+          contentHash: bundle.contentHash,
+          provider: generated > 0 ? "model" : "mock",
+          agentPages: generated,
+          fallbackPages: fallbacks,
+          verify: {
+            status: "FAILED",
+            repairRounds,
+            counts: verify.report.counts,
+            failedPages: verify.report.pages.filter((p) => !p.ok).map((p) => p.slug),
+          },
+          durationMs: Date.now() - startedAt,
+        },
+      },
+    });
+    log.warn("static-runner", "verify gate rejected the bundle", { siteId, jobId, repairRounds });
+    return;
+  }
+  phases[5].status = "DONE";
+  if (verify.status === "SKIPPED") {
+    logCache.push(stamp("verify", "gate skipped (headless browser unavailable here) — the version is marked SKIPPED and stays publishable"));
+  } else {
+    logCache.push(stamp("verify", "VERIFY gate passed — the bundle is publishable"));
+  }
+
+  logCache.push(
+    stamp("pipeline", `Static build completed: ${bundle.files.length} files, ${bundleBytes(bundle)} bytes`)
   );
   await db.buildJob.update({
     where: { id: jobId },
@@ -207,9 +311,10 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
         provider: generated > 0 ? "model" : "mock",
         agentPages: generated,
         fallbackPages: fallbacks,
+        verify: { status: verify.status, repairRounds },
         durationMs: Date.now() - startedAt,
       },
     },
   });
-  log.info("static-runner", "static build done", { siteId, jobId, files: bundle.files.length });
+  log.info("static-runner", "static build done", { siteId, jobId, files: bundle.files.length, verify: verify.status });
 }

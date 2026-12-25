@@ -146,6 +146,51 @@ export async function commitSpec(
   }
 }
 
+/**
+ * ENGINE-PIVOT P4/P5: replace the bundle of the version CREATED BY THE
+ * CURRENTLY-RUNNING BUILD JOB (VERIFY repair rounds). This is deliberately
+ * NOT an append: one build job = one owner-visible ledger entry; the
+ * intermediate verify-failed bundles are pipeline internals, invisible once
+ * the job settles. Site.bundleJson is re-mirrored in the same transaction so
+ * preview/public serve the repaired bundle immediately.
+ */
+export async function amendVersionBundle(
+  siteId: string,
+  versionNo: number,
+  bundle: SiteBundle
+): Promise<void> {
+  await db.$transaction([
+    db.siteVersion.update({
+      where: { siteId_versionNo: { siteId, versionNo } },
+      data: {
+        bundle: bundle as unknown as Prisma.InputJsonValue,
+        verifyJson: Prisma.DbNull,
+        verifyStatus: null,
+      },
+    }),
+    db.site.update({
+      where: { id: siteId },
+      data: { bundleJson: bundle as unknown as Prisma.InputJsonValue },
+    }),
+  ]);
+}
+
+/** Record the VERIFY outcome on a version row (PASSED / FAILED / SKIPPED). */
+export async function recordVersionVerify(
+  siteId: string,
+  versionNo: number,
+  verifyStatus: string,
+  verifyJson: unknown
+): Promise<void> {
+  await db.siteVersion.update({
+    where: { siteId_versionNo: { siteId, versionNo } },
+    data: {
+      verifyStatus,
+      verifyJson: verifyJson as Prisma.InputJsonValue,
+    },
+  });
+}
+
 export type SiteVersionListItem = {
   versionNo: number;
   source: VersionSource;

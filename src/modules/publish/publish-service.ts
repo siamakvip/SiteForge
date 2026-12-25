@@ -8,7 +8,9 @@
 // builder/site-service.ts, which we reuse for access control).
 
 import { randomBytes } from "crypto";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { log } from "@/lib/logger";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
 
 const PUBLISH_SELECT = {
@@ -115,6 +117,21 @@ export async function setPublished(
   if (site.status !== "READY") throw new Error("SITE_NOT_READY");
   const spec = await parseSpec(site);
   if (!spec) throw new Error("SITE_HAS_NO_SPEC");
+
+  // ENGINE-PIVOT P4 — the VERIFY publish gate: a bundle version that FAILED
+  // the headless render check (console errors, foreign requests, horizontal
+  // overflow, serious a11y violations) can never go public, no matter what
+  // the caller asks for. Legacy spec-only versions have no bundle and are
+  // unaffected; SKIPPED stays publishable (transparent, recorded).
+  const lastBundleVersion = await db.siteVersion.findFirst({
+    where: { siteId, bundle: { not: Prisma.DbNull } },
+    orderBy: { versionNo: "desc" },
+    select: { versionNo: true, verifyStatus: true },
+  });
+  if (lastBundleVersion?.verifyStatus === "FAILED") {
+    log.warn("publish", "VERIFY gate blocked publish", { siteId, versionNo: lastBundleVersion.versionNo });
+    throw new Error("PUBLISH_BLOCKED_VERIFY");
+  }
 
   await ensurePublicSlug(siteId, site.slug);
   const updated = await db.site.update({
