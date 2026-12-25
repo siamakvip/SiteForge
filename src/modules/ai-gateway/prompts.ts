@@ -2,6 +2,13 @@
 // Kept in one file for future tuning. Mock mode never reads these.
 
 import type { SiteSpec } from "./spec";
+import { WIDGET_PLAN_PROPS, WIDGET_REGISTRY } from "@/widgets/registry";
+
+// Widget rules in the PLAN prompt are GENERATED from the widget registry
+// (single source of truth — no hand-maintained copies that drift).
+const WIDGET_PLAN_RULES = Object.entries(WIDGET_PLAN_PROPS)
+  .map(([name, props]) => `  - "${name}": props ${props} — ${(WIDGET_REGISTRY as Record<string, { planHint: { en: string } }>)[name].planHint.en}`)
+  .join("\n");
 
 export const PLAN_SYSTEM = `You are the planning agent of SiteForge, an AI website builder.
 Return ONLY a JSON object with this exact top-level shape (no markdown fences):
@@ -21,10 +28,12 @@ ENGINE RULE (the need decides — the user sees this choice on the plan page):
   flow). Do not pick react "to be modern" — it costs a build step.
 
 WIDGET RULES (the agent calls widgets, never re-implements them):
-- WidgetName is one of: contact-form, newsletter-form, slider, faq-accordion.
-- Reference a widget ONLY when the matching need exists (a contact page →
-  contact-form with props { email, phone }; a long FAQ page → faq-accordion;
-  a hero/gallery showcase → slider; a marketing site → newsletter-form).
+- WidgetName is one of the registry widgets below, referenced ONLY when the
+  matching need exists (a contact page → contact-form; a long FAQ page →
+  faq-accordion; a hero/gallery showcase → slider; a marketing site →
+  newsletter-form). The build agent places the widget containers; you only
+  declare them here with per-widget props:
+${WIDGET_PLAN_RULES}
 - pagePath must be the slug of a page in spec.pages. props are plain data.
 
 BRIEF RULES:
@@ -287,9 +296,13 @@ DOCUMENT CONTRACT (all required):
 - Structure the page with semantic HTML (header/main/section/footer, one h1)
   and make it genuinely beautiful and specific to this business — the brief
   is your creative direction, not a template. Content locale is mandatory.
-- Do NOT reimplement controlled widgets (contact forms, sliders, accordions):
-  leave their section as a placeholder container (e.g. <section id="...">
-  with a heading) — the platform injects the real widget there.`;
+- Do NOT reimplement controlled widgets (contact forms, sliders, accordions,
+  newsletter forms): the user message lists the site's DECLARED widget slots.
+  For each, place EXACTLY the given empty placeholder container in the section
+  where the widget belongs (your own heading above it is welcome) — the
+  platform injects the real, working widget at serve time. A container that
+  is not declared is silently removed; a declared widget with no container is
+  appended to the page end, so never skip one deliberately.`;
 
 export function staticDesignUserPrompt(input: {
   blueprintJson: string;
@@ -324,6 +337,7 @@ export function staticPageUserPrompt(input: {
   mediaUrls: string[];
   siblingPages: string[];
   cssSummary: string;
+  widgetSlots: string;
 }): string {
   return [
     `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
@@ -333,6 +347,8 @@ export function staticPageUserPrompt(input: {
     `Content outline for this page (from the planner/spec — enrich and elevate it): ${JSON.stringify(input.contentOutline)}`,
     `Provided media URLs: ${input.mediaUrls.length ? input.mediaUrls.join(", ") : "(none — use gradients)"}`,
     `Shared stylesheet is already fixed; its variable/class contract: ${input.cssSummary}`,
+    `Controlled widget slots for THIS page (place these containers; never reimplement):`,
+    input.widgetSlots,
     `Creative brief: ${input.brief}`,
     "Return only {html} JSON with the complete document.",
   ].join("\n");

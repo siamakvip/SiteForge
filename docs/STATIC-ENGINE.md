@@ -79,10 +79,29 @@ reusable (P6) همین واژگان است.
 - یادداشت: چک «enrich stats» در `e2e-phase5.mjs` حالت engine-aware شد — بعد از پیوت،
   پلن mock پیش‌فرض engine=static دارد و مسیر enrich مال موتور legacy/react است.
 
-## ۹. محدودیت‌های شناخته‌شده P2 (مسیر فازهای بعد)
+## ۹. محدودیت‌های شناخته‌شده (مسیر فازهای بعد)
 
-- ویجت‌ها هنوز تزریق نمی‌شوند (P3) — فرم تماس در bundle فعلاً placeholder است.
+- ~~ویجت‌ها هنوز تزریق نمی‌شوند (P3)~~ — انجام شد (بخش ۱۰).
 - VERIFY (Playwright + axe + ۳ عرض) هنوز دروازه نیست (P4).
 - engine=react هنوز به pipeline legacy برمی‌گردد (P5) با لاگ شفاف.
 - ویرایش چت روی spec اعمال می‌شود و bundle را stale می‌گذارد تا بیلد بعدی — EditPlan
   سطح کد در P7.
+
+## ۱۰. ویجت‌های کنترل‌شده — تزریق در زمان سرو (P3)
+
+- کتابخانه: `src/widgets/<name>/embed.ts` + `src/widgets/registry.ts` — چهار ویجت v1:
+  `contact-form`، `newsletter-form`، `slider`، `faq-accordion`.
+- ایجنت فقط placeholder می‌نویسد: `<div data-sf-widget="name" data-sf-widget-id="id"></div>`
+  (فهرست اسلات‌ها در پرامپت STATIC_PAGE از روی registry تولید می‌شود؛ قوانین PLAN هم).
+- تزریق در زمان سرو و قبل از extract (`bundle/widgets.ts` → `serve.ts#prepareBundlePage`):
+  استایل‌ها به styles صفحه و اسکریپت‌ها به scripts قابل‌اجرا می‌روند. فقط اسلاتی رندر می‌شود که
+  id آن در blueprint همان صفحه باشد؛ اسلات ناشناس خنثی می‌شود؛ ویجتِ اعلام‌شده بدون اسلات قبل از
+  `</body>` اضافه می‌شود (فراموشی اسلات = حذف فرم نیست).
+- یکپارچگی داشبورد: contact → `/api/public/contact` (FormSubmission + ایمیل به مالک)؛
+  newsletter → `/api/public/newsletter` (مدل NewsletterSubscriber، unique siteId+email،
+  honeypot + rate limit، پاسخ همیشه silent 204). props هرگز از ایجنت قابل‌اعتماد نیست —
+  registry اعتبارسنجی/escape می‌کند (تصویر slider فقط `/api/media/<id>`).
+- پیش‌نمایش: فرم‌ها disabled با یادداشت صادقانه («پس از انتشار فعال می‌شود») — fetch وجود ندارد.
+- داشبورد: `/dashboard/sites/[id]/inbox` (پیام‌ها + مشترکان، علامت خوانده/حذف) + کارت ورودی در صفحه انتشار.
+- تست: `tests/unit/widgets.test.ts` (۹ تست) + بخش D2 در `npm run smoke:static` (۱۲ چک — تزریق،
+  endpointها، honeypot، inbox API، پیش‌نمایش غیرفعال).

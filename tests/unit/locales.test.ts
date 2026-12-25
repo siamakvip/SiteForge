@@ -52,10 +52,10 @@ test("locales: sanitizeSpec rejects disabled locales, falls back to en", () => {
 });
 
 test("locales: registry drives the site font of generated bundles", () => {
-  const bp = deriveBlueprint(baseSpec("fa"));
+  const bp = deriveBlueprint(sanitizeSpec(baseSpec("fa"))!);
   const css = cssVariableBlock(bp);
   assert.match(css, /Vazirmatn/);
-  const enBp = deriveBlueprint(baseSpec("en"));
+  const enBp = deriveBlueprint(sanitizeSpec(baseSpec("en"))!);
   assert.equal(localeMeta("en")?.siteFont, "");
   assert.doesNotMatch(cssVariableBlock(enBp), /Vazirmatn/);
 });

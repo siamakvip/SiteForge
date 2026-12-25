@@ -590,6 +590,22 @@ export const fa: Record<TranslationKey, string> = {
   "an.noData": "در این بازه داده‌ای نیست.",
   "an.referrerNote": "فقط هاست ارجاع ذخیره می‌شود — نه URL کامل و نه IP بازدیدکننده.",
 
+  // ---------- Widget inbox (P3: contact submissions + newsletter) ----------
+  "ib.title": "صندوق ورودی",
+  "ib.subtitle": "پیام‌های تماس و مشترکان خبرنامه که ویجت‌های سایت شما جمع‌آوری می‌کنند.",
+  "ib.backToPublish": "بازگشت به انتشار",
+  "ib.tabMessages": "پیام‌ها",
+  "ib.tabSubscribers": "مشترکان",
+  "ib.unread": "ناخوانده",
+  "ib.markRead": "خوانده شد",
+  "ib.markAllRead": "همه خوانده شد",
+  "ib.delete": "حذف",
+  "ib.emptyMessages": "هنوز پیامی نیست — به‌محض ارسال فرم تماس توسط بازدیدکننده اینجا نمایش داده می‌شود.",
+  "ib.emptySubscribers": "هنوز مشتری نیست — به‌محض عضویت بازدیدکننده در خبرنامه اینجا نمایش داده می‌شود.",
+  "ib.deleted": "حذف شد.",
+  "ib.updated": "به‌روزرسانی شد.",
+  "ib.err": "عملیات ناموفق بود — دوباره تلاش کنید.",
+
   // ---------- Public site report form (Phase 4) ----------
   "rep.open": "گزارش این سایت",
   "rep.title": "گزارش این سایت",

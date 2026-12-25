@@ -123,7 +123,7 @@ Showcase record (kind="extracted") مستقیم در showcase ثبت می‌شو
 |---|---|---|
 | **P1** ✅ 2026-12-25 | قرارداد Blueprint + مدل DB (blueprintJson، bundle) + PLAN جدید با engine/tokens + ویزارد سازگار | پلن واقعی با engine و توکن تولید می‌شود — انجام شد: blueprint.ts، ستون‌های Site.blueprintJson/Site.bundleJson/SiteVersion.blueprint، پلن‌صفحه با engine/brief/widgets، smoke کامل سبز |
 | **P2** ✅ 2026-12-25 | موتور static: ایجنت HTML/CSS/JS می‌نویسد، sanitizer، SiteBundle، سرو/پیش‌نمایش از bundle | سایت static کامل ساخت/پیش‌نمایش/انتشار/برگشت — انجام شد: `src/modules/bundle/` (contract/sanitize/serve/view)، `static-runner.ts` با فازهای analyze→design→pages→sanitize→assemble، پرامپت‌های STATIC_DESIGN/STATIC_PAGE در ai-gateway، ستون `SiteVersion.bundle`، سرو bundle در preview و public (لینک‌های داخلی rewrite، RTL wrapper)، mock deterministic کامل، `npm run smoke:static` سبز (۲۸ چک) |
-| **P3** | ویجت‌ها v1 (۴ ویجت + registry + تزریق + داشبورد) | فرم تماس → FormSubmission داشبورد |
+| **P3** ✅ 2026-12-25 | ویجت‌ها v1 (۴ ویجت + registry + تزریق + داشبورد) | فرم تماس → FormSubmission داشبورد — انجام شد: `src/widgets/` (registry + ۴ embed)، تزریق سرو-زمان `bundle/widgets.ts`، `/api/public/newsletter` + NewsletterSubscriber، inbox داشبورد (`/dashboard/sites/[id]/inbox`)، پرامپت PLAN/STATIC از registry، mock با اسلات، ۹ تست واحد + smoke:static با ۱۲ چک ویجت (ALL PASS) |
 | **P4** | VERIFY (Playwright + axe + ۳ عرض) به‌عنوان دروازه انتشار | انتشار سایت بد رد می‌شود با گزارش اصلاح |
 | **P5** | موتور react (esbuild sandbox) | سایت react می‌سازد و منتشر می‌شود |
 | **P6** | EXTRACT → showcase خودکار + کتابخانه reusable + few-shot | سایت جدید از روی قالب با توکن کمتر |

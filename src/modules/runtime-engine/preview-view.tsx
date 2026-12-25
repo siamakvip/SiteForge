@@ -247,6 +247,7 @@ export async function PreviewView({
           bundle={bundle}
           requestedPage={activePageSlug === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : activePageSlug}
           basePath={basePath}
+          widgets={bp ? { refs: bp.widgets, locale: bp.locale, preview: true } : undefined}
         />
         {isOwner ? (
           <ChatPanel

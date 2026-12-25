@@ -14,6 +14,7 @@ import type { SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import type { SiteSpec, SiteSpecPage, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import { mockAppJs, mockDesignCss } from "@/modules/bundle/tokens-css";
 import { localeDir } from "@/i18n/locales";
+import { WIDGET_REGISTRY } from "@/widgets/registry";
 
 export function escapeHtml(v: unknown): string {
   return String(v ?? "")
@@ -203,6 +204,16 @@ function chromeHtml(bp: SiteBlueprint, spec: SiteSpec, active: string): { nav: s
 function pageDocument(bp: SiteBlueprint, spec: SiteSpec, page: SiteSpecPage, active: string): string {
   const { nav, footer } = chromeHtml(bp, spec, active);
   const sections = page.sections.map((s) => sectionHtml(s, bp)).join("\n");
+  // ENGINE-PIVOT P3: the mock places the declared widget slots exactly like a
+  // real agent must — EMPTY containers; the platform injects the real widget
+  // at serve time (see src/modules/bundle/widgets.ts).
+  const widgetSlots = bp.widgets
+    .filter((w) => w.pagePath === page.slug)
+    .map(
+      (w) =>
+        `<section class="sf-section"><div class="sf-container"><h2>${escapeHtml(WIDGET_REGISTRY[w.widget]?.label[bp.locale] ?? w.widget)}</h2><div data-sf-widget="${w.widget}" data-sf-widget-id="${w.id}"></div></div></section>`
+    )
+    .join("\n");
   const lang = bp.locale;
   const dir = localeDir(bp.locale) === "rtl" ? ` dir="rtl"` : "";
   const seoTitle = page.seo?.title ?? (page.slug === "home" ? `${spec.brand?.name ?? page.title}` : `${page.title} | ${spec.brand?.name ?? ""}`);
@@ -219,6 +230,7 @@ ${page.seo?.description ? `<meta name="description" content="${escapeHtml(page.s
 ${nav}
 <main>
 ${sections || `<section class="sf-hero"><div class="sf-container"><h1>${escapeHtml(page.title)}</h1></div></section>`}
+${widgetSlots}
 </main>
 ${footer}
 <script src="assets/app.js" defer></script>

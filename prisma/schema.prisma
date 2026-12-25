@@ -222,6 +222,7 @@ model Site {
   domains          SiteDomain[]
   pageViews        PageView[]
   formSubmissions  FormSubmission[]
+  newsletterSubscribers NewsletterSubscriber[]
 
   @@unique([ownerId, slug])
   @@index([ownerId])
@@ -555,6 +556,21 @@ model FormSubmission {
 
   site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
+  @@index([siteId, createdAt])
+}
+
+// P3 (ENGINE-PIVOT): newsletter-form widget subscriptions from PUBLISHED
+// sites. Unique per site+email — resubscribing is idempotent (silent 204).
+model NewsletterSubscriber {
+  id        String   @id @default(cuid())
+  siteId    String
+  pageSlug  String?
+  email     String
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, email])
   @@index([siteId, createdAt])
 }
 

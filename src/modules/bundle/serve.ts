@@ -14,6 +14,7 @@
 
 import type { SiteBundle } from "./contract";
 import { bundleFileOf, bundleHomeSlug, bundlePageOf } from "./contract";
+import { injectWidgets, type WidgetInjectionCtx } from "./widgets";
 
 export type ExtractedDocument = {
   styles: string[];
@@ -108,10 +109,14 @@ export function rewriteInternalLinks(body: string, slugs: string[], basePath: st
   });
 }
 
-/** Full serve-time transform for one bundle page. */
+/** Full serve-time transform for one bundle page. When `widgets` is given,
+ *  the agent's placeholder containers are replaced with the real platform
+ *  widgets BEFORE extraction — so widget styles join the page styles and
+ *  widget scripts are re-emitted as executable scripts like bundle scripts. */
 export function prepareBundlePage(
   bundle: SiteBundle,
-  requestedSlug: string
+  requestedSlug: string,
+  widgets?: Omit<WidgetInjectionCtx, "pageSlug"> & { pageSlug?: string }
 ): { extracted: ExtractedDocument; slug: string } | null {
   const home = bundleHomeSlug(bundle);
   const slug =
@@ -120,6 +125,16 @@ export function prepareBundlePage(
       : home;
   const file = bundlePageOf(bundle, slug);
   if (!file) return null;
-  const extracted = extractDocument(file.content, bundle);
+  let doc = file.content;
+  if (widgets && widgets.refs.length > 0) {
+    doc = injectWidgets(doc, {
+      refs: widgets.refs.filter((r) => r.pagePath === slug),
+      locale: widgets.locale,
+      pageSlug: widgets.pageSlug ?? slug,
+      publicSlug: widgets.publicSlug,
+      preview: widgets.preview,
+    }).doc;
+  }
+  const extracted = extractDocument(doc, bundle);
   return { extracted, slug };
 }

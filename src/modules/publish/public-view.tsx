@@ -149,9 +149,19 @@ export async function PublicSiteView(input: PublicViewInput) {
         ? bundleHomeSlug(bundle)
         : requested;
     if (!bundle.pages.includes(slug)) notFound();
+    const bp = sanitizeBlueprint(input.site.blueprintJson);
     return (
       <>
-        <BundleSiteView bundle={bundle} requestedPage={slug} basePath={input.basePath} />
+        <BundleSiteView
+          bundle={bundle}
+          requestedPage={slug}
+          basePath={input.basePath}
+          widgets={
+            bp
+              ? { refs: bp.widgets, locale: bp.locale, publicSlug: input.site.publicSlug ?? undefined, preview: false }
+              : undefined
+          }
+        />
         {input.site.publicSlug ? (
           <TrackView publicSlug={input.site.publicSlug} trackPath={input.trackPath} />
         ) : null}

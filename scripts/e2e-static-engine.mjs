@@ -125,6 +125,11 @@ async function main() {
   check("blueprint stored with engine=static", bp.engine === "static", String(bp.engine));
   check("blueprint has tokens + pages + brief", Array.isArray(bp.pages) && bp.pages.length >= 3 && !!bp.tokens && typeof bp.brief === "string",
     `${bp.pages?.length ?? 0} pages`);
+  check("blueprint declares widget slots (P3)", Array.isArray(bp.widgets) && bp.widgets.length >= 1,
+    `${bp.widgets?.length ?? 0} widgets: ${(bp.widgets ?? []).map((w) => w.widget).join(",")}`);
+  const contactWidget = (bp.widgets ?? []).find((w) => w.widget === "contact-form");
+  check("contact-form slot declared on the contact page", !!contactWidget && contactWidget.pagePath === "contact",
+    contactWidget ? contactWidget.id : "missing");
 
   const b = await owner("POST", `/api/sites/${siteId}/build`);
   check("build enqueued", b.status === 200, JSON.stringify(b.json?.error ?? ""));
@@ -188,6 +193,51 @@ async function main() {
   check("public unknown page 404s", publicMissing.status === 404, String(publicMissing.status));
   // internal links rewritten to the public prefix
   check("internal links rewritten to /s/{publicSlug}", publicText.includes(`/s/${after.publicSlug}/contact`), "contact link");
+
+  // ---------- D2. widget injection + form endpoints (P3) ----------
+  const contactFile = bundle?.files?.find((f) => f.path === "pages/contact.html");
+  check("bundle carries EMPTY widget slots (agent does not reimplement)",
+    !!contactFile?.content?.includes('data-sf-widget="contact-form"') && !contactFile?.content?.includes("sfw-cf"),
+    contactWidget ? contactWidget.id : "no contact widget");
+  const publicContact = await fetch(`${BASE}/s/${after.publicSlug}/contact`);
+  const contactText = await publicContact.text();
+  check("public contact page has the INJECTED working widget", publicContact.status === 200 && contactText.includes("sfw-cf"),
+    String(publicContact.status));
+  check("public widget posts to /api/public/contact with the site publicSlug",
+    contactText.includes("/api/public/contact") && contactText.includes(`publicSlug: "${after.publicSlug}"`),
+    "serve-time injection");
+  const contactPost = await fetch(`${BASE}/api/public/contact`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ publicSlug: after.publicSlug, pageSlug: "contact", name: "E2E Widget", email: "widget@example.com", message: "P3 widget form submission", hp: "" }),
+  });
+  check("contact submission accepted (204)", contactPost.status === 204, String(contactPost.status));
+  const savedSubmission = await pdb.formSubmission.findFirst({ where: { siteId, name: "E2E Widget" }, orderBy: { createdAt: "desc" } });
+  check("submission landed in FormSubmission (dashboard data)", !!savedSubmission && savedSubmission.message.includes("P3 widget"),
+    savedSubmission ? "stored" : "missing");
+  const nlPost = await fetch(`${BASE}/api/public/newsletter`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ publicSlug: after.publicSlug, pageSlug: "contact", email: "widget@example.com", hp: "" }),
+  });
+  check("newsletter endpoint accepted (204)", nlPost.status === 204, String(nlPost.status));
+  const subscriber = await pdb.newsletterSubscriber.findUnique({
+    where: { siteId_email: { siteId, email: "widget@example.com" } },
+  });
+  check("newsletter subscriber stored", !!subscriber, subscriber ? subscriber.email : "missing");
+  const honeypotPost = await fetch(`${BASE}/api/public/newsletter`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ publicSlug: after.publicSlug, email: "bot@example.com", hp: "spam" }),
+  });
+  const botStored = await pdb.newsletterSubscriber.findUnique({ where: { siteId_email: { siteId, email: "bot@example.com" } } });
+  check("honeypot silently drops bots (204, nothing stored)", honeypotPost.status === 204 && !botStored, "silent 204");
+  const msgApi = await owner("GET", `/api/sites/${siteId}/messages`);
+  check("owner inbox API lists the widget submission", msgApi.status === 200 && (msgApi.json?.submissions ?? []).some((s) => s.name === "E2E Widget"),
+    `${msgApi.json?.submissions?.length ?? 0} submissions`);
+  const subApi = await owner("GET", `/api/sites/${siteId}/subscribers`);
+  check("owner subscribers API lists the subscription", subApi.status === 200 && (subApi.json?.subscribers ?? []).some((s) => s.email === "widget@example.com"),
+    `${subApi.json?.subscribers?.length ?? 0} subscribers`);
+  const previewContact = await owner("GET", `/preview/${ownerId}/${slug}/contact`);
+  check("preview renders the widget DISABLED (no live form)", previewContact.status === 200 && previewContact.text.includes("sfw-cf") && !previewContact.text.includes("/api/public/contact"),
+    previewContact.status === 200 ? "preview mode" : String(previewContact.status));
 
   // ---------- E. rollback round-trip ----------
   const restorePre = await owner("POST", `/api/sites/${siteId}/versions/${preBundleVersionNo}/restore`);

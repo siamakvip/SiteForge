@@ -590,6 +590,22 @@ export const en = {
   "an.noData": "No data in this window.",
   "an.referrerNote": "Only the referrer's host is stored — never the full URL or visitor IPs.",
 
+  // ---------- Widget inbox (P3: contact submissions + newsletter) ----------
+  "ib.title": "Inbox",
+  "ib.subtitle": "Contact messages and newsletter subscribers collected by your site's widgets.",
+  "ib.backToPublish": "Back to publish",
+  "ib.tabMessages": "Messages",
+  "ib.tabSubscribers": "Subscribers",
+  "ib.unread": "unread",
+  "ib.markRead": "Mark read",
+  "ib.markAllRead": "Mark all read",
+  "ib.delete": "Delete",
+  "ib.emptyMessages": "No messages yet — they appear as soon as a visitor submits your contact form.",
+  "ib.emptySubscribers": "No subscribers yet — they appear as soon as a visitor joins your newsletter.",
+  "ib.deleted": "Deleted.",
+  "ib.updated": "Updated.",
+  "ib.err": "Action failed — please try again.",
+
   // ---------- Public site report form (Phase 4) ----------
   "rep.open": "Report this site",
   "rep.title": "Report this site",

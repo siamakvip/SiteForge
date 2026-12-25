@@ -8,7 +8,7 @@
 
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, Inbox } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
@@ -83,6 +83,25 @@ export default async function PublishPage({ params }: { params: Promise<{ id: st
             className="inline-flex h-9 items-center rounded-xl border border-line bg-white/[0.02] px-4 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
           >
             {t("pub.analytics.open")}
+          </Link>
+        </div>
+      </div>
+
+      {/* P3: widget inbox — contact submissions + newsletter subscribers. */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Inbox className="h-4 w-4 text-indigo-300" />
+              {t("ib.title")}
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">{t("ib.subtitle")}</p>
+          </div>
+          <Link
+            href={`/dashboard/sites/${site.id}/inbox`}
+            className="inline-flex h-9 items-center rounded-xl border border-line bg-white/[0.02] px-4 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
+          >
+            {t("ib.tabMessages")}
           </Link>
         </div>
       </div>

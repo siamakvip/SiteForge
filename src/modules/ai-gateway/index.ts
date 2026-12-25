@@ -28,6 +28,7 @@ import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
 import { AiApiError, AiOutputInvalidError, MockDisabledError } from "./errors";
 import { effectiveMaxTokens, MAX_OUTPUT_TOKENS_HARD_CAP } from "./token-budget";
+import { widgetSlotPromptSection } from "@/widgets/registry";
 import { log } from "@/lib/logger";
 
 export { QuotaExceededError };
@@ -737,6 +738,10 @@ export async function gatewayStaticPage(
                 mediaUrls: media.map((m) => `${m.url} (${m.alt})`),
                 siblingPages: bp.pages.map((p) => p.path),
                 cssSummary: `${design.css.length} bytes, defines the :root token variables and the sf-* structural classes`,
+                widgetSlots: widgetSlotPromptSection(
+                  bp.widgets.filter((w) => w.pagePath === slug),
+                  bp.locale
+                ),
               }),
             },
           ],
