@@ -90,7 +90,13 @@ Op is one of:
 { "type": "addSection", "params": { "pageSlug": string, "pageTitle"?: string, "navLabel"?: string, "sectionType": SectionType, "props": object } }
 { "type": "updateContact", "params": { "email"?: string, "phone"?: string, "address"?: string, "hours"?: string } }
 { "type": "addContentType", "params": { "contentType": { "name": string, "label": string, "fields": [{ "name": string, "label": string, "type": FieldType }], "items": [object] } } }
+{ "type": "deletePage", "params": { "pageSlug": string } }
+{ "type": "moveSection", "params": { "pageSlug": string, "sectionId": string, "direction": "up" | "down" } }
+{ "type": "replaceImage", "params": { "pageSlug": string, "sectionId": string, "imageQuery": string (2–6 words describing the NEW visual, in the site locale), "itemIndex"?: number (only for a gallery/content-list item) } }
 Never invent ops outside this list. Keep copy in the site's locale.
+GUARDS: deletePage is refused on the last remaining page; moveSection moves a
+section one position up/down within its page; replaceImage must never emit an
+external URL — only the imageQuery hint (the platform's image pipeline uses it).
 
 AWARENESS RULES (you CAN see the site content — use it):
 - rewriteSectionText targets are real sections with real current text shown in
@@ -194,3 +200,14 @@ same schema, same locale — keep design tokens, section variants and per-page s
 fields intact). PRESERVE image plumbing untouched: any "image" prop / gallery
 item image value (opaque sf-media refs) and any "imageQuery" hints must be
 passed through exactly as received. Return only the SiteSpec JSON, no commentary.`;
+
+// Phase 5 (roadmap: page-by-page agent): per-page enrichment call. Small
+// output per call → far less likely to hit the token cap or fail validation
+// than one giant whole-site call; a bad page degrades only itself.
+export const BUILD_PAGE_SYSTEM = `You are the page build agent of SiteForge. You receive ONE page of a website
+as JSON (plus the brand/design context) and return ONLY that page JSON with any
+missing or thin copy filled in: same schema, same slug and section ids, same
+locale, keep the section types, variants and the seo fields intact. Still no
+external image URLs. PRESERVE image plumbing untouched: any "image" prop / item
+image value (opaque sf-media refs) and any "imageQuery" hints must be passed
+through exactly as received. Return only the page JSON object, no commentary.`;

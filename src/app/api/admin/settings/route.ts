@@ -37,6 +37,12 @@ export async function PUT(req: NextRequest) {
     zarinpalMerchantId?: string | null;
     zarinpalSandbox?: boolean;
     rialPerUsd?: number | null;
+    smtpHost?: string | null;
+    smtpPort?: number | null;
+    smtpUser?: string | null;
+    smtpPass?: string | null;
+    smtpFrom?: string | null;
+    smtpSecure?: boolean;
   } | null;
 
   if (!body) return bad("Invalid payload.");
@@ -68,6 +74,12 @@ async function updateSettings(body: {
   zarinpalMerchantId?: string | null;
   zarinpalSandbox?: boolean;
   rialPerUsd?: number | null;
+  smtpHost?: string | null;
+  smtpPort?: number | null;
+  smtpUser?: string | null;
+  smtpPass?: string | null;
+  smtpFrom?: string | null;
+  smtpSecure?: boolean;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
@@ -99,6 +111,15 @@ async function updateSettings(body: {
       ? Math.floor(body.rialPerUsd)
       : null;
 
+  // Phase 5 — SMTP for form-submission notifications. Incomplete config is
+  // stored as-is: the mailer treats host+from as the minimum and no-ops
+  // ("not_configured") when either is missing. Blank password = keep old one.
+  const smtpPort =
+    typeof body.smtpPort === "number" && Number.isInteger(body.smtpPort) && body.smtpPort > 0 && body.smtpPort < 65536
+      ? body.smtpPort
+      : null;
+  const smtpPass = typeof body.smtpPass === "string" && body.smtpPass.trim() ? body.smtpPass.trim() : null;
+
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
     aiApiKey: body.aiApiKey ?? null,
@@ -116,5 +137,11 @@ async function updateSettings(body: {
     zarinpalMerchantId: merchant,
     zarinpalSandbox: body.zarinpalSandbox ?? true,
     rialPerUsd,
+    smtpHost: (body.smtpHost ?? "").trim() || null,
+    smtpPort,
+    smtpUser: (body.smtpUser ?? "").trim() || null,
+    smtpPass,
+    smtpFrom: (body.smtpFrom ?? "").trim() || null,
+    smtpSecure: body.smtpSecure ?? true,
   });
 }

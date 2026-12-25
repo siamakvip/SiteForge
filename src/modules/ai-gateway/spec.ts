@@ -144,7 +144,11 @@ export type ChangePlanOpType =
   | "rewriteSectionText"
   | "addSection"
   | "updateContact"
-  | "addContentType";
+  | "addContentType"
+  // Phase 5 (roadmap: function-calling for the chat agent):
+  | "deletePage"
+  | "moveSection"
+  | "replaceImage";
 
 export type ChangePlanOp = {
   type: ChangePlanOpType;
@@ -163,6 +167,9 @@ export const OP_TYPES: ChangePlanOpType[] = [
   "addSection",
   "updateContact",
   "addContentType",
+  "deletePage",
+  "moveSection",
+  "replaceImage",
 ];
 
 export const SECTION_TYPES: SiteSpecSectionType[] = [

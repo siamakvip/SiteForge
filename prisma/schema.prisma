@@ -348,6 +348,16 @@ model Setting {
   // missing/0 → checkout fails with PAYMENT_NOT_CONFIGURED (we never invent
   // an exchange rate silently).
   rialPerUsd         Int?
+  // ---- Phase 5 (roadmap: commercial — forms with email delivery) ----
+  // SMTP transport for form-submission notifications. All fields empty →
+  // email delivery is off (submissions are still stored and visible to the
+  // owner in the dashboard).
+  smtpHost           String?
+  smtpPort           Int?
+  smtpUser           String?
+  smtpPass           String?
+  smtpFrom           String?
+  smtpSecure         Boolean @default(true)
   updatedAt          DateTime @updatedAt
 }
 
@@ -427,6 +437,14 @@ model Showcase {
   // Sample SiteSpec (shape owned by ai-gateway/spec.ts)
   specJson      Json
   featured      Boolean  @default(false)
+  // Phase 5 (roadmap: template/industry library): "sample" = gallery sample
+  // (style reference only); "template" = industry starter — the wizard offers
+  // it as a starting point that prefills businessType/pages/style.
+  kind          String   @default("sample")
+  // Template-only: suggested intake.businessType (BizType) for the wizard.
+  bizType       String?
+  // Template-only: suggested page slugs, comma separated (e.g. "home,about,contact").
+  templatePages String?
   createdAt     DateTime @default(now())
 }
 

@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { notifyOwnerOfSubmission } from "@/modules/notify/mailer";
+import { log } from "@/lib/logger";
 
 /**
  * Phase 5 slice: contact form on PUBLISHED sites. Anonymous by design; the
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
 
   const site = await db.site.findUnique({
     where: { publicSlug: body.publicSlug },
-    select: { id: true, published: true, status: true },
+    select: { id: true, published: true, status: true, name: true, owner: { select: { email: true } } },
   });
   if (!site || !site.published || site.status === "DELETED") {
     return new Response(null, { status: 204 });
@@ -54,5 +56,23 @@ export async function POST(req: NextRequest) {
       message: body.message.trim(),
     },
   });
+
+  // Phase 5: best-effort owner notification over SMTP. Email failure never
+  // affects the submission (stored above) or the public response.
+  void notifyOwnerOfSubmission({
+    ownerEmail: site.owner.email,
+    siteName: site.name,
+    fromName: body.name.trim(),
+    fromEmail: body.email.trim(),
+    message: body.message.trim(),
+    pageSlug: typeof body.pageSlug === "string" ? body.pageSlug.slice(0, 120) : null,
+  })
+    .then((r) => {
+      if (!r.sent && r.reason !== "not_configured") {
+        log.warn("contact", "owner notification email failed", { siteId: site.id, reason: r.reason });
+      }
+    })
+    .catch((e) => log.warn("contact", "owner notification crashed", { siteId: site.id, error: String(e) }));
+
   return new Response(null, { status: 204 });
 }

@@ -24,6 +24,12 @@ type SettingsPayload = {
   zarinpalMerchantId: string;
   zarinpalSandbox: boolean;
   rialPerUsd: string; // kept as a string in the form; parsed on save
+  smtpHost: string;
+  smtpPort: string; // string in the form; parsed on save
+  smtpUser: string;
+  smtpPass: string;
+  smtpFrom: string;
+  smtpSecure: boolean;
 };
 
 const empty: SettingsPayload = {
@@ -42,6 +48,12 @@ const empty: SettingsPayload = {
   zarinpalMerchantId: "",
   zarinpalSandbox: true,
   rialPerUsd: "",
+  smtpHost: "",
+  smtpPort: "587",
+  smtpUser: "",
+  smtpPass: "",
+  smtpFrom: "",
+  smtpSecure: false,
 };
 
 export function AdminSettingsForm() {
@@ -99,6 +111,12 @@ export function AdminSettingsForm() {
           zarinpalMerchantId: form.zarinpalMerchantId || null,
           zarinpalSandbox: form.zarinpalSandbox,
           rialPerUsd: form.rialPerUsd ? Number(form.rialPerUsd) : null,
+          smtpHost: form.smtpHost || null,
+          smtpPort: form.smtpPort ? Number(form.smtpPort) : null,
+          smtpUser: form.smtpUser || null,
+          smtpPass: form.smtpPass || null,
+          smtpFrom: form.smtpFrom || null,
+          smtpSecure: form.smtpSecure,
         }),
       });
       if (res.ok) {
@@ -349,6 +367,63 @@ export function AdminSettingsForm() {
               Sandbox mode
               <span className="mt-0.5 block text-xs text-slate-500">
                 Use sandbox.zarinpal.com for safe testing. Turn off only with live credentials.
+              </span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {/* Email delivery (Phase 5) */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Email delivery (SMTP)</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Sends contact-form submissions to the site owner by email. Leave the
+          host empty to disable — submissions are always stored and visible in
+          the owner dashboard regardless.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="smtpHost">SMTP host</Label>
+            <Input id="smtpHost" value={form.smtpHost ?? ""} onChange={(e) => set("smtpHost", e.target.value)} placeholder="smtp.example.com" />
+          </div>
+          <div>
+            <Label htmlFor="smtpPort">SMTP port</Label>
+            <Input id="smtpPort" type="number" min={1} max={65535} value={form.smtpPort ?? ""} onChange={(e) => set("smtpPort", e.target.value)} placeholder="587" />
+          </div>
+          <div>
+            <Label htmlFor="smtpUser">SMTP user</Label>
+            <Input id="smtpUser" value={form.smtpUser ?? ""} onChange={(e) => set("smtpUser", e.target.value)} placeholder="notifications@example.com" />
+          </div>
+          <div>
+            <Label htmlFor="smtpPass">SMTP password</Label>
+            <Input id="smtpPass" type="password" value={form.smtpPass ?? ""} onChange={(e) => set("smtpPass", e.target.value)} placeholder="••••••••" />
+          </div>
+          <div>
+            <Label htmlFor="smtpFrom">From address</Label>
+            <Input id="smtpFrom" value={form.smtpFrom ?? ""} onChange={(e) => set("smtpFrom", e.target.value)} placeholder="SiteForge <no-reply@example.com>" />
+            <p className="mt-1 text-xs text-slate-500">Minimum config: host + from address. With no auth (relay mode) leave user empty.</p>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 sm:pt-6">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.smtpSecure}
+              onClick={() => set("smtpSecure", !form.smtpSecure)}
+              className={cn(
+                "relative h-6 w-11 shrink-0 rounded-full transition-colors",
+                form.smtpSecure ? "bg-emerald-500/70" : "bg-white/10"
+              )}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                  form.smtpSecure ? "start-[22px]" : "start-0.5"
+                }`}
+              />
+            </button>
+            <span className="text-sm text-slate-300">
+              Use TLS (port 465)
+              <span className="mt-0.5 block text-xs text-slate-500">
+                On = implicit TLS (465). Off = STARTTLS/plain (587).
               </span>
             </span>
           </label>

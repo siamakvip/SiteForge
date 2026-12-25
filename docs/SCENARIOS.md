@@ -259,3 +259,78 @@ on top of it.
 - A domain flipping to VERIFIED without the TXT record matching the token.
 - A report form that always fails, or an admin unpublish that leaves the
   site online.
+
+---
+
+# S6 — Phase 5: versioning v2, chat function-calling, page-by-page agent, template library, form email
+
+**Goal:** the five Phase 5 roadmap capabilities each have a testable loop.
+Automation mirror: `npm run smoke:phase5` (33 HTTP checks) + `npm test`
+(185 unit tests incl. the `phase5` suite).
+
+## 6.1 Advanced versioning (named versions + diff + preview)
+
+1. Build a site, open **Dashboard → site → Version history**.
+2. Click **Name this version** on an older version → enter e.g. `پیش از کمپین` → Save.
+3. Select two versions in the **Compare versions** dropdowns → the change list
+   appears (page added/removed, section added/removed/moved/changed, brand/design/nav/footer/SEO).
+4. Click **Preview** on an old version → the snapshot renders read-only with a
+   yellow "snapshot" banner and no chat panel; the live site is untouched.
+5. Restore the old version → the current state is appended as a new version.
+
+**Fail signals:** diff shows nothing after a real edit; preview mutates the
+live site; renaming survives a page refresh incorrectly; anonymous users can
+open a version preview.
+
+## 6.2 Chat function-calling ops (deletePage / moveSection / replaceImage)
+
+1. In the preview chat: «صفحه درباره ما را حذف کن» → the plan card lists
+   "حذف صفحه «about»" → Apply → the page, its nav entry and footer link are
+   gone; the version diff shows `pageRemoved`.
+2. "delete the last remaining page" is refused (op rejected with a reason).
+3. "move the faq section down" → Apply → the section moves one position.
+4. "replace the hero image" → Apply → the apply returns immediately; within
+   ~10s a new **image regen** version appears and the hero slot carries a new
+   `sf-media:` ref (new image with the local generator; provider-independent).
+
+**Fail signals:** an op silently disappears without a rejected-ops report;
+apply of deletePage leaves a nav entry pointing at a 404; replaceImage never
+produces an image regen version.
+
+## 6.3 Page-by-page build agent (bounded parallelism)
+
+1. Trigger a build with a real AI configured; watch the build log
+   **"Writing content"** phase: the line reads `page-by-page, N pages:
+   X enriched, Y kept as-is`.
+2. A single page whose AI output is invalid no longer fails the whole build —
+   that page keeps its previous content and `result.enrich.failed` counts it.
+
+**Fail signals:** one bad page failing the entire build (the old whole-spec
+behavior); missing enrich stats in the job result.
+
+## 6.4 Industry template library
+
+1. `GET /api/templates` (public) lists ≥6 templates (restaurant/clinic/
+   education/store/real-estate/gym) with pages + bizType.
+2. **Dashboard → New site** → the business step shows the template grid.
+3. Clicking «قالب رستوران» prefills business type = restaurant, pages
+   home/gallery/about/contact, locale = fa, and attaches the template spec as
+   the style reference (it shows as selected in the style step too).
+4. Generate → planning succeeds with the style reference.
+
+**Fail signals:** template chips missing; a template that fails planning;
+sample gallery and templates mixed in one list.
+
+## 6.5 Contact-form email delivery (SMTP)
+
+1. Admin → Settings → **Email delivery (SMTP)**: set host/port/from (+ auth or
+   relay mode) → Save → round-trips.
+2. Submit the public contact form of a published site → the submission is
+   stored and visible in the owner's dashboard **regardless of SMTP health**;
+   with a configured SMTP the owner receives a notification email (reply-to =
+   the sender).
+3. Leave host empty → email delivery is silently off, storage unaffected.
+
+**Fail signals:** a dead SMTP server failing the public POST (must always be
+204 + stored submission); password stored in the UI round-trip in plaintext is
+acceptable (admin-only) but the API must never log it.

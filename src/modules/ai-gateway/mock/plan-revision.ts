@@ -260,6 +260,60 @@ export function planRevision(
     });
   }
 
+  // ---------- Phase 5 intents (chat function-calling ops) ----------
+
+  // 9. delete-page intent — "delete the about page" / "حذف صفحه درباره ما".
+  // Page match: explicit slug mention (about/gallery/…) or title word overlap.
+  const wantsDeletePage = hasAny(msg, ["delete", "remove", "حذف"]) && hasAny(msg, ["page", "صفحه"]);
+  if (wantsDeletePage && spec.pages.length > 1) {
+    const target = spec.pages
+      .filter((p) => p.slug !== (spec.pages[0]?.slug ?? "home")) // never propose deleting the entry page
+      .map((p) => ({ page: p, score: wordOverlap(msg, p.slug + " " + p.title) }))
+      .sort((a, b) => b.score - a.score)[0];
+    if (target && target.score > 0) {
+      ops.push({ type: "deletePage", params: { pageSlug: target.page.slug } });
+    } else {
+      // No recognizable target — take the LAST non-home page (deterministic).
+      const fallback = spec.pages.slice(1).at(-1);
+      if (fallback) ops.push({ type: "deletePage", params: { pageSlug: fallback.slug } });
+    }
+  }
+
+  // 10. move-section intent — "move the faq up/down" / "این سکشن را بالا ببر".
+  const wantsUp = hasAny(msg, ["move up", "بالا", "ببر"]);
+  const wantsDown = hasAny(msg, ["move down", "down", "پایین"]);
+  if ((wantsUp || wantsDown) && hasAny(msg, ["section", "سکشن", "بخش", "move", "جابه"])) {
+    const target = findSectionByMention(spec, msg) ?? findTargetSection(spec, msg);
+    if (target) {
+      ops.push({
+        type: "moveSection",
+        params: { pageSlug: target.pageSlug, sectionId: target.sectionId, direction: wantsUp && !wantsDown ? "up" : "down" },
+      });
+    }
+  }
+
+  // 11. replace-image intent — "replace the hero image with …" / "عکس اول را عوض کن".
+  const wantsImage = hasAny(msg, ["image", "photo", "picture", "عکس", "تصویر", "عوض کن", "replace image"]);
+  const wantsReplace = hasAny(msg, ["replace", "change", "different", "عوض", "تغییر", "جایگزین"]);
+  if (wantsImage && wantsReplace) {
+    const target = findSectionByMention(spec, msg) ?? findTargetSection(spec, msg);
+    const section = target?.section;
+    const items = Array.isArray(section?.props.items) ? (section?.props.items as Record<string, unknown>[]) : undefined;
+    const query = locale === "fa" ? "تصویر تازه و مرتبط با کسب‌وکار" : "fresh on-topic business photo";
+    if (section && items && items.length > 0) {
+      // Gallery-like section: replace the FIRST item's image slot.
+      ops.push({
+        type: "replaceImage",
+        params: { pageSlug: target!.pageSlug, sectionId: target!.sectionId, imageQuery: query, itemIndex: 0 },
+      });
+    } else if (section) {
+      ops.push({
+        type: "replaceImage",
+        params: { pageSlug: target!.pageSlug, sectionId: target!.sectionId, imageQuery: query },
+      });
+    }
+  }
+
   // 8. fallback: rewrite the hero of every leading page from CURRENT content.
   if (ops.length === 0) {
     const homePage = spec.pages.find((p) => p.slug === "home") ?? spec.pages[0];
@@ -309,6 +363,9 @@ function opNameEn(op: ChangePlanOp): string {
     case "addSection": return "add a new section";
     case "updateContact": return "update contact details";
     case "addContentType": return "add a new content type";
+    case "deletePage": return `delete the page "${String(op.params.pageSlug ?? "")}"`;
+    case "moveSection": return `move a section ${op.params.direction === "up" ? "up" : "down"}`;
+    case "replaceImage": return "replace an image";
   }
 }
 function opNameFa(op: ChangePlanOp): string {
@@ -319,5 +376,32 @@ function opNameFa(op: ChangePlanOp): string {
     case "addSection": return "افزودن بخش جدید";
     case "updateContact": return "به‌روزرسانی اطلاعات تماس";
     case "addContentType": return "افزودن نوع محتوای جدید";
+    case "deletePage": return `حذف صفحه «${String(op.params.pageSlug ?? "")}»`;
+    case "moveSection": return `جابه‌جایی سکشن به ${op.params.direction === "up" ? "بالا" : "پایین"}`;
+    case "replaceImage": return "تعویض تصویر";
   }
+}
+
+// Word-overlap score for matching a page mention in the user message
+// (Unicode-aware so Persian page titles match too).
+function wordOverlap(text: string, target: string): number {
+  const words = target
+    .toLowerCase()
+    .split(/[\s\-_/]+/)
+    .filter((w) => w.length > 1);
+  return words.reduce((acc, w) => acc + (text.includes(w) ? 1 : 0), 0);
+}
+
+// Locate a section by its TYPE or id appearing in the message ("move the faq
+// down", "replace the gallery image"). Persian type names fall back to the
+// content-aware finder in the caller.
+function findSectionByMention(spec: SiteSpec, msg: string): ReturnType<typeof findTargetSection> {
+  for (const page of spec.pages) {
+    for (const section of page.sections) {
+      if (msg.includes(section.id) || msg.includes(section.type)) {
+        return { pageSlug: page.slug, sectionId: section.id, section };
+      }
+    }
+  }
+  return null;
 }

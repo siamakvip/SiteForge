@@ -138,6 +138,70 @@ function applyOne(spec: SiteSpec, op: ChangePlanOp): SiteSpec {
       return spec;
     }
 
+    // ---------- Phase 5 (roadmap: chat function-calling ops) ----------
+
+    case "deletePage": {
+      const pageSlug = safeSlug(String(op.params.pageSlug ?? ""));
+      const pageIdx = spec.pages.findIndex((p) => p.slug === pageSlug);
+      if (!pageSlug || pageIdx < 0) throw new Error(`page "${pageSlug}" not found`);
+      if (spec.pages.length <= 1) {
+        throw new Error("cannot delete the last remaining page");
+      }
+      spec.pages.splice(pageIdx, 1);
+      // Remove nav entries pointing at the deleted page.
+      spec.nav = spec.nav.filter((n) => n.pageSlug !== pageSlug);
+      // Remove footer links that point at the deleted page's route.
+      for (const col of spec.footer.columns) {
+        col.links = col.links.filter((l) => l.href !== `/${pageSlug}`);
+      }
+      return spec;
+    }
+
+    case "moveSection": {
+      const pageSlug = safeSlug(String(op.params.pageSlug ?? ""));
+      const secId = String(op.params.sectionId ?? "");
+      const direction = op.params.direction === "up" ? "up" : op.params.direction === "down" ? "down" : null;
+      const page = spec.pages.find((p) => p.slug === pageSlug);
+      const idx = page?.sections.findIndex((s) => s.id === secId) ?? -1;
+      if (!page || idx < 0) throw new Error(`sectionId "${secId}" not found on page "${pageSlug}"`);
+      if (!direction) throw new Error('direction must be "up" or "down"');
+      const target = direction === "up" ? idx - 1 : idx + 1;
+      if (target < 0 || target >= page.sections.length) {
+        throw new Error(`section is already at the ${direction === "up" ? "top" : "bottom"}`);
+      }
+      const [moved] = page.sections.splice(idx, 1);
+      page.sections.splice(target, 0, moved);
+      return spec;
+    }
+
+    case "replaceImage": {
+      const pageSlug = safeSlug(String(op.params.pageSlug ?? ""));
+      const secId = String(op.params.sectionId ?? "");
+      const query = typeof op.params.imageQuery === "string" ? op.params.imageQuery.trim().slice(0, 120) : "";
+      if (!query) throw new Error("imageQuery is required (short visual description)");
+      const page = spec.pages.find((p) => p.slug === pageSlug);
+      const section = page?.sections.find((s) => s.id === secId);
+      if (!page || !section) throw new Error(`sectionId "${secId}" not found on page "${pageSlug}"`);
+
+      // Item-level replacement (gallery / content-list item) when itemIndex given.
+      const itemIndex = typeof op.params.itemIndex === "number" ? op.params.itemIndex : Number(op.params.itemIndex);
+      if (op.params.itemIndex !== undefined && Number.isInteger(itemIndex) && itemIndex >= 0) {
+        const items = Array.isArray(section.props.items) ? (section.props.items as Record<string, unknown>[]) : undefined;
+        const item = items?.[itemIndex];
+        if (!item) throw new Error(`itemIndex ${itemIndex} out of range`);
+        // Clear any media ref / external URL so the image pipeline regenerates
+        // the slot from the new imageQuery (contentHash changes → new image).
+        delete item.image;
+        item.imageQuery = query;
+        return spec;
+      }
+
+      // Section-level replacement (hero panel).
+      delete section.props.image;
+      section.props.imageQuery = query;
+      return spec;
+    }
+
     case "updateContact": {
       for (const page of spec.pages) {
         for (const section of page.sections) {
