@@ -2,13 +2,18 @@ import type { NextRequest } from "next/server";
 import { requireApiAdmin } from "@/lib/auth";
 import { getSystemSettings, updateSystemSettings } from "@/modules/ai-gateway/config";
 import { bad, ok, errorResponse } from "@/lib/api";
+import { redactSettingsForClient, resolveSecretUpdate } from "@/lib/secret-mask";
+
+// GET returns MASKED secrets (aiApiKey/smtpPass never leave the server in
+// cleartext); PUT below resolves the masked echo back to the stored value.
 
 export async function GET() {
   const guard = await requireApiAdmin();
   if (!guard.ok) return guard.response;
 
   try {
-    return ok({ settings: await getSystemSettings() });
+    const settings = await getSystemSettings();
+    return ok({ settings: settings ? redactSettingsForClient(settings) : null });
   } catch (e) {
     // e.g. missing tables or DB permission problems — surface the cause
     console.error("[admin/settings] GET failed:", e);
@@ -111,6 +116,14 @@ async function updateSettings(body: {
       ? Math.floor(body.rialPerUsd)
       : null;
 
+  // Secrets: resolve the (possibly masked) client values against storage.
+  // - masked echo  → keep stored secret (the admin edited other fields)
+  // - plain value  → replace
+  // - empty        → aiApiKey cleared; smtpPass kept (blank=keep predates masking)
+  const current = await getSystemSettings();
+  const aiApiKey = resolveSecretUpdate(body.aiApiKey, current?.aiApiKey ?? null, null);
+  const smtpPass = resolveSecretUpdate(body.smtpPass, current?.smtpPass ?? null, current?.smtpPass ?? null);
+
   // Phase 5 — SMTP for form-submission notifications. Incomplete config is
   // stored as-is: the mailer treats host+from as the minimum and no-ops
   // ("not_configured") when either is missing. Blank password = keep old one.
@@ -118,11 +131,10 @@ async function updateSettings(body: {
     typeof body.smtpPort === "number" && Number.isInteger(body.smtpPort) && body.smtpPort > 0 && body.smtpPort < 65536
       ? body.smtpPort
       : null;
-  const smtpPass = typeof body.smtpPass === "string" && body.smtpPass.trim() ? body.smtpPass.trim() : null;
 
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
-    aiApiKey: body.aiApiKey ?? null,
+    aiApiKey,
     aiModel: body.aiModel ?? null,
     aiMaxTokensPerJob: maxTokens,
     aiTimeoutMs,

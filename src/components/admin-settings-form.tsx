@@ -171,6 +171,9 @@ export function AdminSettingsForm() {
           <div>
             <Label htmlFor="aiApiKey">API key</Label>
             <Input id="aiApiKey" type="password" value={form.aiApiKey ?? ""} onChange={(e) => set("aiApiKey", e.target.value)} placeholder="sk-…" />
+            <p className="mt-1 text-xs text-slate-500">
+              Stored value is hidden for security — type a new key to replace it, leave untouched to keep.
+            </p>
           </div>
           <div>
             <Label htmlFor="aiModel">Model</Label>
@@ -397,6 +400,9 @@ export function AdminSettingsForm() {
           <div>
             <Label htmlFor="smtpPass">SMTP password</Label>
             <Input id="smtpPass" type="password" value={form.smtpPass ?? ""} onChange={(e) => set("smtpPass", e.target.value)} placeholder="••••••••" />
+            <p className="mt-1 text-xs text-slate-500">
+              Stored value is hidden for security — type a new password to replace it, leave untouched to keep.
+            </p>
           </div>
           <div>
             <Label htmlFor="smtpFrom">From address</Label>
