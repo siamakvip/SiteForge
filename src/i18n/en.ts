@@ -739,6 +739,58 @@ export const en = {
   "priv.s5.body": "The platform uses one session cookie to keep you logged in, and one to remember your language. Public site visitors receive no cookies from us.",
   "priv.s6.title": "6. Your rights",
   "priv.s6.body": "You can view, export and delete your sites from the dashboard, and delete your account by contacting support. Deleting a site removes its public hosting; records required for accounting are kept as long as the law requires.",
+
+  // ---------- Branded 404 (roadmap V7: dictionary-driven, locale-aware) ----------
+  "nf.title": "This page could not be found.",
+  "nf.body": "The site may be private, unpublished, or the link may be wrong.",
+  "nf.home": "Back home",
+  "nf.dashboard": "Dashboard",
+
+  // ---------- Chat plan application (roadmap V7: interpolation keys) ----------
+  "chat.rejectedHead": "{applied} change(s) applied, {rejected} rejected:",
+
+  // ---------- Plan page (roadmap V7: dictionary-driven labels) ----------
+  "plan.themeLabel": "Theme",
+
+  // ---------- Advanced media archive (roadmap V7) ----------
+  "med.title": "Media archive",
+  "med.subtitle": "Every image of this site — generated and uploaded — with search, tags and usage tracking.",
+  "med.search": "Search images…",
+  "med.kind.all": "All",
+  "med.kind.generated": "Generated",
+  "med.kind.uploaded": "Uploaded",
+  "med.tags.filter": "Tags",
+  "med.stats.assets": "Images",
+  "med.stats.storage": "Storage",
+  "med.stats.generated": "Generated",
+  "med.stats.uploaded": "Uploaded",
+  "med.upload": "Upload image",
+  "med.uploading": "Uploading…",
+  "med.empty": "No images yet",
+  "med.emptyHint": "Upload an image, or generate the site to fill the archive.",
+  "med.noResults": "No images match this filter.",
+  "med.detail.title": "Image details",
+  "med.alt": "Alt text",
+  "med.altPlaceholder": "Describe the image (accessibility)",
+  "med.tags": "Tags",
+  "med.tagsPlaceholder": "Add a tag and press Enter",
+  "med.usedIn": "Used in",
+  "med.unused": "Not referenced — safe to delete",
+  "med.usage.spec": "Site content",
+  "med.usage.blueprint": "Widgets",
+  "med.usage.bundle": "Live bundle",
+  "med.delete": "Delete",
+  "med.confirmDelete": "Delete this image permanently? The file is removed from storage.",
+  "med.deleteBlocked": "Still referenced — remove it from the content above first.",
+  "med.save": "Save",
+  "med.saving": "Saving…",
+  "med.saved": "Saved.",
+  "med.provider.generated": "AI generated",
+  "med.provider.archive": "Archive reuse",
+  "med.provider.upload": "Upload",
+  "med.uploaded.toast": "Image uploaded.",
+  "med.deleted.toast": "Image deleted.",
+  "med.err": "Action failed — please try again.",
 };
 
 export type TranslationKey = keyof typeof en;

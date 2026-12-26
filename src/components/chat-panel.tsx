@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, Sparkles, X, Wand2, ArrowUpRight } from "lucide-react";
-import { makeT } from "@/i18n/client";
+import { makeT, makeTf } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -45,6 +45,7 @@ export function ChatPanel({
   accentSoft: string;
 }) {
   const t = makeT(locale);
+  const tf = makeTf(locale);
   const router = useRouter();
   const { toast } = useToast();
 
@@ -116,9 +117,12 @@ export function ChatPanel({
           const list = rejected
             .map((r) => `${t((OP_KEYS[r.type] ?? "op.rewriteSectionText") as never)} — ${r.reason}`)
             .join("\n");
-          const head = locale === "fa"
-            ? `${data.opsApplied ?? 0} تغییر اعمال شد، ${rejected.length} مورد رد شد:`
-            : `${data.opsApplied ?? 0} change(s) applied, ${rejected.length} rejected:`;
+          // Roadmap V7: composed copy comes from the dictionaries via the
+          // interpolating tf() — no inline locale ternaries in components.
+          const head = tf("chat.rejectedHead", {
+            applied: data.opsApplied ?? 0,
+            rejected: rejected.length,
+          });
           setNotice(`${head}\n${list}`);
         } else {
           toast({ title: t("common.success"), description: t("chat.applied"), variant: "success" });

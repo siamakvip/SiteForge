@@ -4,15 +4,22 @@ import { bad, errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
-import { uploadSiteMedia, getSiteMediaStatus, searchSiteMedia, MediaValidationError } from "@/modules/media/service";
+import {
+  uploadSiteMedia,
+  getSiteMediaStatus,
+  getSiteMediaStats,
+  searchSiteMedia,
+  MediaValidationError,
+} from "@/modules/media/service";
 import { runImagePipeline } from "@/modules/media/pipeline";
 
 /**
- * Site media (Phase 2):
+ * Site media (Phase 2 + roadmap V7 archive):
  * GET  /api/sites/[id]/media            → status summary (owner/admin)
- * GET  /api/sites/[id]/media?query=…    → searchable archive (roadmap V2)
- * POST  /api/sites/[id]/media           → multipart upload ("file") → sf-media ref
- * POST  /api/sites/[id]/media?retry=1   → regenerate FAILED/changed slots now
+ * GET  /api/sites/[id]/media?query=…    → archive list + stats (V2 text
+ *                                         search, V7 kind/tag filters)
+ * POST /api/sites/[id]/media            → multipart upload ("file") → sf-media ref
+ * POST /api/sites/[id]/media?retry=1    → regenerate FAILED/changed slots now
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireApiUser();
@@ -24,9 +31,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return bad("Site not found.", 404);
   }
 
-  const query = new URL(req.url).searchParams.get("query");
+  const search = new URL(req.url).searchParams;
+  const query = search.get("query");
   if (query !== null) {
-    return ok({ items: await searchSiteMedia(id, query) });
+    const [items, stats] = await Promise.all([
+      searchSiteMedia(id, query, { kind: search.get("kind"), tag: search.get("tag") }),
+      getSiteMediaStats(id),
+    ]);
+    return ok({ items, stats });
   }
   return ok({ status: await getSiteMediaStatus(id) });
 }

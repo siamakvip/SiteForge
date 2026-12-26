@@ -60,6 +60,11 @@ const STATUS_BY_ERROR: Record<string, number> = {
   MEDIA_TYPE_NOT_ALLOWED: 415,
   MEDIA_TOO_LARGE: 413,
   MEDIA_EMPTY: 400,
+  // Advanced archive (roadmap V7)
+  MEDIA_ASSET_NOT_FOUND: 404,
+  MEDIA_IN_USE: 409,
+  MEDIA_NOT_DELETABLE: 409,
+  MEDIA_INVALID_META: 400,
   // Publishing + custom domains (Phase 4)
   SITE_NOT_READY: 409,
   // ENGINE-PIVOT P4: the VERIFY gate — a FAILED bundle version can't publish

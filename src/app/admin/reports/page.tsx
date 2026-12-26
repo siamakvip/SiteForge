@@ -1,4 +1,4 @@
-// Phase 4 (roadmap risk: "سوءاستفاده از هاست عمومی"): the admin abuse queue.
+// Phase 4 (roadmap risk: "public-host abuse"): the admin abuse queue.
 // Reports arrive from the public report form (/api/report); admins triage:
 // "unpublish" resolves the reported site from its URL and takes it offline,
 // "dismiss" closes the report. Listed newest-first, OPEN first by design.

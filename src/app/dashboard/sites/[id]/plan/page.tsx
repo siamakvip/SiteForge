@@ -51,7 +51,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           <div className="min-w-0 flex-1">
             <p className="text-lg font-bold text-white">{spec.brand.name}</p>
             <p className="text-sm text-slate-400">
-              {spec.locale === "fa" ? "تم" : "Theme"}: {spec.brand.theme} · {spec.brand.font}
+              {t("plan.themeLabel")}: {spec.brand.theme} · {spec.brand.font}
             </p>
           </div>
           <div className="flex gap-2" aria-label={t("plan.palette")}>

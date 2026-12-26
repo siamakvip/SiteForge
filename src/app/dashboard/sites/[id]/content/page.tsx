@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { ContentManager, type ContentTypeUI } from "@/components/content-manager";
 import { MediaStatusBar } from "@/components/media-status";
 import Link from "next/link";
-import { Frame, History, Layers, MousePointerClick, Rocket } from "lucide-react";
+import { Frame, History, Images, Layers, MousePointerClick, Rocket } from "lucide-react";
 
 export default async function ContentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,6 +51,13 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
         >
           <Layers className="h-4 w-4" />
           {t("wg.title")}
+        </Link>
+        <Link
+          href={`/dashboard/sites/${site.id}/archive`}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white/[0.02] px-4 text-sm text-slate-200 hover:bg-white/[0.06]"
+        >
+          <Images className="h-4 w-4" />
+          {t("med.title")}
         </Link>
         <Link
           href={`/dashboard/sites/${site.id}/shell`}
