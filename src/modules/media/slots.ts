@@ -105,6 +105,14 @@ export type ImageSlot = {
   /** Stable slot identity — (siteId, slotKey) is unique in the DB. */
   key: string;
   slotType: "hero" | "gallery" | "content-list";
+  /** Source routing (roadmap V2 — multi-source image system):
+   *  - "svg"    → schematic/diagram/infographic content: deterministic local
+   *               SVG generator (crisp at any size, zero external cost).
+   *  - "ai-gen" → pictorial content: the configured AI image provider
+   *               (archive reuse via contentHash happens before any generate). */
+  strategy: "svg" | "ai-gen";
+  /** Content keywords of THIS slot (tags for the media archive + prompt input). */
+  keywords: string[];
   pageSlug: string;
   sectionId: string;
   /** Where the ref is written back (pipeline only). */
@@ -144,6 +152,16 @@ function truncate(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
+// Schematic content routes to the deterministic SVG generator, pictorial
+// content to the AI provider (roadmap: PLAN decides per image type/use).
+const DIAGRAM_RE =
+  /\b(diagram|schematic|chart|graph|infographic|flowchart|org ?chart|timeline|roadmap|architecture|blueprint|schema)\b|(نمودار|شماتیک|اینفوگرافیک|فلوچارت|چارت|نقشه راه|جدول زمانی|ساختار سازمانی)/i;
+
+function slotStrategy(query: string | null, keywords: string[]): "svg" | "ai-gen" {
+  const text = `${query ?? ""} ${keywords.join(" ")}`;
+  return DIAGRAM_RE.test(text) ? "svg" : "ai-gen";
+}
+
 /**
  * Walk the spec and return every fillable image slot with its content-derived
  * selection prompt. Slots only exist where the design actually renders an
@@ -164,6 +182,8 @@ export function scanImageSlots(spec: SiteSpec): ImageSlot[] {
         slots.push({
           key: `hero:${page.slug}:${section.id}`,
           slotType: "hero",
+          strategy: slotStrategy(query, keywords),
+          keywords,
           pageSlug: page.slug,
           sectionId: section.id,
           target: { kind: "sectionProp", prop: "image" },
@@ -191,6 +211,8 @@ export function scanImageSlots(spec: SiteSpec): ImageSlot[] {
           slots.push({
             key: `gallery:${section.id}:${i}`,
             slotType: "gallery",
+            strategy: slotStrategy(query, keywords),
+            keywords,
             pageSlug: page.slug,
             sectionId: section.id,
             target: { kind: "galleryItem", itemIndex: i },
@@ -220,6 +242,8 @@ export function scanImageSlots(spec: SiteSpec): ImageSlot[] {
           slots.push({
             key: `content:${ct.name}:${i}`,
             slotType: "content-list",
+            strategy: slotStrategy(query, keywords),
+            keywords,
             pageSlug: page.slug,
             sectionId: section.id,
             target: { kind: "contentItem", contentType: ct.name, itemIndex: i },

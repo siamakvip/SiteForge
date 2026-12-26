@@ -20,6 +20,7 @@ import { mockReactPage } from "@/modules/ai-gateway/mock/generate-react-pages";
 import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import { assembleBundle, bundleBytes, type SiteBundle } from "@/modules/bundle/contract";
 import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
+import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
 import { compileReactSite, type CompiledReactPage, type ReactPageSource } from "./react-compile";
 import { amendVersionBundle, commitSpec } from "./versioning";
 import { verifyBundleVersion } from "@/modules/verify/pipeline";
@@ -98,6 +99,15 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
   phases[1].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
 
+  // Roadmap V2 — launch the image pipeline IN PARALLEL with the page agents.
+  // The pipeline writes sf-media:<id> refs into the spec's image props; the
+  // compiled pages embed them (SfImage renders them, gradient on failure).
+  // Joined before compile so the prerendered HTML carries real asset refs.
+  const pipelinePromise: Promise<MediaStats> = runImagePipeline(siteId, spec, async (phase, msg) => {
+    logCache.push(stamp(phase, msg));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  });
+
   // ---- Phase 3: pages — one TSX module per blueprint page ---------------------
   phases[2].status = "RUNNING";
   logCache.push(stamp("pages", `Writing ${blueprint.pages.length} React page modules`));
@@ -128,6 +138,14 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
   }
   phases[2].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
+
+  // Join the parallel image pipeline BEFORE compile: the prerender pass reads
+  // the spec's (now ref-filled) image props. The pipeline never throws.
+  const mediaStats = await pipelinePromise;
+  logCache.push(
+    stamp("images", `Image pipeline joined — ${mediaStats.slots} slots: ${mediaStats.generated} generated (${mediaStats.aiGenerated} ai-gen, ${mediaStats.svgGenerated} svg), ${mediaStats.reused} reused, ${mediaStats.failed} failed, ${mediaStats.deferred} deferred`)
+  );
+  await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
 
   const dir = localeDir(blueprint.locale) === "rtl" ? "rtl" : "ltr";
   const sourcesFor = (slugs: string[]): ReactPageSource[] =>

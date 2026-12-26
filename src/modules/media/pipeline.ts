@@ -30,6 +30,9 @@ export type MediaStats = {
   failed: number;
   deferred: number;
   provider: string;
+  /** Generated (not reused) per resolved strategy. */
+  aiGenerated: number;
+  svgGenerated: number;
 };
 
 export type MediaLog = (phase: string, msg: string) => Promise<void> | void;
@@ -81,7 +84,7 @@ export async function runImagePipeline(
   spec: SiteSpec,
   log: MediaLog
 ): Promise<MediaStats> {
-  const stats: MediaStats = { slots: 0, generated: 0, reused: 0, failed: 0, deferred: 0, provider: "local-svg" };
+  const stats: MediaStats = { slots: 0, generated: 0, reused: 0, failed: 0, deferred: 0, provider: "local-svg", aiGenerated: 0, svgGenerated: 0 };
   try {
     // Re-sanitize defensively: the caller always passes a sanitized spec, but
     // a pipeline run must never operate on an unvalidated shape.
@@ -126,12 +129,15 @@ export async function runImagePipeline(
       }
       budgetLeft--;
 
-      // 3) Generate (real provider with local fallback inside).
+      // 3) Generate — source routed per slot strategy (roadmap V2): schematic
+      // content → deterministic local SVG; pictorial content → the configured
+      // AI image provider (local fallback stays inside generateSlotImage).
+      const slotProvider = slot.strategy === "ai-gen" && providerSetting === "openai" ? "openai" : "local";
       const result = await generateSlotImage(slot, safe, {
         aiBaseUrl: settings?.aiBaseUrl ?? null,
         aiApiKey: settings?.aiApiKey ?? null,
         imageModel: settings?.imageModel ?? null,
-        imageProvider: providerSetting,
+        imageProvider: slotProvider,
       });
 
       if ("error" in result) {
@@ -150,7 +156,7 @@ export async function runImagePipeline(
             contentHash: slot.contentHash,
             alt: slot.alt,
             prompt: slot.prompt,
-            provider: providerSetting === "openai" ? "openai-images" : "local-svg",
+            provider: slotProvider === "openai" ? "openai-images" : "local-svg",
             mime: "application/octet-stream",
             size: 0,
             width: 0,
@@ -162,7 +168,7 @@ export async function runImagePipeline(
             status: "FAILED",
             contentHash: slot.contentHash,
             error: result.error.slice(0, 200),
-            provider: providerSetting === "openai" ? "openai-images" : "local-svg",
+            provider: slotProvider === "openai" ? "openai-images" : "local-svg",
             retryCount: { increment: 1 },
           },
         });
@@ -170,8 +176,10 @@ export async function runImagePipeline(
         continue;
       }
 
-      // 4) Persist + upsert READY + write ref.
+      // 4) Persist + upsert READY + write ref. Archive tags from the slot's
+      // own content keywords (searchable media archive, roadmap V2).
       const saved = await saveMedia(siteId, result.image.mime, result.image.bytes);
+      const tags = [slot.slotType, ...slot.keywords.slice(0, 5)];
       const row = await db.mediaAsset.upsert({
         where: { siteId_slotKey: { siteId, slotKey: slot.key } },
         create: {
@@ -185,6 +193,7 @@ export async function runImagePipeline(
           contentHash: slot.contentHash,
           alt: slot.alt,
           prompt: slot.prompt,
+          tags,
           provider: result.image.provider,
           mime: result.image.mime,
           size: saved.size,
@@ -197,6 +206,7 @@ export async function runImagePipeline(
           contentHash: slot.contentHash,
           alt: slot.alt,
           prompt: slot.prompt,
+          tags,
           provider: result.image.provider,
           mime: result.image.mime,
           size: saved.size,
@@ -211,13 +221,16 @@ export async function runImagePipeline(
         const { deleteMediaFile } = await import("./store");
         await deleteMediaFile(siteId, prev.storedPath);
       }
-      if (writeRef(safe, slot, `sf-media:${row.id}`)) stats.generated++;
-      else stats.failed++;
+      if (writeRef(safe, slot, `sf-media:${row.id}`)) {
+        stats.generated++;
+        if (result.image.provider === "openai-images") stats.aiGenerated++;
+        else stats.svgGenerated++;
+      } else stats.failed++;
     }
 
     await log(
       "images",
-      `Image pipeline done: ${stats.slots} slots — ${stats.generated} generated, ${stats.reused} reused, ${stats.failed} failed, ${stats.deferred} deferred (budget ${budget})`
+      `Image pipeline done: ${stats.slots} slots — ${stats.generated} generated (${stats.aiGenerated} ai-gen, ${stats.svgGenerated} svg), ${stats.reused} reused (archive), ${stats.failed} failed, ${stats.deferred} deferred (budget ${budget})`
     );
     return stats;
   } catch (e) {

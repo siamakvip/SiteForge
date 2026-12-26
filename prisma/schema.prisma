@@ -433,6 +433,9 @@ model MediaAsset {
   error      String? // last failure reason when status = FAILED
   provider   String  @default("local-svg") // "local-svg" | "openai-images" | "user-upload"
   retryCount Int     @default(0)
+  // Searchable-archive metadata (roadmap V2): content keywords + slot type,
+  // written by the pipeline / upload UI so the archive is queryable.
+  tags       String[] @default([])
 
   mime       String
   size       Int

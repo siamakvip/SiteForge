@@ -256,3 +256,87 @@ describe("openai size mapping", () => {
     assert.equal(openAiSize(1200, 900), "1536x1024");
   });
 });
+
+// ---------- roadmap V2: multi-source routing + slot refs ----------
+
+import { resolveSlotRefsInHtml, hasUnresolvedSlotRefs, slotRefOf } from "../../src/modules/media/slot-refs";
+
+describe("slot strategy routing (roadmap V2)", () => {
+  it("routes schematic content to the SVG generator", () => {
+    const raw = rawSpecFixture() as unknown as Record<string, unknown>;
+    (raw.pages as Record<string, unknown>[])[0].sections = [
+      { id: "hero-1", type: "hero", variant: "split", props: { title: "How it works", imageQuery: "architecture diagram of the platform" } },
+    ];
+    const spec = sanitizeSpec(raw)!;
+    const slots = scanImageSlots(spec);
+    assert.equal(slots.length, 1);
+    assert.equal(slots[0].strategy, "svg");
+  });
+
+  it("routes Persian diagram content to SVG too", () => {
+    const raw = rawSpecFixture() as unknown as Record<string, unknown>;
+    (raw.pages as Record<string, unknown>[])[0].sections = [
+      { id: "hero-1", type: "hero", variant: "split", props: { title: "فرآیند کار", imageQuery: "نمودار مراحل سفارش" } },
+    ];
+    const spec = sanitizeSpec(raw)!;
+    assert.equal(scanImageSlots(spec)[0].strategy, "svg");
+  });
+
+  it("routes pictorial content to the AI generator", () => {
+    const raw = rawSpecFixture() as unknown as Record<string, unknown>;
+    (raw.pages as Record<string, unknown>[])[0].sections = [
+      { id: "hero-1", type: "hero", variant: "split", props: { title: "Great coffee", imageQuery: "espresso machine closeup" } },
+    ];
+    const spec = sanitizeSpec(raw)!;
+    assert.equal(scanImageSlots(spec)[0].strategy, "ai-gen");
+  });
+
+  it("attaches content keywords for the archive tags", () => {
+    const slots = scanImageSlots(specFixture());
+    const hero = slots.find((s) => s.slotType === "hero")!;
+    assert.ok(hero.keywords.length > 0);
+    assert.ok(hero.keywords.includes("espresso") || hero.keywords.includes("machine"));
+  });
+});
+
+describe("resolveSlotRefsInHtml (roadmap V2)", () => {
+  const ref = slotRefOf("hero:home:hero-1");
+  const html = (src: string) => `<main><img class="hero-img" src="${src}" alt="x"></main>`;
+
+  it("substitutes resolvable refs with the real URL", () => {
+    const out = resolveSlotRefsInHtml(html(ref), (key) =>
+      key === "hero:home:hero-1" ? "/api/media/cm123" : null
+    );
+    assert.ok(out.includes('src="/api/media/cm123"'));
+    assert.equal(hasUnresolvedSlotRefs(out), false);
+    assert.ok(out.includes("<img"));
+  });
+
+  it("strips the whole <img> when the slot is unresolved (gradient shows)", () => {
+    const out = resolveSlotRefsInHtml(html(ref), () => null);
+    assert.ok(!out.includes("<img"));
+    assert.equal(hasUnresolvedSlotRefs(out), false);
+  });
+
+  it("handles mixed resolved and unresolved refs in one document", () => {
+    const doc = `<div>${html(ref)}</div><div>${html(slotRefOf("gallery:gal-1:0"))}</div>`;
+    const out = resolveSlotRefsInHtml(doc, (key) =>
+      key === "hero:home:hero-1" ? "/api/media/cm123" : null
+    );
+    assert.ok(out.includes("/api/media/cm123"));
+    assert.ok(!out.includes("sf-media:slot:"));
+    assert.equal(out.split("<img").length - 1, 1);
+  });
+
+  it("leaves documents without slot refs untouched", () => {
+    const plain = '<img src="/api/media/cm123" alt="x">';
+    assert.equal(resolveSlotRefsInHtml(plain, () => "/nope"), plain);
+  });
+
+  it("never rewrites a slot ref outside a src attribute", () => {
+    const doc = `<p>Use ${ref} in your dashboard</p>${html(ref)}`;
+    const out = resolveSlotRefsInHtml(doc, () => "/api/media/cm123");
+    assert.ok(out.includes(`Use ${ref} in your dashboard`));
+    assert.ok(out.includes('src="/api/media/cm123"'));
+  });
+});

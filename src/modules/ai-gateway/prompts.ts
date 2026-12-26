@@ -332,9 +332,12 @@ DOCUMENT CONTRACT (all required):
 - Internal navigation links MUST be href="PAGE-SLUG" or "PAGE-SLUG.html" where
   PAGE-SLUG is a page path of the blueprint (home → href="home"). Never use
   platform URLs. External links must be https and rel="noopener".
-- Images: ONLY the provided media URLs (already absolute paths) or pure CSS
-  gradients/SVG inline. NO external images, NO external scripts, NO iframes,
-  NO base tag. Inline <script> and inline event handlers ARE allowed.
+- Images: ONLY the provided media URLs (already absolute paths), the declared
+  image slot refs (see "Image slots" — <img src="sf-media:slot:KEY"> exactly
+  as listed; the platform replaces each ref with the real generated image and
+  removes any slot you leave unresolved), or pure CSS gradients/SVG inline.
+  NO external images, NO external scripts, NO iframes, NO base tag. Inline
+  <script> and inline event handlers ARE allowed.
 - Structure the page with semantic HTML (header/main/section/footer, one h1)
   and make it genuinely beautiful and specific to this business — the brief
   is your creative direction, not a template. Content locale is mandatory.
@@ -390,6 +393,9 @@ export function staticPageUserPrompt(input: {
   locale: string;
   contentOutline: unknown;
   mediaUrls: string[];
+  /** Declared image slots of THIS page (roadmap V2): reference via
+   *  <img src="sf-media:slot:KEY"> — the platform resolves them in parallel. */
+  imageSlots: string[];
   siblingPages: string[];
   cssSummary: string;
   widgetSlots: string;
@@ -402,7 +408,9 @@ export function staticPageUserPrompt(input: {
     `Nav (header links): ${input.nav}`,
     `Page to build: slug="${input.pageSlug}" title="${input.pageTitle}" seo=${JSON.stringify(input.seo ?? null)}`,
     `Content outline for this page (from the planner/spec — enrich and elevate it): ${JSON.stringify(input.contentOutline)}`,
-    `Provided media URLs: ${input.mediaUrls.length ? input.mediaUrls.join(", ") : "(none — use gradients)"}`,
+    `Provided media URLs: ${input.mediaUrls.length ? input.mediaUrls.join(", ") : "(none)"}`,
+    `Image slots for THIS page (reference exactly as <img src="sf-media:slot:KEY">; the platform swaps in the real image):`,
+    input.imageSlots.length ? input.imageSlots.join("\n") : "(none — use gradients/SVG inline)",
     `Shared stylesheet is already fixed; its variable/class contract: ${input.cssSummary}`,
     `Controlled widget slots for THIS page (place these containers; never reimplement):`,
     input.widgetSlots,

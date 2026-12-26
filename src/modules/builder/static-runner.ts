@@ -7,9 +7,10 @@
 // append-only version ledger as specs (SiteVersion.bundle + Site.bundleJson).
 //
 // Phases: analyze → design → pages → sanitize → assemble.
-// Media: existing READY MediaAssets are passed to the agent as referenceable
-// URLs (/api/media/<id>); the image-generation pipeline stays a legacy-engine
-// concern for now (the agent uses gradients or existing assets).
+// Media (roadmap V2): the image pipeline runs IN PARALLEL with design+pages;
+// pages reference image slots via opaque sf-media:slot: refs, which are
+// resolved to real asset URLs (or stripped to their gradient) after both
+// finish. Existing READY assets (logo, uploads) are also passed to the agent.
 
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
@@ -24,6 +25,9 @@ import {
 import { sanitizeBlueprint, type SiteBlueprint } from "@/modules/ai-gateway/blueprint";
 import { assembleBundle, bundleBytes, type SiteBundle } from "@/modules/bundle/contract";
 import { sanitizeStaticCss, sanitizeStaticHtml } from "@/modules/bundle/sanitize";
+import { runImagePipeline, type MediaStats } from "@/modules/media/pipeline";
+import { scanImageSlots, type ImageSlot } from "@/modules/media/slots";
+import { resolveSlotRefsInHtml, slotRefOf, type StaticSlotRefInfo } from "@/modules/media/slot-refs";
 import { amendVersionBundle, commitSpec } from "./versioning";
 import { verifyBundleVersion } from "@/modules/verify/pipeline";
 import { repairHints } from "@/modules/verify/gate";
@@ -100,6 +104,25 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   });
   const media: StaticMediaRef[] = mediaAssets.map((m) => ({ url: `/api/media/${m.id}`, alt: m.alt }));
   if (media.length) logCache.push(stamp("analyze", `${media.length} READY media assets passed to the agent`));
+
+  // Roadmap V2 — image slots + the PARALLEL image pipeline. Pages reference
+  // slots via opaque sf-media:slot: refs; the pipeline (never throws, cache
+  // + budget aware) fills the assets while design+pages are being generated.
+  const slots: ImageSlot[] = scanImageSlots(spec);
+  const slotInfos: StaticSlotRefInfo[] = slots.map((s) => ({ ref: slotRefOf(s.key), alt: s.alt, aspect: s.aspect.label }));
+  const slotInfosByPage = new Map<string, StaticSlotRefInfo[]>();
+  for (let i = 0; i < slots.length; i++) {
+    const list = slotInfosByPage.get(slots[i].pageSlug) ?? [];
+    list.push(slotInfos[i]);
+    slotInfosByPage.set(slots[i].pageSlug, list);
+  }
+  const pipelinePromise: Promise<MediaStats> = runImagePipeline(siteId, spec, async (phase, msg) => {
+    logCache.push(stamp(phase, msg));
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  });
+  if (slots.length) {
+    logCache.push(stamp("analyze", `${slots.length} image slots declared (${slots.filter((s) => s.strategy === "ai-gen").length} ai-gen, ${slots.filter((s) => s.strategy === "svg").length} svg) — pipeline running in parallel with the agents`));
+  }
   await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
 
   // Phase 2: design — one shared stylesheet (mock: token CSS; real: model CSS).
@@ -128,7 +151,9 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   const worker = async () => {
     while (cursor < blueprint.pages.length) {
       const pg = blueprint.pages[cursor++];
-      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, pg.path, design, media, undefined, jobId);
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, pg.path, design, media, undefined, jobId,
+        slotInfosByPage.get(pg.path) ?? []
+      );
       pageHtml[pg.path] = res.html;
       if (res.fallback) {
         fallbacks += 1;
@@ -143,6 +168,25 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
   phases[2].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases } });
+
+  // Join the parallel image pipeline, then resolve the pages' slot refs:
+  // READY assets → /api/media/<id>, unresolved → <img> removed (gradient).
+  const mediaStats = await pipelinePromise;
+  const readyBySlotKey = new Map<string, string>();
+  const readyAssets = await db.mediaAsset.findMany({
+    where: { siteId, status: "READY", slotKey: { in: slots.map((s) => s.key) } },
+    select: { slotKey: true, id: true },
+  });
+  for (const a of readyAssets) readyBySlotKey.set(a.slotKey, `/api/media/${a.id}`);
+  for (const slug of Object.keys(pageHtml)) {
+    pageHtml[slug] = resolveSlotRefsInHtml(pageHtml[slug], (key) => readyBySlotKey.get(key) ?? null);
+  }
+  if (slots.length) {
+    logCache.push(
+      stamp("images", `Image phase joined after pages — ${mediaStats.generated} generated (${mediaStats.aiGenerated} ai-gen, ${mediaStats.svgGenerated} svg), ${mediaStats.reused} reused, ${mediaStats.failed} failed, ${mediaStats.deferred} deferred`)
+    );
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  }
 
   // Phase 4: sanitize — defense in depth (the gateway already sanitized each
   // part; re-run idempotently so nothing can bypass the strip list).
@@ -227,7 +271,9 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
     logCache.push(stamp("verify", `repair round ${repairRounds}/2 — regenerating pages with the structured report: ${slugs.join(", ")}`));
     await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
     for (const slug of slugs) {
-      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, slug, design, media, hints[slug], jobId);
+      const res = await gatewayStaticPage(userId, siteId, blueprint, spec, slug, design, media, hints[slug], jobId,
+        slotInfosByPage.get(slug) ?? []
+      );
       pageHtml[slug] = sanitizeStaticHtml(res.html);
     }
     const rebuilt = assembleBundle({

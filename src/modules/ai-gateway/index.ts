@@ -35,6 +35,7 @@ import { extractJson } from "./extract-json";
 import { AiApiError, AiOutputInvalidError, MockDisabledError, AiProviderFailedError } from "./errors";
 import { effectiveMaxTokens, MAX_OUTPUT_TOKENS_HARD_CAP } from "./token-budget";
 import { widgetSlotPromptSection } from "@/widgets/registry";
+import type { StaticSlotRefInfo } from "@/modules/media/slot-refs";
 import { log } from "@/lib/logger";
 
 export { QuotaExceededError };
@@ -823,7 +824,11 @@ export async function gatewayStaticPage(
   design: { css: string; js: string },
   media: StaticMediaRef[],
   repairIssues?: string[],
-  jobId?: string
+  jobId?: string,
+  /** Page-scoped image slots (roadmap V2): the page references them via
+   *  sf-media:slot: refs; the build resolves them after the parallel
+   *  image pipeline finishes. Omit for the deterministic preview path. */
+  imageSlots?: StaticSlotRefInfo[]
 ): Promise<StaticPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -853,6 +858,7 @@ export async function gatewayStaticPage(
                 locale: bp.locale,
                 contentOutline: specPage ? { title: specPage.title, sections: specPage.sections } : { title: page.title },
                 mediaUrls: media.map((m) => `${m.url} (${m.alt})`),
+                imageSlots: (imageSlots ?? []).map((s) => `${s.ref} — ${s.alt} (${s.aspect})`),
                 siblingPages: bp.pages.map((p) => p.path),
                 cssSummary: `${design.css.length} bytes, defines the :root token variables and the sf-* structural classes`,
                 widgetSlots: widgetSlotPromptSection(
