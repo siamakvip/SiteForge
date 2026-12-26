@@ -16,6 +16,7 @@ import { sanitizeBlueprint, resolveShell } from "@/modules/ai-gateway/blueprint"
 import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
 import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
+import { jsonLdForPage, ogLocale, twitterCard } from "@/modules/publish/seo-v2";
 import { TrackView } from "@/components/track-view";
 import { ReportSiteForm } from "@/components/report-site-form";
 import type { Site } from "@/generated/prisma/client";
@@ -60,9 +61,35 @@ export type PublicMetadataInput = {
 };
 
 /**
+ * Absolute home URL of a published site for JSON-LD (`homeUrl`).
+ * "https://host/" on site hosts, "https://host/s/{publicSlug}" in path mode.
+ */
+export function siteHomeUrl(absoluteBase: string, basePath: string): string {
+  return basePath ? `${absoluteBase}${basePath}` : `${absoluteBase}/`;
+}
+
+/** JSON-LD <script> tags — structured data for crawlers and social previews. */
+function JsonLdScripts({ data }: { data: Record<string, unknown>[] }) {
+  if (data.length === 0) return null;
+  return (
+    <>
+      {data.map((obj, i) => (
+        <script
+          key={i}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(obj) }}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
  * Per-page metadata for public pages (S5: independent SEO, index + follow).
  * ENGINE-PIVOT P2: a bundle-built site takes its SEO from the blueprint's
  * page list (the bundle pages carry no platform-readable spec sections).
+ * Roadmap V3: adds og:site_name/og:locale + a Twitter card derived from the
+ * same data.
  */
 export async function buildPublicMetadata(input: PublicMetadataInput) {
   const bundle = sanitizeBundle(input.site.bundleJson);
@@ -72,26 +99,32 @@ export async function buildPublicMetadata(input: PublicMetadataInput) {
     const slug = requested === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : requested;
     const page = bp?.pages.find((p) => p.path === slug);
     if (!page) return null;
-    const brandName = sanitizeSpec(input.site.specJson)?.brand?.name ?? page.title;
+    const spec = sanitizeSpec(input.site.specJson);
+    const brandName = spec?.brand?.name ?? page.title;
     const title =
       page.seo?.title ?? (page.path === bundleHomeSlug(bundle) ? brandName : `${page.title} | ${brandName}`);
     const description = page.seo?.description ?? "";
+    const ogTitle = page.seo?.ogTitle ?? title;
+    const ogDescription = page.seo?.ogDescription ?? description;
     const ogAsset = await db.mediaAsset.findFirst({
       where: { siteId: input.site.id, status: "READY", slotType: "hero" },
       orderBy: { createdAt: "asc" },
       select: { id: true },
     });
+    const ogImage = ogAsset ? `${input.absoluteBase}/api/media/${ogAsset.id}` : undefined;
     return {
       title,
       description,
       alternates: { canonical: input.canonicalUrl },
       openGraph: {
-        title: page.seo?.ogTitle ?? title,
-        description: page.seo?.ogDescription ?? description,
+        title: ogTitle,
+        description: ogDescription,
         type: "website",
         url: input.canonicalUrl,
-        ...(ogAsset ? { images: [{ url: `${input.absoluteBase}/api/media/${ogAsset.id}` }] } : {}),
+        ...(spec ? { siteName: spec.brand.name, locale: ogLocale(spec.locale) } : {}),
+        ...(ogImage ? { images: [{ url: ogImage }] } : {}),
       },
+      twitter: twitterCard({ title: ogTitle, description: ogDescription, imageUrl: ogImage }),
       robots: { index: true, follow: true },
     };
   }
@@ -111,6 +144,7 @@ export async function buildPublicMetadata(input: PublicMetadataInput) {
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
+  const ogImage = ogAsset ? `${input.absoluteBase}/api/media/${ogAsset.id}` : undefined;
 
   return {
     title,
@@ -121,8 +155,11 @@ export async function buildPublicMetadata(input: PublicMetadataInput) {
       description: ogDescription,
       type: "website",
       url: input.canonicalUrl,
-      ...(ogAsset ? { images: [{ url: `${input.absoluteBase}/api/media/${ogAsset.id}` }] } : {}),
+      siteName: spec.brand.name,
+      locale: ogLocale(spec.locale),
+      ...(ogImage ? { images: [{ url: ogImage }] } : {}),
     },
+    twitter: twitterCard({ title: ogTitle, description: ogDescription, imageUrl: ogImage }),
     robots: { index: true, follow: true },
   };
 }
@@ -150,8 +187,24 @@ export async function PublicSiteView(input: PublicViewInput) {
         : requested;
     if (!bundle.pages.includes(slug)) notFound();
     const bp = sanitizeBlueprint(input.site.blueprintJson);
+    // Roadmap V3: structured data comes from the spec (present for both
+    // engines — the bundle shell also reads it).
+    const spec = sanitizeSpec(input.site.specJson);
+    const specPage = spec ? pickPublicPage(spec, requested) : undefined;
+    const jsonLd =
+      spec && specPage
+        ? jsonLdForPage({
+            spec,
+            page: specPage,
+            canonicalUrl: input.canonicalUrl,
+            homeUrl: siteHomeUrl(input.absoluteBase, input.basePath),
+            absoluteBase: input.absoluteBase,
+            isHome: slug === bundleHomeSlug(bundle),
+          })
+        : [];
     return (
       <>
+        <JsonLdScripts data={jsonLd} />
         <BundleSiteView
           bundle={bundle}
           requestedPage={slug}
@@ -163,7 +216,7 @@ export async function PublicSiteView(input: PublicViewInput) {
           }
           shell={
             bp && bundle.engine === "static"
-              ? { shell: resolveShell(bp, sanitizeSpec(input.site.specJson)), locale: bp.locale, currentSlug: slug }
+              ? { shell: resolveShell(bp, spec), locale: bp.locale, currentSlug: slug }
               : undefined
           }
         />
@@ -183,6 +236,15 @@ export async function PublicSiteView(input: PublicViewInput) {
   const page = pickPublicPage(spec, activeSlug);
   if (!page) notFound();
 
+  const jsonLd = jsonLdForPage({
+    spec,
+    page,
+    canonicalUrl: input.canonicalUrl,
+    homeUrl: siteHomeUrl(input.absoluteBase, input.basePath),
+    absoluteBase: input.absoluteBase,
+    isHome: activeSlug === "home",
+  });
+
   // Optional platform-wide Umami rollup (admin settings). The first-party
   // TrackView beacon always runs; Umami is an additive extra.
   const settings = await getSystemSettings();
@@ -190,6 +252,7 @@ export async function PublicSiteView(input: PublicViewInput) {
 
   return (
     <>
+      <JsonLdScripts data={jsonLd} />
       {umami ? (
         <script async defer src={umami.umamiUrl as string} data-website-id={umami.umamiSiteId as string} />
       ) : null}

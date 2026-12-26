@@ -32,6 +32,7 @@ import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
 import { extractJson } from "./extract-json";
+import { collectLocaleIssues, planLocaleFeedback } from "./locale-guard";
 import { AiApiError, AiOutputInvalidError, MockDisabledError, AiProviderFailedError } from "./errors";
 import { effectiveMaxTokens, MAX_OUTPUT_TOKENS_HARD_CAP } from "./token-budget";
 import { widgetSlotPromptSection } from "@/widgets/registry";
@@ -418,6 +419,11 @@ export async function gatewayPlan(
 ): Promise<PlanResult> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
+    const userContent = planUserPrompt(
+      JSON.stringify(intake),
+      showcaseSpec ? JSON.stringify(showcaseSpec) : null,
+      referenceText
+    );
     const plan = await realOutputOrThrow(
       "plan",
       userId,
@@ -428,12 +434,70 @@ export async function gatewayPlan(
         maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
         messages: [
           { role: "system", content: PLAN_SYSTEM },
-          { role: "user", content: planUserPrompt(JSON.stringify(intake), showcaseSpec ? JSON.stringify(showcaseSpec) : null, referenceText) },
+          { role: "user", content: userContent },
         ],
       },
       planResultFromParsed
     );
-    if (plan) return plan;
+    if (plan) {
+      // Locale guard (bug fix 2026-12-27): a brief in another language than
+      // the site locale can leak into structural labels (seen live: Persian
+      // content-type tabs on an English site's dashboard). The prompt now
+      // carries hard LANGUAGE RULES; when the model violates them anyway we
+      // run exactly ONE bounded repair retry with per-field feedback. The
+      // retry never fails the build: any failure keeps the original plan and
+      // the mixing is logged truthfully. Mock output is a locale-resolved
+      // fixture — the guard only runs on the real path.
+      const issues = collectLocaleIssues(plan.spec, plan.blueprint.widgets);
+      if (issues.length > 0) {
+        log.warn("ai-gateway", "plan output mixes languages — one bounded repair retry", {
+          siteId,
+          locale: plan.spec.locale,
+          issues: issues.length,
+          sample: issues.slice(0, 3).map((i) => i.path),
+        });
+        try {
+          const repaired = await realOutputOrThrow(
+            "plan",
+            userId,
+            siteId,
+            {
+              jsonMode: true,
+              jobId,
+              maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "spec"),
+              messages: [
+                { role: "system", content: PLAN_SYSTEM },
+                { role: "user", content: `${userContent}\n\n${planLocaleFeedback(issues, plan.spec.locale)}` },
+              ],
+            },
+            planResultFromParsed
+          );
+          if (repaired) {
+            const left = collectLocaleIssues(repaired.spec, repaired.blueprint.widgets);
+            if (left.length === 0 || left.length < issues.length) {
+              log.info("ai-gateway", "locale repair retry accepted", {
+                siteId,
+                before: issues.length,
+                after: left.length,
+              });
+              return repaired;
+            }
+            log.warn("ai-gateway", "locale repair retry did not improve — keeping original plan", {
+              siteId,
+              before: issues.length,
+              after: left.length,
+            });
+          }
+        } catch (e) {
+          if (e instanceof QuotaExceededError) throw e;
+          log.warn("ai-gateway", "locale repair retry failed — keeping original plan", {
+            siteId,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+      return plan;
+    }
     // null → transport-level failure; mock fallback below.
   }
   // Mock path (also the transport-failure fallback — forceMock keeps a dead

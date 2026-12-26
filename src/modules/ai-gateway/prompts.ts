@@ -106,6 +106,19 @@ TRUTH RULES (a violation makes the whole plan unusable — do not regress):
   none, use anonymous role-based quotes ("a regular customer") or skip the
   section.
 
+LANGUAGE RULES (a violation fails the locale guard — same weight as TRUTH RULES):
+- The site's content locale is given in "locale". EVERY user-visible string
+  you emit MUST be written in that locale: brand.tagline, nav[].label, page
+  titles, navLabel, per-page seo (title/description/og), every section prop
+  text, contentTypes[].label, contentTypes[].fields[].label, every item
+  value, footer titles/labels/copyright — and widget props (slide titles,
+  FAQ questions and answers, headlines, rate-row labels, stats labels).
+- The intake brief and reference material may be in a DIFFERENT language
+  than the site locale: they are sources to translate FROM, never text to
+  copy verbatim into the spec. Never mix two scripts inside one string.
+- Single exception: "brand.name" keeps the real business name even when its
+  script differs from the site locale.
+
 QUALITY RULES:
 - Realistic multi-sentence copy in the requested content locale(s); Persian copy
   must be natural Persian.
@@ -172,7 +185,11 @@ Op is one of:
 { "type": "deletePage", "params": { "pageSlug": string } }
 { "type": "moveSection", "params": { "pageSlug": string, "sectionId": string, "direction": "up" | "down" } }
 { "type": "replaceImage", "params": { "pageSlug": string, "sectionId": string, "imageQuery": string (2–6 words describing the NEW visual, in the site locale), "itemIndex"?: number (only for a gallery/content-list item) } }
-Never invent ops outside this list. Keep copy in the site's locale.
+Never invent ops outside this list. Keep copy in the site's locale — EVERY
+string you emit (section text, navLabel, content-type and field labels,
+widget prop text) must be in that locale; translate from the user's message
+language, and never mix two scripts in one string (brand.name is the only
+exception).
 GUARDS: deletePage is refused on the last remaining page; moveSection moves a
 section one position up/down within its page; replaceImage must never emit an
 external URL — only the imageQuery hint (the platform's image pipeline uses it).

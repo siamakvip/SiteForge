@@ -6,7 +6,7 @@
 // or an explicit SITEFORGE_COMMIT env) and inlined via the Next `env` block,
 // so it works in both server and client bundles with zero runtime cost.
 
-export const APP_VERSION = "0.6.0";
+export const APP_VERSION = "0.7.0";
 export const REPO_URL = "https://github.com/siamakvip/SiteForge";
 
 export function appVersion(): string {

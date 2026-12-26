@@ -114,3 +114,28 @@ as AI/images; `PUT /api/admin/settings` accepts `paymentProvider`,
 | 4. Real payment cycle | `smoke:phase4` section E (mock + not-configured guard); sandbox gateway test with real credentials |
 | 5. S1→S5 without team help | manual: register → wizard → build → publish (Persian checklist) |
 | 6. Publish guard | `smoke:phase4` — non-READY refused with `SITE_NOT_READY` |
+
+## 9. SEO v2 (roadmap V3)
+
+Layer 2 of public SEO on top of the Phase-4 basics (per-page
+title/description/canonical/OG, host-aware `sitemap.xml` + `robots.txt`):
+
+- **Twitter cards** — every public page emits `twitter:card`
+  (`summary_large_image` when a hero image exists, `summary` otherwise) plus
+  `twitter:title/description/images`, derived from the same data as OG.
+- **OG extras** — `og:site_name` (brand name) and `og:locale` (`fa_IR`/`en_US`)
+  per page.
+- **JSON-LD structured data** (pure builders in `src/modules/publish/seo-v2.ts`,
+  rendered by `PublicSiteView` on all three hosting surfaces):
+  - `WebSite` + `Organization` (with brand logo resolved from its `sf-media`
+    ref) on the home page;
+  - `BreadcrumbList` (Home → current page) on every page;
+  - `FAQPage` wherever a page carries a `faq` section with real `{q, a}` pairs.
+- **Sitemap lastmod** — site-host sitemaps stamp the site's `updatedAt`
+  (falling back to `publishedAt`) on every URL; the platform sitemap already
+  stamped `publishedAt`.
+
+Acceptance: view-source on a published page shows the `application/ld+json`
+blocks; Google Rich Results Test accepts the FAQ/Breadcrumb markup; the
+sitemap carries `<lastmod>`; social debuggers (Twitter/X card validator,
+Facebook Sharing Debugger) read title/description/image/locale.

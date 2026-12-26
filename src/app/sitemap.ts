@@ -29,12 +29,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const host = origin.replace(/^https?:\/\//, "");
 
   // Site-host surface: one published site's own pages on its own origin.
+  // Roadmap V3: lastmod = site's last update so crawlers see fresh dates.
   if (hostSurface(host, root) === "site") {
     const site = await loadPublicSiteForHost(host, root);
     if (!site) return [];
     const spec = sanitizeSpec(site.specJson);
     if (!spec) return [];
-    return sitePageUrls(spec, origin, "");
+    return sitePageUrls(spec, origin, "", site.updatedAt ?? site.publishedAt ?? undefined);
   }
 
   // Platform surface: platform pages + one entry per published site.

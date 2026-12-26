@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["playwright", "esbuild"],
   // Build identity — inlined into both the server and client bundles.
   env: {
-    NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION || "0.6.0",
+    NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION || "0.7.0",
     NEXT_PUBLIC_GIT_COMMIT: resolveGitCommit(),
   },
 };

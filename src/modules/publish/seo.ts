@@ -38,8 +38,17 @@ export function hostSurface(host: string, platformRoot: string | undefined): "pl
  * `basePath` is the mode-specific prefix: "" on site hosts (custom domain or
  * platform subdomain) where "/" IS the home page, or "/s/{publicSlug}" in
  * path mode where the home page keeps its own path.
+ *
+ * `lastModified` (roadmap V3): one timestamp stamped on every entry — the
+ * caller passes the site's updatedAt/publishedAt so crawlers see fresh
+ * lastmod dates.
  */
-export function sitePageUrls(spec: SiteSpec, origin: string, basePath: string): SitemapEntry[] {
+export function sitePageUrls(
+  spec: SiteSpec,
+  origin: string,
+  basePath: string,
+  lastModified?: Date
+): SitemapEntry[] {
   const pages = [...spec.pages].sort((a, b) => (a.slug === "home" ? -1 : 0) - (b.slug === "home" ? -1 : 0));
   return pages.map((p) => ({
     url: basePath
@@ -47,7 +56,7 @@ export function sitePageUrls(spec: SiteSpec, origin: string, basePath: string): 
       : p.slug === "home"
         ? `${origin}/`
         : `${origin}/${p.slug}`,
-    lastModified: undefined,
+    lastModified,
     changeFrequency: p.slug === "home" ? ("weekly" as const) : ("monthly" as const),
     priority: p.slug === "home" ? 1 : 0.7,
   }));
