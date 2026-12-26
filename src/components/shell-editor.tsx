@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MediaPicker } from "@/components/widgets-manager";
+import { MediaPicker } from "@/components/schema-fields";
 
 export type ShellNavLinkUI = { label: string; pagePath: string };
 export type ShellFooterLinkUI = { label: string; href: string };

@@ -17,9 +17,21 @@
 // must produce canonically-equal props for the same raw input.
 
 import { boolProp, clampInt, mediaPathProp, strProp } from "@/widgets/html";
+import { strListProp } from "@/widgets/strlist";
 import type { BlueprintWidgetName } from "@/modules/ai-gateway/blueprint";
 
-export type WidgetFieldType = "string" | "text" | "bool" | "int" | "media" | "list";
+export type WidgetFieldType =
+  | "string"
+  | "text"
+  | "bool"
+  | "int"
+  | "media"
+  | "list"
+  // Roadmap V6 (Visual Editor): a plain list of short strings (section
+  // badges/paragraph lists/plan feature lists). Edited as one-item-per-line
+  // text; stored as string[]. Never used by widgets today — kept here so the
+  // validation machinery stays shared between widget AND section schemas.
+  | "stringlist";
 
 export type WidgetFieldSchema = {
   key: string;
@@ -36,6 +48,8 @@ export type WidgetFieldSchema = {
   required?: boolean;
   /** list: nested item fields. */
   itemFields?: WidgetFieldSchema[];
+  /** stringlist: maximum entries (default 12). */
+  maxEntries?: number;
   /** list keep rule — "any" (keep when ANY field non-empty, slider) or
    *  "all-required" (keep only when ALL required fields non-empty, faq). */
   itemKeep?: "any" | "all-required";
@@ -145,21 +159,42 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** Validate one list item against `itemFields`; null = drop the item.
- *  Empty optional values are omitted (JSON-equal to the embeds' undefined). */
+ *  Empty optional values are omitted (JSON-equal to the embeds' undefined).
+ *  bool/int item fields always produce a value (their default) but — being
+ *  non-content — never satisfy the keep rule on their own. */
 function validateListItem(field: WidgetFieldSchema, raw: unknown): Record<string, unknown> | null {
   const o = isRecord(raw) ? raw : {};
   const out: Record<string, unknown> = {};
   let any = false;
   let allRequired = true;
   for (const f of field.itemFields ?? []) {
-    let v: string | undefined;
-    if (f.type === "media") v = mediaPathProp(o[f.key]);
-    else if (f.type === "string" || f.type === "text") v = strProp(o[f.key], f.maxLength ?? (f.type === "text" ? 2000 : 200));
-    if (v !== undefined) {
-      out[f.key] = v;
-      any = true;
-    } else if (f.required) {
-      allRequired = false;
+    if (f.type === "stringlist") {
+      const list = strListProp(o[f.key], f.maxLength ?? 200, f.maxEntries ?? 10);
+      if (list.length > 0) {
+        out[f.key] = list;
+        any = true;
+      } else if (f.required) {
+        allRequired = false;
+      }
+    } else if (f.type === "bool") {
+      out[f.key] = boolProp(o[f.key], f.defaultValue === true);
+    } else if (f.type === "int") {
+      out[f.key] = clampInt(
+        o[f.key],
+        f.min ?? 0,
+        f.max ?? Number.MAX_SAFE_INTEGER,
+        typeof f.defaultValue === "number" ? f.defaultValue : (f.min ?? 0)
+      );
+    } else {
+      let v: string | undefined;
+      if (f.type === "media") v = mediaPathProp(o[f.key]);
+      else if (f.type === "string" || f.type === "text") v = strProp(o[f.key], f.maxLength ?? (f.type === "text" ? 2000 : 200));
+      if (v !== undefined) {
+        out[f.key] = v;
+        any = true;
+      } else if (f.required) {
+        allRequired = false;
+      }
     }
   }
   const keep = field.itemKeep === "all-required" ? allRequired : any;
@@ -186,6 +221,11 @@ export function validatePropsBySchema(schema: WidgetSchema, raw: unknown): Recor
       case "media": {
         const v = mediaPathProp(r[f.key]);
         if (v !== undefined) out[f.key] = v;
+        break;
+      }
+      case "stringlist": {
+        const list = strListProp(r[f.key], f.maxLength ?? 200, f.maxEntries ?? 12);
+        if (list.length > 0) out[f.key] = list;
         break;
       }
       case "bool":
@@ -229,10 +269,21 @@ export function describePropsSchema(name: BlueprintWidgetName): string {
         return `"${f.key}"?: number (${f.min ?? 0}–${f.max ?? "∞"}${f.defaultValue !== undefined ? `, default ${f.defaultValue}` : ""})`;
       case "media":
         return `"${f.key}"?: "/api/media/<id>"`;
+      case "stringlist":
+        return `"${f.key}"?: string[] (≤${f.maxEntries ?? 12} × ≤${f.maxLength ?? 200})`;
       case "list": {
         const items = (f.itemFields ?? [])
           .map((it) => {
-            const type = it.type === "media" ? `"/api/media/<id>"` : "string";
+            const type =
+              it.type === "media"
+                ? `"/api/media/<id>"`
+                : it.type === "bool"
+                  ? "boolean"
+                  : it.type === "int"
+                    ? "number"
+                    : it.type === "stringlist"
+                      ? "string[]"
+                      : "string";
             const optional = it.required ? "" : "?";
             const len = it.maxLength ? ` (≤${it.maxLength})` : "";
             return `"${it.key}"${optional}: ${type}${len}`;
