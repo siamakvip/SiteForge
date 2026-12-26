@@ -138,3 +138,20 @@ export function repairHints(report: VerifyReport, config: GateConfig = gateConfi
   }
   return hints;
 }
+
+/**
+ * Broken/placeholder image src predicate (roadmap V2 acceptance: zero fake
+ * image URLs reach a page). Used by the VERIFY broken-image probe — the
+ * browser-side copy in runner.ts is an inlined duplicate (closures cannot
+ * cross the Playwright boundary); keep the two in sync.
+ */
+export function isBrokenImageSrc(src: string | null | undefined): boolean {
+  if (!src) return true;
+  return (
+    src === "#" ||
+    src === "undefined" ||
+    src === "null" ||
+    src.startsWith("sf-media:") ||
+    /^data:image\/svg.*sf-media/.test(src)
+  );
+}

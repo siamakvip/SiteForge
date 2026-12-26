@@ -117,6 +117,13 @@ QUALITY RULES:
     image field.
   Keep imageQuery in the site's content language and specific to the item
   ("barista pouring latte", not just "image").
+  ROUTING (the platform reads your wording to pick the image SOURCE): for
+  schematic subjects — diagrams, workflows, org structure, process timelines
+  (نمودار، شماتیک، فلوچارت، نقشه راه) — include that word explicitly, they
+  render as crisp vector diagrams; for photographic/decorative subjects use
+  plain visual language ("espresso machine closeup"). Decide deliberately
+  per slot: which visual deserves a real AI image, and which is clearer as
+  a diagram.
 - Vary layouts BETWEEN sites: pick design tokens and section variants that fit
   the business type (e.g. a restaurant gallery → mosaic; an agency hero → split;
   a clinic → soft/airy). Do not default to centered+grid+gradient every time.

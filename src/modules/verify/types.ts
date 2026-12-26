@@ -15,6 +15,7 @@ export type VerifyIssueKind =
   | "request" // network request failed or HTTP >= 400 (same-origin)
   | "external" // request to a foreign origin (sanitize cannot see these)
   | "overflow" // horizontal scroll at a verified width
+  | "image" // broken/placeholder <img> (empty src, leftover slot ref, failed decode)
   | "a11y"; // axe-core violation
 
 /** axe impact scale — critical/serious block by default (see gate.ts). */
@@ -59,6 +60,7 @@ export type VerifyCounts = {
   external: number;
   overflow: number;
   a11y: number;
+  images: number;
 };
 
 export type VerifyReport = {
@@ -85,5 +87,5 @@ export function verifySummaryLine(report: VerifyReport): string {
   const bad = report.pages.filter((p) => !p.ok).map((p) => p.slug);
   return report.ok
     ? `VERIFY PASSED — ${report.pages.length} pages @ ${report.widths.join("/")}px`
-    : `VERIFY FAILED — console:${c.console} requests:${c.requests} external:${c.external} overflow:${c.overflow} a11y:${c.a11y} — pages: ${bad.join(", ") || "n/a"}`;
+    : `VERIFY FAILED — console:${c.console} requests:${c.requests} external:${c.external} overflow:${c.overflow} images:${c.images} a11y:${c.a11y} — pages: ${bad.join(", ") || "n/a"}`;
 }

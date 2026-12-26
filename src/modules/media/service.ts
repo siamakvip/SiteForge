@@ -107,4 +107,61 @@ export async function listStoredPaths(siteId: string): Promise<string[]> {
   return rows.map((r) => r.storedPath);
 }
 
+export type ArchiveMediaItem = {
+  id: string;
+  url: string;
+  alt: string;
+  slotType: string;
+  pageSlug: string;
+  provider: string;
+  tags: string[];
+  width: number;
+  height: number;
+  createdAt: Date;
+};
+
+/**
+ * Searchable media archive (roadmap V2): text query over the site's READY
+ * assets — alt text, prompt, provider and tags. Zero-token dashboard reuse
+ * (V4 UI) hits this; the pipeline's own reuse is contentHash-based.
+ */
+export async function searchSiteMedia(siteId: string, query: string, limit = 50): Promise<ArchiveMediaItem[]> {
+  const q = query.trim();
+  const rows = await db.mediaAsset.findMany({
+    where: {
+      siteId,
+      status: "READY",
+      ...(q
+        ? {
+            OR: [
+              { alt: { contains: q, mode: "insensitive" } },
+              { prompt: { contains: q, mode: "insensitive" } },
+              { provider: { contains: q, mode: "insensitive" } },
+              { slotType: { contains: q, mode: "insensitive" } },
+              { tags: { has: q } },
+              { tags: { hasSome: q.split(/\s+/).filter((t) => t.length > 1) } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      alt: true,
+      slotType: true,
+      pageSlug: true,
+      provider: true,
+      tags: true,
+      width: true,
+      height: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(Math.max(limit, 1), 100),
+  });
+  return rows.map((r) => ({
+    ...r,
+    url: mediaUrl(`sf-media:${r.id}`),
+  }));
+}
+
 export { isMediaRef };

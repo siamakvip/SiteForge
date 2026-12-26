@@ -130,6 +130,7 @@ export async function runVerifyGate(opts: {
   let externalCount = 0;
   let overflowCount = 0;
   let a11yCount = 0;
+  let imageCount = 0;
 
   try {
     for (const target of opts.targets) {
@@ -230,6 +231,37 @@ export async function runVerifyGate(opts: {
             });
           }
 
+          // Broken/placeholder image probe (roadmap V2 acceptance: zero fake
+          // image URLs). Flags empty/undefined srcs, leftover sf-media slot
+          // refs, and images that failed to decode. Below-fold lazy images
+          // are exempt (they load on scroll — naturalWidth is legitimately 0).
+          // NOTE: the predicate is duplicated inside evaluate on purpose —
+          // closures cannot cross the browser boundary; keep the two in sync
+          // with isBrokenImageSrc in gate.ts (unit-tested).
+          const brokenImages = await page.evaluate(() => {
+            const brokenSrc = (src: string) =>
+              !src ||
+              src === "#" ||
+              src === "undefined" ||
+              src === "null" ||
+              src.startsWith("sf-media:") ||
+              /^data:image\/svg.*sf-media/.test(src);
+            return Array.from(document.images ?? []).filter((img) => {
+              const src = img.getAttribute("src") ?? "";
+              if (brokenSrc(src)) return true;
+              if (img.loading === "lazy") return false;
+              return img.complete && img.naturalWidth === 0;
+            }).length;
+          });
+          if (brokenImages > 0) {
+            imageCount += brokenImages;
+            issues.push({
+              kind: "image",
+              severity: "critical",
+              message: `${brokenImages} broken/placeholder image(s) at ${width}px (empty src, leftover slot ref, or failed decode)`,
+            });
+          }
+
           // axe-core scan (quick check — impact severity decides blocking).
           if (axe) {
             try {
@@ -313,6 +345,7 @@ export async function runVerifyGate(opts: {
       external: externalCount,
       overflow: overflowCount,
       a11y: a11yCount,
+      images: imageCount,
     },
   };
   decideReport(report, config);

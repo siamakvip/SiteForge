@@ -4,16 +4,17 @@ import { bad, errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
-import { uploadSiteMedia, getSiteMediaStatus, MediaValidationError } from "@/modules/media/service";
+import { uploadSiteMedia, getSiteMediaStatus, searchSiteMedia, MediaValidationError } from "@/modules/media/service";
 import { runImagePipeline } from "@/modules/media/pipeline";
 
 /**
  * Site media (Phase 2):
  * GET  /api/sites/[id]/media            → status summary (owner/admin)
+ * GET  /api/sites/[id]/media?query=…    → searchable archive (roadmap V2)
  * POST  /api/sites/[id]/media           → multipart upload ("file") → sf-media ref
  * POST  /api/sites/[id]/media?retry=1   → regenerate FAILED/changed slots now
  */
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireApiUser();
   if (!guard.ok) return guard.response;
   const { id } = await params;
@@ -23,6 +24,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return bad("Site not found.", 404);
   }
 
+  const query = new URL(req.url).searchParams.get("query");
+  if (query !== null) {
+    return ok({ items: await searchSiteMedia(id, query) });
+  }
   return ok({ status: await getSiteMediaStatus(id) });
 }
 

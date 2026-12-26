@@ -340,3 +340,23 @@ describe("resolveSlotRefsInHtml (roadmap V2)", () => {
     assert.ok(out.includes('src="/api/media/cm123"'));
   });
 });
+
+describe("isBrokenImageSrc (VERIFY image probe)", () => {
+  const { isBrokenImageSrc } = require("../../src/modules/verify/gate") as {
+    isBrokenImageSrc: (src: string | null | undefined) => boolean;
+  };
+  it("flags empty, placeholder and leftover slot-ref srcs", () => {
+    assert.equal(isBrokenImageSrc(""), true);
+    assert.equal(isBrokenImageSrc(null), true);
+    assert.equal(isBrokenImageSrc(undefined), true);
+    assert.equal(isBrokenImageSrc("#"), true);
+    assert.equal(isBrokenImageSrc("undefined"), true);
+    assert.equal(isBrokenImageSrc("null"), true);
+    assert.equal(isBrokenImageSrc("sf-media:slot:hero:home:h1"), true);
+    assert.equal(isBrokenImageSrc("sf-media:abc123XYZ456"), true);
+  });
+  it("accepts real platform URLs and data URIs", () => {
+    assert.equal(isBrokenImageSrc("/api/media/cm1234567890abcd"), false);
+    assert.equal(isBrokenImageSrc("data:image/svg+xml,%3Csvg%3E"), false);
+  });
+});

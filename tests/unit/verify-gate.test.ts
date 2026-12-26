@@ -76,7 +76,7 @@ function reportFixture(issuesByWidth: VerifyIssue[][]): VerifyReport {
     durationMs: 1,
     base: "http://127.0.0.1:3000",
     ok: true,
-    counts: { console: 0, requests: 0, external: 0, overflow: 0, a11y: 0 },
+    counts: { console: 0, requests: 0, external: 0, overflow: 0, a11y: 0, images: 0 },
     pages: [
       {
         slug: "home",

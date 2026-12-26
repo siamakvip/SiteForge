@@ -19,7 +19,7 @@
 import { db } from "@/lib/db";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
-import { saveMedia } from "./store";
+import { saveMedia, readMedia } from "./store";
 import { generateSlotImage } from "./generate";
 import { scanImageSlots, slotPriority, mediaUrl, type ImageSlot } from "./slots";
 
@@ -42,6 +42,24 @@ type ExistingAsset = {
   status: string;
   contentHash: string;
 };
+
+/**
+ * Archive twin (roadmap V2 — cross-site reuse): any READY asset on ANOTHER
+ * site with the identical content hash. Generated content only (the hash
+ * covers our own prompt/palette/aspect pipeline), so copying it is free of
+ * external-license concerns and saves a whole generation round-trip.
+ */
+async function findArchiveTwin(siteId: string, contentHash: string) {
+  return db.mediaAsset.findFirst({
+    where: {
+      siteId: { not: siteId },
+      status: "READY",
+      contentHash,
+      storedPath: { not: "" },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
 
 /** Write the sf-media ref into the exact spot the slot describes. */
 function writeRef(spec: SiteSpec, slot: ImageSlot, ref: string): boolean {
@@ -122,14 +140,64 @@ export async function runImagePipeline(
         continue;
       }
 
-      // 2) Budget exhausted → defer (stays gradient, next build retries).
+      // 2) Archive reuse (free) — same-site cache missed, but another site
+      // already generated this exact content (same hash). Copy bytes.
+      const twin = await findArchiveTwin(siteId, slot.contentHash);
+      if (twin) {
+        const bytes = await readMedia(twin.siteId, twin.storedPath);
+        if (bytes) {
+          const saved = await saveMedia(siteId, twin.mime, bytes);
+          const tags = [slot.slotType, ...slot.keywords.slice(0, 5)];
+          const row = await db.mediaAsset.upsert({
+            where: { siteId_slotKey: { siteId, slotKey: slot.key } },
+            create: {
+              siteId,
+              kind: "GENERATED",
+              status: "READY",
+              slotType: slot.slotType,
+              pageSlug: slot.pageSlug,
+              sectionId: slot.sectionId,
+              slotKey: slot.key,
+              contentHash: slot.contentHash,
+              alt: slot.alt,
+              prompt: slot.prompt,
+              tags,
+              provider: `${twin.provider}+archive`,
+              mime: twin.mime,
+              size: saved.size,
+              width: twin.width,
+              height: twin.height,
+              storedPath: saved.storedPath,
+            },
+            update: {
+              status: "READY",
+              contentHash: slot.contentHash,
+              alt: slot.alt,
+              prompt: slot.prompt,
+              tags,
+              provider: `${twin.provider}+archive`,
+              mime: twin.mime,
+              size: saved.size,
+              width: twin.width,
+              height: twin.height,
+              storedPath: saved.storedPath,
+              error: null,
+            },
+          });
+          if (writeRef(safe, slot, `sf-media:${row.id}`)) stats.reused++;
+          else stats.failed++;
+          continue;
+        }
+      }
+
+      // 3) Budget exhausted → defer (stays gradient, next build retries).
       if (budgetLeft <= 0) {
         stats.deferred++;
         continue;
       }
       budgetLeft--;
 
-      // 3) Generate — source routed per slot strategy (roadmap V2): schematic
+      // 4) Generate — source routed per slot strategy (roadmap V2): schematic
       // content → deterministic local SVG; pictorial content → the configured
       // AI image provider (local fallback stays inside generateSlotImage).
       const slotProvider = slot.strategy === "ai-gen" && providerSetting === "openai" ? "openai" : "local";
@@ -176,7 +244,7 @@ export async function runImagePipeline(
         continue;
       }
 
-      // 4) Persist + upsert READY + write ref. Archive tags from the slot's
+      // 5) Persist + upsert READY + write ref. Archive tags from the slot's
       // own content keywords (searchable media archive, roadmap V2).
       const saved = await saveMedia(siteId, result.image.mime, result.image.bytes);
       const tags = [slot.slotType, ...slot.keywords.slice(0, 5)];
