@@ -51,6 +51,11 @@ const STATUS_BY_ERROR: Record<string, number> = {
   // otherwise the plan's ops (computed against the older spec) would clobber
   // them silently at apply time.
   PENDING_PLAN_LOCK: 409,
+  // Widget instances dashboard (roadmap V4 — zero-token widget management)
+  SITE_HAS_NO_BLUEPRINT: 409,
+  UNKNOWN_WIDGET: 400,
+  UNKNOWN_PAGE: 400,
+  WIDGET_INSTANCE_NOT_FOUND: 404,
   // Media pipeline (Phase 2)
   MEDIA_TYPE_NOT_ALLOWED: 415,
   MEDIA_TOO_LARGE: 413,

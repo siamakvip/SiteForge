@@ -90,14 +90,18 @@ export async function commitSpec(
     const last = await client.siteVersion.findFirst({
       where: { siteId },
       orderBy: { versionNo: "desc" },
-      select: { versionNo: true, spec: true, bundle: true },
+      select: { versionNo: true, spec: true, bundle: true, blueprint: true },
     });
-    // Content equality now covers BOTH payloads (ENGINE-PIVOT P2): a static
-    // rebuild with an unchanged spec but a new bundle is a real version.
+    // Content equality now covers ALL payloads (ENGINE-PIVOT P2 + roadmap V4):
+    // a static rebuild with an unchanged spec but a new bundle is a real
+    // version, and so is a dashboard-only widget edit (blueprint changed,
+    // spec/bundle untouched) — the ledger invariant "every write path for
+    // Site.blueprintJson goes through commitSpec" must hold for it too.
     const changed =
       !last ||
       canonical(last.spec) !== canonical(spec) ||
-      canonical(last.bundle ?? null) !== canonical(bundle ?? null);
+      canonical(last.bundle ?? null) !== canonical(bundle ?? null) ||
+      canonical(last.blueprint ?? null) !== canonical(blueprint ?? null);
     const versionNo = changed ? (last?.versionNo ?? 0) + 1 : last.versionNo;
     if (changed) {
       await client.siteVersion.create({

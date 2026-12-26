@@ -9,6 +9,7 @@ import { contactFormWidget } from "./contact-form/embed";
 import { newsletterFormWidget } from "./newsletter-form/embed";
 import { sliderWidget } from "./slider/embed";
 import { faqAccordionWidget } from "./faq-accordion/embed";
+import { describePropsSchema } from "./schema";
 import type { WidgetDef, WidgetRenderCtx } from "./types";
 
 export const WIDGET_REGISTRY: Record<BlueprintWidgetName, WidgetDef> = {
@@ -20,12 +21,14 @@ export const WIDGET_REGISTRY: Record<BlueprintWidgetName, WidgetDef> = {
 
 export type { WidgetRenderCtx };
 
-/** Props schema per widget — used to generate the PLAN prompt rules. */
+/** Props schema per widget — GENERATED from the declarative prop schemas
+ *  (widgets/schema.ts), so the PLAN prompt, the validator and the dashboard
+ *  form always agree (roadmap V4). */
 export const WIDGET_PLAN_PROPS: Record<BlueprintWidgetName, string> = {
-  "contact-form": `{ "heading"?: string, "submitLabel"?: string, "successMessage"?: string }`,
-  "newsletter-form": `{ "heading"?: string, "placeholder"?: string, "submitLabel"?: string }`,
-  slider: `{ "slides": [{ "image"?: "/api/media/<id>", "title"?: string, "caption"?: string }], "autoplay"?: boolean, "interval"?: number (3000–10000 ms) }`,
-  "faq-accordion": `{ "items": [{ "q": string, "a": string }] }`,
+  "contact-form": describePropsSchema("contact-form"),
+  "newsletter-form": describePropsSchema("newsletter-form"),
+  slider: describePropsSchema("slider"),
+  "faq-accordion": describePropsSchema("faq-accordion"),
 };
 
 /**
