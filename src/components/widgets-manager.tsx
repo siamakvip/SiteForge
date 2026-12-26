@@ -276,8 +276,9 @@ function FieldEditor({
 }
 
 // ---- Media archive picker (zero-token reuse surface, roadmap V2 endpoint) ----
+// Exported for reuse (shell editor, roadmap V1) — same archive endpoint.
 
-function MediaPicker({
+export function MediaPicker({
   siteId,
   locale,
   onClose,

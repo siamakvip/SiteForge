@@ -66,6 +66,28 @@ export type BlueprintPage = {
   seo?: SiteSpecPageSeo;
 };
 
+export type BlueprintShellNavLink = { label: string; pagePath: string };
+export type BlueprintShellFooterLink = { label: string; href: string };
+export type BlueprintShellFooterColumn = { title: string; links: BlueprintShellFooterLink[] };
+
+/** Shared Shell definition (roadmap V1): the site-wide header/nav/footer
+ *  chrome as PURE DATA on the blueprint. The platform renders it at serve
+ *  time (bundle/shell.ts) so every page gets the identical shell, and the
+ *  dashboard can edit it ZERO-TOKEN (same contract as widget instances —
+ *  definition/instance separation, MANUAL ledger versions). */
+export type BlueprintShell = {
+  /** Brand mark text in the header (fallback: spec brand name). */
+  brandText: string;
+  /** Platform logo image (/api/media/<id>) — omitted = text-only brand. */
+  logoUrl?: string;
+  /** Optional header CTA button (label + a page path of the blueprint). */
+  ctaLabel?: string;
+  ctaPagePath?: string;
+  /** Header navigation (subset of the blueprint pages, ordered). */
+  nav: BlueprintShellNavLink[];
+  footer: { columns: BlueprintShellFooterColumn[]; copyright: string };
+};
+
 export type BlueprintWidgetRef = {
   /** Stable id (unique per site) the build pipeline uses as the slot handle. */
   id: string;
@@ -84,6 +106,10 @@ export type SiteBlueprint = {
   tokens: BlueprintTokens;
   pages: BlueprintPage[];
   widgets: BlueprintWidgetRef[];
+  /** Shared Shell definition (roadmap V1). Optional for backward
+   *  compatibility: pre-V1 blueprints resolve a shell from the parent spec
+   *  at serve time (resolveShell below). New sites always carry one. */
+  shell?: BlueprintShell;
   /** Free-creation guidance for the build agent (layout/structure/tone). */
   brief: string;
   /** Transitional: carried over from the spec until the content model moves
@@ -116,6 +142,123 @@ function sanitizeWidgets(raw: unknown, pagePaths: Set<string>): BlueprintWidgetR
     });
   }
   return out;
+}
+
+// ---------- Shared Shell (roadmap V1) ----------
+
+const SHELL_MEDIA_RE = /^\/api\/media\/[A-Za-z0-9_-]+$/;
+
+function shellText(v: unknown, max: number): string {
+  return typeof v === "string" ? v.replace(/[<>\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+function shellFooterLink(raw: unknown): BlueprintShellFooterLink | null {
+  if (!isRecord(raw)) return null;
+  const label = shellText(raw.label, 60);
+  const href = typeof raw.href === "string" ? raw.href.trim().slice(0, 200) : "";
+  if (!label || !href) return null;
+  // Footer links may point at an internal page ("about") or an absolute
+  // https URL; anything else (javascript:, data:, protocol-relative) is
+  // dropped — the shell is platform-rendered and must be safe by construction.
+  if (!/^(https?:\/\/\S+|[\w\p{L}\p{N}\-./]+)$/u.test(href) || /^(java|vb|data)script:/i.test(href)) return null;
+  return { label, href };
+}
+
+/** Sanitize a raw shell definition into the storage-boundary shape. Valid
+ *  entries survive, invalid ones are dropped (never-throw), nav pagePaths
+ *  must exist on the blueprint. */
+export function sanitizeShell(raw: unknown, pagePaths: Set<string>): BlueprintShell {
+  const out: BlueprintShell = { brandText: "", nav: [], footer: { columns: [], copyright: "" } };
+  if (!isRecord(raw)) return out;
+  out.brandText = shellText(raw.brandText, 60);
+  const logoUrl = typeof raw.logoUrl === "string" ? raw.logoUrl.trim() : "";
+  if (logoUrl && SHELL_MEDIA_RE.test(logoUrl)) out.logoUrl = logoUrl;
+  const ctaLabel = shellText(raw.ctaLabel, 40);
+  const ctaPagePath = typeof raw.ctaPagePath === "string" ? raw.ctaPagePath.trim() : "";
+  if (ctaLabel && pagePaths.has(ctaPagePath)) {
+    out.ctaLabel = ctaLabel;
+    out.ctaPagePath = ctaPagePath;
+  }
+  if (Array.isArray(raw.nav)) {
+    for (const n of raw.nav) {
+      if (out.nav.length >= 12) break;
+      if (!isRecord(n)) continue;
+      const label = shellText(n.label, 60);
+      const pagePath = typeof n.pagePath === "string" ? n.pagePath.trim() : "";
+      if (!label || !pagePaths.has(pagePath)) continue;
+      out.nav.push({ label, pagePath });
+    }
+  }
+  const footerRaw = isRecord(raw.footer) ? raw.footer : null;
+  if (footerRaw && Array.isArray(footerRaw.columns)) {
+    for (const c of footerRaw.columns) {
+      if (out.footer.columns.length >= 4) break;
+      if (!isRecord(c)) continue;
+      const title = shellText(c.title, 60);
+      if (!title) continue;
+      const links: BlueprintShellFooterLink[] = [];
+      if (Array.isArray(c.links)) {
+        for (const l of c.links) {
+          if (links.length >= 6) break;
+          const link = shellFooterLink(l);
+          if (link) links.push(link);
+        }
+      }
+      out.footer.columns.push({ title, links });
+    }
+  }
+  out.footer.copyright = footerRaw ? shellText(footerRaw.copyright, 120) : "";
+  return out;
+}
+
+/** Derive the default shell from the parent spec (nav/footer/brand already
+ *  sanitized there). Used by deriveBlueprint, by pre-V1 blueprints at serve
+ *  time, and as the dashboard editor's initial state. */
+export function deriveShell(spec: {
+  brand: { name: string; logoRef?: string };
+  nav: { label: string; pageSlug: string }[];
+  footer: { columns: { title: string; links: { label: string; href: string }[] }[]; copyright: string };
+}): BlueprintShell {
+  return {
+    brandText: spec.brand.name,
+    ...(spec.brand.logoRef ? { logoUrl: spec.brand.logoRef } : {}),
+    nav: spec.nav.slice(0, 12).map((n) => ({ label: n.label, pagePath: n.pageSlug })),
+    footer: {
+      columns: spec.footer.columns.slice(0, 4).map((c) => ({
+        title: c.title,
+        links: c.links.slice(0, 6).map((l) => ({ label: l.label, href: l.href })),
+      })),
+      copyright: spec.footer.copyright,
+    },
+  };
+}
+
+/** Serve-time shell resolution: the blueprint's own definition when present
+ *  (V1+ blueprints), else a spec-derived one (pre-V1 sites keep working
+ *  with zero migration). The pagePaths set keeps nav entries honest. */
+export function resolveShell(
+  bp: SiteBlueprint,
+  spec: { brand: { name: string; logoRef?: string }; nav: { label: string; pageSlug: string }[]; footer: { columns: { title: string; links: { label: string; href: string }[] }[]; copyright: string } } | null
+): BlueprintShell {
+  const pagePaths = new Set(bp.pages.map((p) => p.path));
+  if (bp.shell) return sanitizeShell(bp.shell, pagePaths);
+  const derived = spec ? deriveShell(spec) : null;
+  if (derived) {
+    const clean = sanitizeShell(derived, pagePaths);
+    if (clean.nav.length === 0) {
+      // Spec nav may reference pages that were renamed on the blueprint —
+      // fall back to every blueprint page in order.
+      clean.nav = bp.pages.slice(0, 8).map((p) => ({ label: p.navLabel ?? p.title, pagePath: p.path }));
+    }
+    if (!clean.brandText) clean.brandText = bp.pages[0]?.title ?? "Site";
+    return clean;
+  }
+  // No spec either (standalone blueprint): pages-only shell.
+  return {
+    brandText: bp.pages[0]?.title ?? "Site",
+    nav: bp.pages.slice(0, 8).map((p) => ({ label: p.navLabel ?? p.title, pagePath: p.path })),
+    footer: { columns: [], copyright: "" },
+  };
 }
 
 /**
@@ -183,7 +326,7 @@ export function engineFromSpec(spec: SiteSpec): BlueprintEngine {
  */
 export function deriveBlueprint(
   spec: SiteSpec,
-  extras: { engine?: unknown; brief?: unknown; widgets?: unknown } = {}
+  extras: { engine?: unknown; brief?: unknown; widgets?: unknown; shell?: unknown } = {}
 ): SiteBlueprint {
   const engine = BLUEPRINT_ENGINES.includes(extras.engine as BlueprintEngine)
     ? (extras.engine as BlueprintEngine)
@@ -195,6 +338,19 @@ export function deriveBlueprint(
     seo: p.seo,
   }));
   const pagePaths = new Set(pages.map((p) => p.path));
+  // Shared Shell (roadmap V1): the PLAN agent may override the shell
+  // definition (extras.shell); anything missing/invalid falls back to the
+  // spec-derived default so the blueprint ALWAYS carries a usable shell.
+  const shell = extras.shell !== undefined ? sanitizeShell(extras.shell, pagePaths) : deriveShell(spec);
+  if (!shell.brandText) shell.brandText = spec.brand.name;
+  if (shell.nav.length === 0) {
+    shell.nav = pages
+      .slice(0, 8)
+      .map((p) => ({ label: p.navLabel ?? p.title, pagePath: p.path }));
+  }
+  if (!shell.footer.copyright) {
+    shell.footer.copyright = `© ${new Date().getFullYear()} ${spec.brand.name}`;
+  }
   const brief =
     typeof extras.brief === "string" && extras.brief.trim()
       ? extras.brief.trim().slice(0, 2000)
@@ -212,6 +368,7 @@ export function deriveBlueprint(
     },
     pages,
     widgets: sanitizeWidgets(extras.widgets, pagePaths),
+    shell,
     brief,
     contentTypes: spec.contentTypes,
   };
@@ -266,6 +423,7 @@ export function sanitizeBlueprint(raw: unknown): SiteBlueprint | null {
     },
     pages,
     widgets: sanitizeWidgets(raw.widgets, new Set(pages.map((p) => p.path))),
+    ...(isRecord(raw.shell) ? { shell: sanitizeShell(raw.shell, new Set(pages.map((p) => p.path))) } : {}),
     brief: typeof raw.brief === "string" ? raw.brief.slice(0, 2000) : "",
     contentTypes: Array.isArray(raw.contentTypes) ? (raw.contentTypes as SiteSpec["contentTypes"]) : undefined,
   };

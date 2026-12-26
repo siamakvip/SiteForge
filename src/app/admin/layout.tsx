@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requirePageAdmin } from "@/lib/auth";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { SignOutButton } from "@/components/signout-button";
+import { appVersion, commitUrl, gitCommit } from "@/lib/version";
 
 export default async function AdminLayout({
   children,
@@ -30,6 +31,26 @@ export default async function AdminLayout({
           <div className="border-t border-line px-2 pt-3">
             <p className="truncate text-sm font-medium text-white">{admin.name}</p>
             <p className="mt-0.5 truncate text-xs text-slate-500">{admin.email}</p>
+            {/* Build identity: which version/commit this server runs (roadmap V1). */}
+            <div className="mt-2 border-t border-line/60 pt-2">
+              <p className="text-[11px] font-semibold text-slate-400">
+                SiteForge {appVersion()}
+                {gitCommit() ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={commitUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-300"
+                      title="View this commit on GitHub"
+                    >
+                      {gitCommit()}
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            </div>
           </div>
         }
       />

@@ -12,7 +12,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
-import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBlueprint, resolveShell } from "@/modules/ai-gateway/blueprint";
 import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
 import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
@@ -159,6 +159,11 @@ export async function PublicSiteView(input: PublicViewInput) {
           widgets={
             bp
               ? { refs: bp.widgets, locale: bp.locale, publicSlug: input.site.publicSlug ?? undefined, preview: false }
+              : undefined
+          }
+          shell={
+            bp && bundle.engine === "static"
+              ? { shell: resolveShell(bp, sanitizeSpec(input.site.specJson)), locale: bp.locale, currentSlug: slug }
               : undefined
           }
         />

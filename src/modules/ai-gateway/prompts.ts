@@ -347,14 +347,15 @@ DOCUMENT CONTRACT (all required):
   removes any slot you leave unresolved), or pure CSS gradients/SVG inline.
   NO external images, NO external scripts, NO iframes, NO base tag. Inline
   <script> and inline event handlers ARE allowed.
-- Structure the page with semantic HTML (header/main/section/footer, one h1)
-  and make it genuinely beautiful and specific to this business — the brief
-  is your creative direction, not a template. Content locale is mandatory.
-- LOGO: when the brand JSON contains a "logoRef" and the provided media list
-  has the matching URL, render that <img> in the header brand area (height
-  ~32–40px, object-fit contain, alt = brand name) next to the brand name —
-  never draw a different wordmark over it. Without a logoRef use the brand
-  name / initials mark.
+- Structure the page with semantic HTML (main/section, one h1) and make it
+  genuinely beautiful and specific to this business — the brief is your
+  creative direction, not a template. Content locale is mandatory.
+- PLATFORM SHELL: the site-wide header (brand, logo, navigation, CTA) and
+  the site-wide footer (columns, copyright) are rendered by the PLATFORM
+  from the blueprint's shared shell definition. Do NOT render site
+  navigation chrome: no <header> with nav links, no site-wide <footer>.
+  Put your content (hero, sections) directly in the body. In-page elements
+  (a section heading bar, a <footer> inside a blockquote/article) are fine.
 - TRUTH RULES (violations make the page unusable): the copy must describe
   THIS business from the brief/outline. NEVER fabricate performance or scale
   metrics (throughput, latency, uptime %, event rates, p99, GB/s, node/

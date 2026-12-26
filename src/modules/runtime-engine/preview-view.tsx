@@ -7,7 +7,7 @@ import { getSession } from "@/lib/auth";
 import { getLocale } from "@/i18n";
 import { parseSpec } from "@/modules/builder/site-service";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
-import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBlueprint, resolveShell } from "@/modules/ai-gateway/blueprint";
 import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
 import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "./renderer";
@@ -242,7 +242,17 @@ export async function PreviewView({
       (pageSlug === "home" && !bundle.pages.includes("home"));
     if (!pageExistsInBundle) notFound();
     const bp = sanitizeBlueprint(site.blueprintJson);
+    const bundleSlug =
+      activePageSlug === "home" && !bundle.pages.includes("home")
+        ? bundleHomeSlug(bundle)
+        : activePageSlug;
     const accent = bp?.tokens.palette.primary ?? "#6366F1";
+    // Shared Shell (roadmap V1): static-engine bundles get the platform shell
+    // injected at serve time (react pages render their own chrome).
+    const shellCtx =
+      bp && bundle.engine === "static"
+        ? { shell: resolveShell(bp, sanitizeSpec(site.specJson)), locale: bp.locale, currentSlug: bundleSlug }
+        : undefined;
     return (
       <>
         {mockGenerated ? (
@@ -254,9 +264,10 @@ export async function PreviewView({
         ) : null}
         <BundleSiteView
           bundle={bundle}
-          requestedPage={activePageSlug === "home" && !bundle.pages.includes("home") ? bundleHomeSlug(bundle) : activePageSlug}
+          requestedPage={bundleSlug}
           basePath={basePath}
           widgets={bp ? { refs: bp.widgets, locale: bp.locale, preview: true } : undefined}
+          shell={shellCtx}
         />
         {isOwner ? (
           <ChatPanel
