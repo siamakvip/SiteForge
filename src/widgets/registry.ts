@@ -9,6 +9,8 @@ import { contactFormWidget } from "./contact-form/embed";
 import { newsletterFormWidget } from "./newsletter-form/embed";
 import { sliderWidget } from "./slider/embed";
 import { faqAccordionWidget } from "./faq-accordion/embed";
+import { rateTableWidget } from "./rate-table/embed";
+import { statsStripWidget } from "./stats-strip/embed";
 import { describePropsSchema } from "./schema";
 import type { WidgetDef, WidgetRenderCtx } from "./types";
 
@@ -17,6 +19,8 @@ export const WIDGET_REGISTRY: Record<BlueprintWidgetName, WidgetDef> = {
   "newsletter-form": newsletterFormWidget,
   slider: sliderWidget,
   "faq-accordion": faqAccordionWidget,
+  "rate-table": rateTableWidget,
+  "stats-strip": statsStripWidget,
 };
 
 export type { WidgetRenderCtx };
@@ -29,6 +33,8 @@ export const WIDGET_PLAN_PROPS: Record<BlueprintWidgetName, string> = {
   "newsletter-form": describePropsSchema("newsletter-form"),
   slider: describePropsSchema("slider"),
   "faq-accordion": describePropsSchema("faq-accordion"),
+  "rate-table": describePropsSchema("rate-table"),
+  "stats-strip": describePropsSchema("stats-strip"),
 };
 
 /**

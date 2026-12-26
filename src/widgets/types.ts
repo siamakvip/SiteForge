@@ -22,6 +22,11 @@ export type WidgetRenderCtx = {
 export type WidgetDef = {
   name: string;
   label: Record<SiteLocale, string>;
+  /** Registry category (roadmap V5 groundwork): "content" widgets are declared
+   *  per-page by PLAN/build agents; "shell" widgets (V1: shared header/footer/
+   *  nav) will be site-level definitions rendered once per site. Defaults to
+   *  "content"; nothing shell-category exists until the Shared Shell (V1). */
+  category?: "content" | "shell";
   /** Validate + normalize model-supplied props. ALWAYS returns safe props
    *  (invalid values fall back to defaults — never throws). */
   validateProps(raw: unknown): Record<string, unknown>;

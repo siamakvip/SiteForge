@@ -31,8 +31,10 @@ WIDGET RULES (the agent calls widgets, never re-implements them):
 - WidgetName is one of the registry widgets below, referenced ONLY when the
   matching need exists (a contact page → contact-form; a long FAQ page →
   faq-accordion; a hero/gallery showcase → slider; a marketing site →
-  newsletter-form). The build agent places the widget containers; you only
-  declare them here with per-widget props:
+  newsletter-form; a market/exchange-rate site → rate-table with rows
+  prefilled from the brief; a numbers-highlight row → stats-strip using ONLY
+  numbers present in the outline). The build agent places the widget
+  containers; you only declare them here with per-widget props:
 ${WIDGET_PLAN_RULES}
 - pagePath must be the slug of a page in spec.pages. props are plain data.
 

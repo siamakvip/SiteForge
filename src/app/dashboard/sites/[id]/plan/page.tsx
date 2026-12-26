@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
-import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import { sanitizeBlueprint, type BlueprintWidgetName } from "@/modules/ai-gateway/blueprint";
+import { WIDGET_REGISTRY } from "@/widgets/registry";
 import { PlanActions } from "@/components/plan-actions";
 import { formatNumber } from "@/lib/utils";
 import { hexAlpha } from "@/modules/runtime-engine/helpers";
@@ -91,13 +92,10 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
                 <p className="text-xs font-medium text-slate-500">{t("plan.widgets")}</p>
                 <ul className="mt-1.5 flex flex-wrap gap-2">
                   {blueprint.widgets.map((w) => {
-                    // Closed widget list — map to typed translation keys.
-                    const widgetLabel = {
-                      "contact-form": t("plan.widgetNames.contact-form"),
-                      "newsletter-form": t("plan.widgetNames.newsletter-form"),
-                      slider: t("plan.widgetNames.slider"),
-                      "faq-accordion": t("plan.widgetNames.faq-accordion"),
-                    }[w.widget];
+                    // Registry-driven label (V5 rollout) — no hand-maintained map:
+                    // new widgets show up here automatically.
+                    const def = WIDGET_REGISTRY[w.widget as BlueprintWidgetName];
+                    const widgetLabel = def?.label[locale === "fa" ? "fa" : "en"] ?? w.widget;
                     return (
                       <li
                         key={w.id}

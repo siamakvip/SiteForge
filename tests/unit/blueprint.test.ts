@@ -100,6 +100,13 @@ test("sanitizeBlueprint: rejects wrong version, bad engine, missing palette or e
   assert.equal(sanitizeBlueprint({ ...bp, pages: [] }), null);
 });
 
-test("widget whitelist is exactly the four approved v1 widgets", () => {
-  assert.deepEqual([...BLUEPRINT_WIDGETS].sort(), ["contact-form", "faq-accordion", "newsletter-form", "slider"]);
+test("widget whitelist is the v1 library + V5 rollout", () => {
+  assert.deepEqual([...BLUEPRINT_WIDGETS].sort(), [
+    "contact-form",
+    "faq-accordion",
+    "newsletter-form",
+    "rate-table",
+    "slider",
+    "stats-strip",
+  ]);
 });

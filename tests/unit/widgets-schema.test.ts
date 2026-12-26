@@ -68,6 +68,24 @@ function battery(name: BlueprintWidgetName): unknown[] {
         { items: [{ q: 1, a: 2 }] },
         { items: Array.from({ length: 40 }, (_, i) => ({ q: `q${i}`, a: `a${i}` })) },
       ];
+    case "rate-table":
+      return [
+        ...common,
+        { rates: [] },
+        { title: "  BTC/IRR  ", rates: [{ symbol: "BTC", price: "7.2B", change: "+2.4%", note: "tether" }] },
+        { rates: [{ symbol: "", price: "1" }, { symbol: "ETH", price: "" }, { symbol: "ETH", price: "3.1K" }] },
+        { rates: [{ symbol: 9, price: 9, change: null }] },
+        { rates: [{ symbol: "X", price: "1", change: "weird" }, null, 5] },
+        { rates: Array.from({ length: 40 }, (_, i) => ({ symbol: `s${i}`, price: `${i}` })) },
+      ];
+    case "stats-strip":
+      return [
+        ...common,
+        { stats: [] },
+        { stats: [{ value: "12+", label: "Years" }, { value: "5K", label: "Users" }] },
+        { stats: [{ value: "", label: "x" }, { value: "1", label: "" }, { value: "ok", label: "kept" }] },
+        { stats: Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `l${i}` })) },
+      ];
   }
 }
 

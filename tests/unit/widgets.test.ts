@@ -23,8 +23,15 @@ const CTX = {
 
 const slot = (name: string, id: string) => `<div data-sf-widget="${name}" data-sf-widget-id="${id}"></div>`;
 
-test("widgets: registry covers exactly the v1 library, PLAN props keys match", () => {
-  assert.deepEqual(Object.keys(WIDGET_REGISTRY).sort(), ["contact-form", "faq-accordion", "newsletter-form", "slider"]);
+test("widgets: registry covers the v1 library + V5 rollout, PLAN props keys match", () => {
+  assert.deepEqual(Object.keys(WIDGET_REGISTRY).sort(), [
+    "contact-form",
+    "faq-accordion",
+    "newsletter-form",
+    "rate-table",
+    "slider",
+    "stats-strip",
+  ]);
   assert.deepEqual(Object.keys(WIDGET_PLAN_PROPS).sort(), Object.keys(WIDGET_REGISTRY).sort());
 });
 
@@ -81,6 +88,60 @@ test("widgets: faq renders native details/summary, skips empty items", () => {
   assert.match(html, /<details/);
   assert.match(html, /Q\?/);
   assert.equal((html.match(/<details/g) ?? []).length, 1);
+});
+
+test("widgets: rate-table renders rows, escapes props, colors +/- changes, no JS", () => {
+  const html = renderWidget(
+    {
+      id: "w5",
+      widget: "rate-table",
+      pagePath: "home",
+      props: {
+        title: "Market <b>now</b>",
+        rates: [
+          { symbol: "BTC", price: "7.2B", change: "+2.4%", note: "Tether market" },
+          { symbol: "ETH", price: "3.1K", change: "-1.1%" },
+          { symbol: "USDT", price: "104K", change: "flat" },
+          { symbol: "", price: "dropped" },
+          { symbol: "<script>x</script>", price: "1" },
+        ],
+      },
+    },
+    CTX
+  );
+  assert.match(html, /BTC/);
+  assert.match(html, /sfw-up/); // "+2.4%" → bullish class
+  assert.match(html, /sfw-down/); // "-1.1%" → bearish class
+  assert.doesNotMatch(html, /sfw-up[ "]*>\s*<td[^>]*>flat/); // "flat" is neutral
+  assert.doesNotMatch(html, /<script>x<\/script>/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /Market <b>now<\/b>/); // title escaped
+  assert.equal((html.match(/<tr class="sfw-rate/g) ?? []).length, 4); // incomplete row dropped, hostile row kept but escaped
+  assert.doesNotMatch(html, /<script>/); // fully static widget
+});
+
+test("widgets: stats-strip renders value/label pairs, caps at 8, no JS", () => {
+  const html = renderWidget(
+    {
+      id: "w6",
+      widget: "stats-strip",
+      pagePath: "home",
+      props: {
+        stats: [
+          { value: "12+", label: "Years" },
+          { value: "<b>5K</b>", label: "Users" },
+          { value: "", label: "dropped" },
+        ],
+      },
+    },
+    CTX
+  );
+  assert.match(html, /sfw-stat-value/);
+  assert.match(html, /12\+/);
+  assert.doesNotMatch(html, /<b>5K<\/b>/);
+  assert.match(html, /&lt;b&gt;5K&lt;\/b&gt;/);
+  assert.equal((html.match(/data-sf-stat=/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /<script>/);
 });
 
 test("injection: slot → widget, unknown slot neutralized, missing appended", () => {

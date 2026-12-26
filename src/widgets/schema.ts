@@ -105,6 +105,39 @@ export const WIDGET_SCHEMAS: Record<BlueprintWidgetName, WidgetSchema> = {
       }),
     ],
   },
+  "rate-table": {
+    fields: [
+      field({ key: "title", type: "string", maxLength: 120, label: { en: "Title", fa: "عنوان" } }),
+      field({
+        key: "rates",
+        type: "list",
+        maxItems: 30,
+        itemKeep: "all-required",
+        label: { en: "Rate rows", fa: "سطرهای نرخ" },
+        itemFields: [
+          field({ key: "symbol", type: "string", maxLength: 40, required: true, label: { en: "Symbol", fa: "نماد" } }),
+          field({ key: "price", type: "string", maxLength: 40, required: true, label: { en: "Price", fa: "قیمت" } }),
+          field({ key: "change", type: "string", maxLength: 20, label: { en: "Change (+x% / -x%)", fa: "تغییر (+x٪ / -x٪)" } }),
+          field({ key: "note", type: "string", maxLength: 120, label: { en: "Note", fa: "یادداشت" } }),
+        ],
+      }),
+    ],
+  },
+  "stats-strip": {
+    fields: [
+      field({
+        key: "stats",
+        type: "list",
+        maxItems: 8,
+        itemKeep: "all-required",
+        label: { en: "Stats", fa: "آمارها" },
+        itemFields: [
+          field({ key: "value", type: "string", maxLength: 40, required: true, label: { en: "Value", fa: "مقدار" } }),
+          field({ key: "label", type: "string", maxLength: 120, required: true, label: { en: "Label", fa: "برچسب" } }),
+        ],
+      }),
+    ],
+  },
 };
 
 function isRecord(v: unknown): v is Record<string, unknown> {

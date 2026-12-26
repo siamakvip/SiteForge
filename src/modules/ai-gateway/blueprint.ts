@@ -30,13 +30,24 @@ export const BLUEPRINT_VERSION = 1;
 export type BlueprintEngine = "static" | "react";
 export const BLUEPRINT_ENGINES: BlueprintEngine[] = ["static", "react"];
 
-/** Widget library v1 — the four widgets approved by the manager. */
-export type BlueprintWidgetName = "contact-form" | "newsletter-form" | "slider" | "faq-accordion";
+/** Widget library — v1 (4 widgets) + the V5 rollout (rate-table, stats-strip).
+ *  New widgets register in ONE place (widgets/registry.ts + widgets/schema.ts)
+ *  and the PLAN prompt, page prompts, injection, schema validation and the
+ *  dashboard all derive from the registry — no other touchpoints. */
+export type BlueprintWidgetName =
+  | "contact-form"
+  | "newsletter-form"
+  | "slider"
+  | "faq-accordion"
+  | "rate-table"
+  | "stats-strip";
 export const BLUEPRINT_WIDGETS: BlueprintWidgetName[] = [
   "contact-form",
   "newsletter-form",
   "slider",
   "faq-accordion",
+  "rate-table",
+  "stats-strip",
 ];
 
 export type BlueprintTokens = {
