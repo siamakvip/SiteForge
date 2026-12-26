@@ -10,12 +10,15 @@
 
 import type { ChangePlanDiff, ChangePlanOp, SiteSpec, SiteLocale } from "../spec";
 import { hashStr } from "./generate-site-spec";
+import type { RevisionEditorContext } from "@/modules/editor/refs";
 
 const COLOR_POOL = ["#6366F1", "#8B5CF6", "#22D3EE", "#C2410C", "#059669", "#DC2626", "#0D9488", "#7C3AED", "#E11D48", "#D97706"];
 
 type RevisionContext = {
   sectionList?: string;
   recentMessages?: { role: "user" | "assistant"; content: string }[];
+  /** Roadmap V8 — numbered element refs from the Visual Editor. */
+  editorContext?: RevisionEditorContext;
 };
 
 const HERO_HEADLINES: Record<SiteLocale, string[]> = {
@@ -102,10 +105,16 @@ export function planRevision(
   userMessage: string,
   context: RevisionContext = {}
 ): ChangePlanDiff {
-  const msg = userMessage.toLowerCase();
+  const msg = normalizeDigits(userMessage.toLowerCase());
   const seed = hashStr(userMessage);
   const locale: SiteLocale = spec.locale === "fa" ? "fa" : "en";
   const ops: ChangePlanOp[] = [];
+
+  // ---------- Roadmap V8: editor-ref targeting (selection beats keywords) ----------
+  // When the request carries editor refs, the numbered/selected element is the
+  // targeting truth; keyword guessing runs only as a fallback.
+  const editorOps = context.editorContext ? planForEditorTarget(spec, context.editorContext, msg, locale, seed, userMessage) : null;
+  if (editorOps && editorOps.ops.length > 0) return editorOps;
 
   // Follow-up awareness (Phase 1): "shorter/کوتاه‌تر" against the previous
   // rewrite compresses the last assistant-proposed change's target text.
@@ -366,6 +375,9 @@ function opNameEn(op: ChangePlanOp): string {
     case "deletePage": return `delete the page "${String(op.params.pageSlug ?? "")}"`;
     case "moveSection": return `move a section ${op.params.direction === "up" ? "up" : "down"}`;
     case "replaceImage": return "replace an image";
+    case "patchSectionProps": return "patch element props";
+    case "updateShell": return "update the shared header/footer";
+    default: return "apply an edit";
   }
 }
 function opNameFa(op: ChangePlanOp): string {
@@ -379,6 +391,9 @@ function opNameFa(op: ChangePlanOp): string {
     case "deletePage": return `حذف صفحه «${String(op.params.pageSlug ?? "")}»`;
     case "moveSection": return `جابه‌جایی سکشن به ${op.params.direction === "up" ? "بالا" : "پایین"}`;
     case "replaceImage": return "تعویض تصویر";
+    case "patchSectionProps": return "به‌روزرسانی ویژگی‌های عنصر";
+    case "updateShell": return "به‌روزرسانی سربرگ/پاورقی مشترک";
+    default: return "اعمال تغییر";
   }
 }
 
@@ -390,6 +405,198 @@ function wordOverlap(text: string, target: string): number {
     .split(/[\s\-_/]+/)
     .filter((w) => w.length > 1);
   return words.reduce((acc, w) => acc + (text.includes(w) ? 1 : 0), 0);
+}
+
+// ---------- Roadmap V8: editor-ref deterministic planning ----------
+
+const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+function normalizeDigits(text: string): string {
+  return text.replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)));
+}
+
+/** Pull an explicit new value out of the message: «...», "...", «...», '...',
+ *  or a `: value` tail. Deterministic — never invents what it cannot extract. */
+function extractQuoted(msg: string): string | null {
+  const patterns = [
+    /«([^»]{1,300})»/,
+    /"([^"\n]{1,300})"/,
+    /“([^”\n]{1,300})”/,
+    /'([^'\n]{1,300})'/,
+    /[:,：]\s*(.{3,300})$/,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(msg);
+    if (m?.[1]?.trim()) return m[1].trim();
+  }
+  return null;
+}
+
+function parseRefNumFromMessage(msg: string): number | null {
+  const m = /(?:element|المان|عنصر|el|#)\s*#?(\d{1,2})/.exec(msg);
+  if (!m) return null;
+  const n = Number.parseInt(m[1], 10);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function resolveEditorTarget(editor: RevisionEditorContext, msg: string): RevisionEditorContext["refs"][number] | null {
+  const byNum = (n: number) => editor.refs.find((r) => r.num === n) ?? null;
+  const selected = editor.selectionNums.find((n) => byNum(n));
+  if (selected) return byNum(selected);
+  const parsed = parseRefNumFromMessage(msg);
+  if (parsed) return byNum(parsed);
+  return null;
+}
+
+function findSection(spec: SiteSpec, pagePath: string, sectionId?: string) {
+  const page = spec.pages.find((p) => p.slug === pagePath);
+  const section = page?.sections.find((s) => s.id === sectionId);
+  return page && section ? { page, section } : null;
+}
+
+/**
+ * Deterministic planner for an editor-ref target. Returns null when the
+ * message carries no editor ref at all (caller falls back to legacy keyword
+ * planning); returns { ops: [] } semantics only via an empty ops list —
+ * the caller then also falls back.
+ */
+function planForEditorTarget(
+  spec: SiteSpec,
+  editor: RevisionEditorContext,
+  msg: string,
+  locale: SiteLocale,
+  seed: number,
+  rawMessage: string
+): ChangePlanDiff | null {
+  const target = resolveEditorTarget(editor, msg);
+  if (!target) return null;
+
+  const wantsImage = hasAny(msg, ["image", "photo", "picture", "عکس", "تصویر"]);
+  const wantsReplace = hasAny(msg, ["replace", "change", "different", "عوض", "تغییر", "جایگزین"]);
+  const wantsShorter = hasAny(msg, ["shorter", "condense", "کوتاه", "خلاصه"]);
+  const wantsColor = hasAny(msg, ["color", "colour", "palette", "brand color", "رنگ", "پالت"]);
+  const wantsThemeLight = hasAny(msg, ["light theme", "light mode", "روشن", "تم روشن", "سفید"]);
+  const wantsThemeDark = hasAny(msg, ["dark theme", "dark mode", "تیره", "تم تیره", "شبانه"]);
+  // Quoted values come from the RAW message — lowercasing would corrupt them.
+  const quoted = extractQuoted(rawMessage);
+  const propKeyMatch = /field props\.([A-Za-z0-9_]+)/.exec(msg);
+
+  // Whole-site scope wins over the element when the intent is site-wide.
+  if (wantsThemeLight || wantsThemeDark) {
+    return { summary: summaryFor(locale, "setTheme", target.num), ops: [{ type: "setTheme", params: { theme: wantsThemeLight ? "light" : "dark" } }] };
+  }
+  if (wantsColor && (wantsReplace || !quoted)) {
+    return {
+      summary: summaryFor(locale, "setBrandColor", target.num),
+      ops: [{ type: "setBrandColor", params: { primary: COLOR_POOL[seed % COLOR_POOL.length], secondary: COLOR_POOL[(seed >> 3) % COLOR_POOL.length] } }],
+    };
+  }
+
+  // ---- shared chrome scope: the ORIGINAL definition, never one page ----
+  if (target.shellArea === "footer") {
+    const ops: ChangePlanOp[] = [];
+    const current = spec.footer.copyright;
+    if (quoted) ops.push({ type: "updateShell", params: { footer: { copyright: quoted.slice(0, 160) } } });
+    else if (wantsShorter) ops.push({ type: "updateShell", params: { footer: { copyright: current.length > 80 ? `${current.slice(0, 77).trimEnd()}…` : current } } });
+    else ops.push({ type: "updateShell", params: { footer: { copyright: professionalizeText(current, locale, spec.brand.name).slice(0, 160) } } });
+    return { summary: summaryFor(locale, "updateFooter", target.num), ops };
+  }
+  if (target.shellArea === "nav") {
+    const nav = spec.nav.map((n) => ({ label: n.label, pagePath: n.pageSlug }));
+    const ops: ChangePlanOp[] = [];
+    const wantsRemove = hasAny(msg, ["remove", "delete", "حذف", "بردار"]);
+    const wantsAdd = hasAny(msg, ["add", "اضافه", "افزودن"]);
+    if (wantsRemove && nav.length > 1) {
+      const hit = nav.map((n, i) => ({ i, score: wordOverlap(msg, `${n.label} ${n.pagePath}`) })).sort((a, b) => b.score - a.score)[0];
+      if (hit && hit.score > 0) nav.splice(hit.i, 1);
+      else nav.pop();
+    } else if (wantsAdd || wantsRemove) {
+      const label = quoted ?? (locale === "fa" ? "صفحه تازه" : "New page");
+      const base = safeSlugOf(label);
+      if (!nav.some((n) => n.pagePath === base)) nav.push({ label: label.slice(0, 60), pagePath: base });
+    } else if (quoted) {
+      // Rename the first nav entry to the quoted label (deterministic choice).
+      if (nav.length > 0) nav[0] = { ...nav[0], label: quoted.slice(0, 60) };
+    }
+    if (nav.length > 0) {
+      ops.push({ type: "updateShell", params: { nav } });
+      return { summary: summaryFor(locale, "updateNav", target.num), ops };
+    }
+    return null;
+  }
+
+  // ---- element scope: a real section on a real page ----
+  const found = findSection(spec, editor.pagePath, target.sectionId);
+  if (!found) return null;
+  const { page, section } = found;
+
+  if (wantsImage && wantsReplace) {
+    const query = locale === "fa" ? "تصویر تازه و مرتبط با کسب‌وکار" : "fresh on-topic business photo";
+    return { summary: summaryFor(locale, "replaceImage", target.num), ops: [{ type: "replaceImage", params: { pageSlug: page.slug, sectionId: section.id, imageQuery: query } }] };
+  }
+
+  if (wantsShorter && Array.isArray(section.props.body)) {
+    const body = professionalizeBody(section.props.body, locale, spec.brand.name)
+      .map((p) => (p.length > 180 ? `${p.slice(0, 177).trimEnd()}…` : p))
+      .slice(0, 2);
+    return { summary: summaryFor(locale, "rewriteSectionText", target.num), ops: [{ type: "rewriteSectionText", params: { pageSlug: page.slug, sectionId: section.id, body } }] };
+  }
+
+  // Explicit prop patch ("set the title of element 2 to «...»") — the task
+  // message carries `field props.x` when the user edited a bound element.
+  const patchProps: Record<string, unknown> = {};
+  const wantsTitle = hasAny(msg, ["title", "headline", "تیتر", "عنوان"]);
+  const wantsSubtitle = hasAny(msg, ["subtitle", "description", "زیرعنوان", "توضیح"]);
+  if (quoted && propKeyMatch) {
+    patchProps[propKeyMatch[1]] = quoted.slice(0, 400);
+  } else if (quoted && wantsTitle) {
+    patchProps.title = quoted.slice(0, 120);
+  } else if (quoted && wantsSubtitle) {
+    patchProps.subtitle = quoted.slice(0, 300);
+  } else if (wantsTitle && !quoted) {
+    patchProps.title = HERO_HEADLINES[locale][seed % HERO_HEADLINES[locale].length];
+  } else if (!quoted && !wantsImage) {
+    // Plain "rewrite/improve element N" — professionalize the CURRENT copy.
+    if (typeof section.props.title === "string" && section.props.title.trim()) {
+      patchProps.title = professionalizeText(section.props.title, locale, spec.brand.name);
+    } else if (Array.isArray(section.props.body) && section.props.body.length > 0) {
+      return {
+        summary: summaryFor(locale, "rewriteSectionText", target.num),
+        ops: [{ type: "rewriteSectionText", params: { pageSlug: page.slug, sectionId: section.id, body: professionalizeBody(section.props.body, locale, spec.brand.name) } }],
+      };
+    }
+  }
+  if (Object.keys(patchProps).length > 0) {
+    return {
+      summary: summaryFor(locale, "patchSectionProps", target.num),
+      ops: [{ type: "patchSectionProps", params: { pageSlug: page.slug, sectionId: section.id, props: patchProps } }],
+    };
+  }
+  return null;
+}
+
+function safeSlugOf(label: string): string {
+  return (
+    label
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 60) || "page"
+  );
+}
+
+function summaryFor(locale: SiteLocale, kind: string, num: number): string {
+  const names: Record<string, { en: string; fa: string }> = {
+    setTheme: { en: `switch the theme`, fa: "تغییر تم سایت" },
+    setBrandColor: { en: `update the brand palette`, fa: "به‌روزرسانی پالت برند" },
+    updateFooter: { en: `update the shared footer (#${num})`, fa: `به‌روزرسانی پاورقی مشترک (#${num})` },
+    updateNav: { en: `update the shared header nav (#${num})`, fa: `به‌روزرسانی منوی سربرگ مشترک (#${num})` },
+    replaceImage: { en: `replace the image of element #${num}`, fa: `تعویض تصویر عنصر #${num}` },
+    rewriteSectionText: { en: `rewrite the copy of element #${num}`, fa: `بازنویسی متن عنصر #${num}` },
+    patchSectionProps: { en: `update element #${num}`, fa: `به‌روزرسانی عنصر #${num}` },
+  };
+  const n = names[kind] ?? { en: "apply the edit", fa: "اعمال تغییر" };
+  return locale === "fa" ? `بر اساس انتخاب شما، ${n.fa} انجام می‌شود.` : `Based on your selection, I will ${n.en}.`;
 }
 
 // Locate a section by its TYPE or id appearing in the message ("move the faq

@@ -39,10 +39,17 @@ export default async function EditorPage({ params }: { params: Promise<{ id: str
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-white sm:text-3xl">
             <MousePointerClick className="h-6 w-6 text-indigo-300" />
-            {t("sec.title")} — {site.name}
+            {t("sec.titleStructured")} — {site.name}
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-slate-400">{t("sec.subtitle")}</p>
         </div>
+        <Link
+          href={`/editor/${site.ownerId}/${site.slug}`}
+          className="btn-grad inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"
+        >
+          <MousePointerClick className="h-4 w-4" />
+          {t("ve.editInEditor")}
+        </Link>
         <Link
           href={`/dashboard/sites/${site.id}/content`}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white/[0.02] px-4 text-sm text-slate-200 hover:bg-white/[0.06]"

@@ -157,7 +157,14 @@ export type ChangePlanOpType =
   // Phase 5 (roadmap: function-calling for the chat agent):
   | "deletePage"
   | "moveSection"
-  | "replaceImage";
+  | "replaceImage"
+  // Visual Editor (roadmap V8): element-level + shared-component scope.
+  //   patchSectionProps — merge a partial prop object into ONE section
+  //     (schema-clamped), driven by an editor selection ref (sectionId).
+  //   updateShell — edit the SHARED chrome (nav/footer/brand text) so the
+  //     change lands in the original definition, not just the current page.
+  | "patchSectionProps"
+  | "updateShell";
 
 export type ChangePlanOp = {
   type: ChangePlanOpType;
@@ -179,6 +186,8 @@ export const OP_TYPES: ChangePlanOpType[] = [
   "deletePage",
   "moveSection",
   "replaceImage",
+  "patchSectionProps",
+  "updateShell",
 ];
 
 export const SECTION_TYPES: SiteSpecSectionType[] = [

@@ -28,6 +28,7 @@ import { estimateTokens, sanitizeDiff, sanitizeSpec } from "./spec";
 import type { ChangePlanDiff, SiteSpec } from "./spec";
 import { defaultWidgets, deriveBlueprint, engineFromSpec, type SiteBlueprint } from "./blueprint";
 import { PLAN_SYSTEM, planUserPrompt, REVISION_SYSTEM, revisionUserPrompt, EXTEND_SYSTEM, extendUserPrompt, BUILD_SYSTEM, BUILD_PAGE_SYSTEM, type RevisionChatMessage } from "./prompts";
+import type { RevisionEditorContext } from "@/modules/editor/refs";
 import { generateSiteSpec, type Intake } from "./mock/generate-site-spec";
 import { planRevision } from "./mock/plan-revision";
 import { planContentType } from "./mock/plan-content-type";
@@ -271,9 +272,9 @@ function callMock(args: ChatArgs): ChatResult {
       break;
     }
     case "chat": {
-      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string; recentMessages?: { role: "user" | "assistant"; content: string }[] } | undefined;
+      const payload = args.mockInput as { spec: SiteSpec; userMessage: string; sectionList: string; recentMessages?: { role: "user" | "assistant"; content: string }[]; editorContext?: RevisionEditorContext } | undefined;
       if (!payload?.spec) throw new Error("Mock chat call requires mockInput.spec");
-      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList, recentMessages: payload.recentMessages });
+      const diff = planRevision(payload.spec, payload.userMessage, { sectionList: payload.sectionList, recentMessages: payload.recentMessages, editorContext: payload.editorContext });
       text = JSON.stringify(diff);
       break;
     }
@@ -524,7 +525,8 @@ export async function gatewayRevision(
   userMessage: string,
   sectionList: string,
   recentMessages: RevisionChatMessage[] = [],
-  jobId?: string
+  jobId?: string,
+  editorContext?: RevisionEditorContext
 ): Promise<ChangePlanDiff> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
@@ -538,7 +540,7 @@ export async function gatewayRevision(
         maxTokens: effectiveMaxTokens(settings!.aiMaxTokensPerJob, "diff"),
         messages: [
           { role: "system", content: REVISION_SYSTEM },
-          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList, recentMessages) },
+          { role: "user", content: revisionUserPrompt(spec, userMessage, sectionList, recentMessages, editorContext) },
         ],
       },
       (parsed) => sanitizeDiff(parsed)
@@ -551,7 +553,7 @@ export async function gatewayRevision(
     purpose: "chat",
     jobId,
     messages: [{ role: "user", content: userMessage }],
-    mockInput: { spec, userMessage, sectionList, recentMessages },
+    mockInput: { spec, userMessage, sectionList, recentMessages, editorContext },
     forceMock: true,
   });
   const parsed = extractJson(result.text);

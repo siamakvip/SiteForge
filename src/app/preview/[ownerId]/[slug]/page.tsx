@@ -31,5 +31,6 @@ export default async function PreviewHomePage({
   const { ownerId, slug } = await params;
   const sp = await searchParams;
   const previewKey = typeof sp.key === "string" ? sp.key : undefined;
-  return <PreviewView ownerId={ownerId} slug={slug} pageSlug="home" previewKey={previewKey} />;
+  const sfedit = sp.sfedit === "1";
+  return <PreviewView ownerId={ownerId} slug={slug} pageSlug="home" previewKey={previewKey} sfedit={sfedit} />;
 }

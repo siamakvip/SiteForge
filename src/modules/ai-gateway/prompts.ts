@@ -3,6 +3,8 @@
 
 import type { SiteSpec } from "./spec";
 import { WIDGET_PLAN_PROPS, WIDGET_REGISTRY } from "@/widgets/registry";
+import type { RevisionEditorContext } from "@/modules/editor/refs";
+import { summarizeRefsForPrompt } from "@/modules/editor/refs";
 
 // Widget rules in the PLAN prompt are GENERATED from the widget registry
 // (single source of truth — no hand-maintained copies that drift).
@@ -185,6 +187,8 @@ Op is one of:
 { "type": "deletePage", "params": { "pageSlug": string } }
 { "type": "moveSection", "params": { "pageSlug": string, "sectionId": string, "direction": "up" | "down" } }
 { "type": "replaceImage", "params": { "pageSlug": string, "sectionId": string, "imageQuery": string (2–6 words describing the NEW visual, in the site locale), "itemIndex"?: number (only for a gallery/content-list item) } }
+{ "type": "patchSectionProps", "params": { "pageSlug": string, "sectionId": string, "props": object (partial prop patch for that ONE section) } }
+{ "type": "updateShell", "params": { "brandText"?: string, "ctaLabel"?: string, "ctaPagePath"?: string, "nav"?: [{ "label": string, "pagePath": string }], "footer"?: { "copyright"?: string, "columns"?: [{ "title": string, "links": [{ "label": string, "href": string }] }] } } }
 Never invent ops outside this list. Keep copy in the site's locale — EVERY
 string you emit (section text, navLabel, content-type and field labels,
 widget prop text) must be in that locale; translate from the user's message
@@ -194,6 +198,17 @@ GUARDS: deletePage is refused on the last remaining page; moveSection moves a
 section one position up/down within its page; replaceImage must never emit an
 external URL — only the imageQuery hint (the platform's image pipeline uses it).
 
+SCOPE RULES (decide HOW WIDE the change must be):
+- One text/field of one element → patchSectionProps or rewriteSectionText
+  with the exact sectionId from the numbered element list.
+- Structure of one page (add/move/remove/retitle a section) → the page-level
+  ops, always with pageSlug + sectionId.
+- SHARED chrome — header nav, footer, brand text, header CTA — is rendered
+  from ONE shared definition: target it with updateShell so the change lands
+  in the original definition and appears on EVERY page. NEVER rewrite the
+  nav/footer per page.
+- Whole-site look (palette, theme) → setBrandColor / setTheme.
+
 AWARENESS RULES (you CAN see the site content — use it):
 - rewriteSectionText targets are real sections with real current text shown in
   the user message. Your rewrite must IMPROVE THE EXISTING TEXT: keep its
@@ -202,7 +217,11 @@ AWARENESS RULES (you CAN see the site content — use it):
 - Only reference sectionIds/pageSlugs that exist in the provided content
   digest; invented ids will be rejected at apply time.
 - Consider the recent conversation — follow-ups like "also make it shorter"
-  refer to the previous edit.`;
+  refer to the previous edit.
+- When an EDITOR CONTEXT block with a numbered element list is present, use
+  it as the targeting truth: numbers map to real sectionIds/widget ids, and
+  elements marked [SELECTED] are what the user pointed at on the live page
+  (selection beats keyword guessing when both exist).`;
 
 export type RevisionChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -266,12 +285,25 @@ export function revisionUserPrompt(
   spec: SiteSpec,
   userMessage: string,
   _sectionList: string,
-  recentMessages: RevisionChatMessage[] = []
+  recentMessages: RevisionChatMessage[] = [],
+  editorContext?: RevisionEditorContext
 ): string {
+  // Roadmap V8: when the request comes from the Visual Editor, the numbered
+  // element list of the CURRENT page (with the user's selection marked) is
+  // the targeting truth — prepended right before the request.
+  const editorBlock = editorContext && editorContext.refs.length > 0
+    ? [
+        "",
+        `EDITOR CONTEXT — current page: ${editorContext.pagePath}`,
+        "Numbered elements (num → kind, real ids, label):",
+        summarizeRefsForPrompt(editorContext.refs, editorContext.selectionNums).slice(0, 2400),
+        "",
+      ].join("\n")
+    : "";
   return [
     "CURRENT SITE CONTENT (truth — rewrite from this, do not invent):",
     buildSiteContentDigest(spec),
-    "",
+    editorBlock,
     `Site locale: ${spec.locale}`,
     recentMessagesBlock(recentMessages),
     `User request: ${userMessage}`,

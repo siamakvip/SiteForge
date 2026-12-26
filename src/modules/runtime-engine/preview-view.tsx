@@ -13,8 +13,11 @@ import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "./renderer";
 import { ChatPanel } from "@/components/chat-panel";
 import { RetryBuildButton } from "@/components/retry-build-button";
+import { bridgeScriptHtml, bridgeConfigFor } from "@/modules/editor/bridge";
+import { en as dictEn } from "@/i18n/en";
+import { fa as dictFa } from "@/i18n/fa";
 import { hexAlpha } from "./helpers";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, PenLine } from "lucide-react";
 
 export type PreviewSiteLoad = {
   site: NonNullable<Awaited<ReturnType<typeof db.site.findUnique>>>;
@@ -125,16 +128,33 @@ function decodeParam(v: string): string {
   }
 }
 
+/** Owner-only floating entry into the preview Visual Editor (roadmap V8). */
+function EditInEditorButton({ ownerId, slug, pageSlug, label, accent }: { ownerId: string; slug: string; pageSlug: string; label: string; accent: string }) {
+  return (
+    <a
+      href={`/editor/${ownerId}/${slug}?page=${encodeURIComponent(pageSlug)}`}
+      className="fixed bottom-5 start-5 z-[80] inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-2xl"
+      style={{ background: accent }}
+    >
+      <PenLine className="h-4 w-4" />
+      {label}
+    </a>
+  );
+}
+
 export async function PreviewView({
   ownerId,
   slug,
   pageSlug,
   previewKey,
+  sfedit,
 }: {
   ownerId: string;
   slug: string;
   pageSlug: string;
   previewKey?: string;
+  /** Roadmap V8: ?sfedit=1 arms the editor bridge (owner sessions only). */
+  sfedit?: boolean;
 }) {
   const siteSlug = decodeParam(slug);
   const session = await getSession();
@@ -253,6 +273,10 @@ export async function PreviewView({
       bp && bundle.engine === "static"
         ? { shell: resolveShell(bp, sanitizeSpec(site.specJson)), locale: bp.locale, currentSlug: bundleSlug }
         : undefined;
+    // Roadmap V8: the editor iframe arms the selection bridge for OWNER
+    // sessions only — public surfaces never serve the script.
+    const armBridge = sfedit === true && isOwner;
+    const t = (key: keyof typeof dictEn) => (uiLocale === "fa" ? dictFa[key] : dictEn[key]) as string;
     return (
       <>
         {mockGenerated ? (
@@ -269,7 +293,16 @@ export async function PreviewView({
           widgets={bp ? { refs: bp.widgets, locale: bp.locale, preview: true } : undefined}
           shell={shellCtx}
         />
-        {isOwner ? (
+        {armBridge ? (
+          <script dangerouslySetInnerHTML={{ __html: bridgeScriptHtml(bridgeConfigFor(activePageSlug, uiLocale, {
+            markerPlaceholder: t("ve.markerPlaceholder"),
+            markerSave: t("common.save"),
+            markerCancel: t("common.cancel"),
+            selected: t("ve.selectedElement"),
+          })) }} />
+        ) : null}
+        {isOwner && !armBridge ? <EditInEditorButton ownerId={ownerId} slug={slug} pageSlug={activePageSlug} label={t("ve.editInEditor")} accent={accent} /> : null}
+        {isOwner && !armBridge ? (
           <ChatPanel
             siteId={site.id}
             locale={uiLocale}
@@ -306,6 +339,7 @@ export async function PreviewView({
         </div>
       ) : null}
       <SiteRenderer spec={spec} activeSlug={activePageSlug} basePath={basePath} />
+      {isOwner ? <EditInEditorButton ownerId={ownerId} slug={slug} pageSlug={activePageSlug} label={uiLocale === "fa" ? dictFa["ve.editInEditor"] as string : dictEn["ve.editInEditor"] as string} accent={spec.brand.colors.primary} /> : null}
       {isOwner ? (
         <ChatPanel
           siteId={site.id}

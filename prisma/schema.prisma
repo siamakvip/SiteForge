@@ -207,6 +207,11 @@ model Site {
   bundleJson   Json?
   // Original wizard intake JSON (used for plan regeneration)
   intakeJson   Json?
+  // Visual Editor task queue (roadmap V8): ordered list of EditorTask objects
+  // (see modules/editor/tasks.ts). The editor collects user requests here;
+  // nothing executes until the owner approves the batch. Site-scoped JSON —
+  // single-owner editing, order = array index.
+  editorTasksJson Json?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 

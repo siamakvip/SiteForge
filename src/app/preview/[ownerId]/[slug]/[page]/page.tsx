@@ -31,5 +31,8 @@ export default async function PreviewSubPage({
   const { ownerId, slug, page } = await params;
   const sp = await searchParams;
   const previewKey = typeof sp.key === "string" ? sp.key : undefined;
-  return <PreviewView ownerId={ownerId} slug={slug} pageSlug={page} previewKey={previewKey} />;
+  // Roadmap V8: the editor iframe arms the selection bridge via ?sfedit=1 —
+  // PreviewView enforces the owner check, public renders are untouched.
+  const sfedit = sp.sfedit === "1";
+  return <PreviewView ownerId={ownerId} slug={slug} pageSlug={page} previewKey={previewKey} sfedit={sfedit} />;
 }

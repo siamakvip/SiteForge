@@ -39,11 +39,18 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
           <p className="mt-1.5 text-sm text-slate-400">{t("cm.subtitle")}</p>
         </div>
         <Link
-          href={`/dashboard/sites/${site.id}/editor`}
+          href={`/editor/${site.ownerId}/${site.slug}`}
           className="btn-grad inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"
         >
           <MousePointerClick className="h-4 w-4" />
-          {t("sec.title")}
+          {t("ve.editInEditor")}
+        </Link>
+        <Link
+          href={`/dashboard/sites/${site.id}/editor`}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white/[0.02] px-4 text-sm text-slate-200 hover:bg-white/[0.06]"
+        >
+          <Layers className="h-4 w-4" />
+          {t("sec.titleStructured")}
         </Link>
         <Link
           href={`/dashboard/sites/${site.id}/widgets`}

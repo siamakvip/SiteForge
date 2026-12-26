@@ -12,7 +12,9 @@ import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { applyOps, type ApplyOpsReport } from "@/modules/builder/diff";
 import { commitSpec } from "@/modules/builder/versioning";
 import { runImagePipeline } from "@/modules/media/pipeline";
-import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp } from "@/modules/ai-gateway/spec";
+import { sanitizeSpec, safeSlug, type SiteSpec, type SiteSpecContentType, type ChangePlanOp, type ChangePlanDiff } from "@/modules/ai-gateway/spec";
+import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import type { RevisionEditorContext } from "@/modules/editor/refs";
 import { assertJobStartAllowed } from "@/modules/ai-gateway/quota";
 import { getEffectiveLimits } from "@/modules/billing/billing-service";
 import { ensureBrandLogoAsset } from "@/modules/builder/brand-assets";
@@ -135,7 +137,8 @@ export async function getStoredIntake(siteId: string, user: { id: string; role: 
 export async function createRevisionPlan(
   siteId: string,
   user: { id: string; role: string },
-  message: string
+  message: string,
+  editorContext?: RevisionEditorContext
 ) {
   const site = await getSiteForOwnerOrAdmin(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
@@ -166,7 +169,7 @@ export async function createRevisionPlan(
       content: m.content,
     }));
 
-  const diff = await gatewayRevision(user.id, siteId, spec, message, sectionList, recentMessages);
+  const diff = await gatewayRevision(user.id, siteId, spec, message, sectionList, recentMessages, undefined, editorContext);
 
   await db.message.create({ data: { siteId, role: "user", content: message } });
   await db.message.create({ data: { siteId, role: "assistant", content: diff.summary } });
@@ -201,7 +204,11 @@ export async function createExtensionPlan(
   return plan;
 }
 
-export async function applyChangePlan(planId: string, user: { id: string; role: string }): Promise<ApplyOpsReport> {
+export async function applyChangePlan(
+  planId: string,
+  user: { id: string; role: string },
+  opts: { deferBuild?: boolean } = {}
+): Promise<ApplyOpsReport> {
   const plan = await db.changePlan.findUnique({ where: { id: planId }, include: { site: true } });
   if (!plan) throw new Error("PLAN_NOT_FOUND");
   const site = await getSiteForOwnerOrAdmin(plan.siteId, user);
@@ -228,7 +235,7 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
     throw new Error("INVALID_DIFF");
   }
 
-  const report = applyOps(spec, ops as ChangePlanOp[]);
+  const report = applyOps(spec, ops as ChangePlanOp[], sanitizeBlueprint(site.blueprintJson));
 
   // Phase 5 (replaceImage op): when a chat edit swapped an imageQuery, the
   // cleared slot is refilled by the image pipeline in the background — the
@@ -238,12 +245,18 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
 
   // Atomic apply: version (CHAT_APPLY) + spec swap + plan status in one tx.
   // The pre-apply spec is already in the ledger, so nothing can be lost.
+  // Roadmap V8: an updateShell op ALSO rewrites the blueprint's shared shell
+  // definition — persisted in the SAME commit (blueprint opt).
   await db.$transaction(async (tx) => {
     await commitSpec(
       plan.siteId,
       report.spec,
       "CHAT_APPLY",
-      { label: plan.summary.slice(0, 140), changePlanId: planId },
+      {
+        label: plan.summary.slice(0, 140),
+        changePlanId: planId,
+        ...(report.blueprint ? { blueprint: report.blueprint } : {}),
+      },
       tx
     );
     await tx.changePlan.update({ where: { id: planId }, data: { status: "APPLIED" } });
@@ -258,6 +271,9 @@ export async function applyChangePlan(planId: string, user: { id: string; role: 
   // the live site (production incident 2026-12-26: rewrites were invisible
   // on bundled sites; the legacy spec renderer had masked this). The rebuild
   // runs through the normal queue (sanitize + VERIFY gate included).
+  // Roadmap V8: the editor task runner defers this per-plan rebuild and
+  // materializes ONE rebuild after the whole batch settles.
+  if (opts.deferBuild) return report;
   try {
     const siteRow = await db.site.findUnique({
       where: { id: plan.siteId },
