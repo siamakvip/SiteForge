@@ -27,7 +27,13 @@ export type BridgeConfig = {
 
 export function bridgeScriptHtml(config: BridgeConfig): string {
   const cfg = JSON.stringify(config).replace(/</g, "\\u003c");
-  return `<script>(function(){"use strict";
+  // PURE JS ONLY — the injection point renders <script dangerouslySetInnerHTML>
+  // and innerHTML must NOT contain the <script> wrapper itself (a literal
+  // "<script>" inside the element body is a SyntaxError and the whole bridge
+  // silently never runs — the exact bug that killed every bundle-mode
+  // selection). `\u003c`-escaping keeps `</script>`-style breakouts impossible
+  // even inside the JS body.
+  return `(function(){"use strict";
 var CONFIG=${cfg};
 var MODE="select";
 var hoverEl=null,selectedEl=null,overlay=null,outline=null,ring=null,pins=[],pinSeq=0;
@@ -164,7 +170,7 @@ window.addEventListener("message",function(ev){
 });
 
 post({type:"sf:ready"});
-})();<\/script>`;
+})();`;
 }
 
 /** Wrapper the PreviewView renders around the bridge script. Labels are

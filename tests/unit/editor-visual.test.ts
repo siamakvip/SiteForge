@@ -168,10 +168,16 @@ test("bridge script: owner-only payload is breakout-safe and mode-aware", () => 
     selected: "انتخاب",
   });
   const html = bridgeScriptHtml(cfg);
-  // The ONLY closing script tag is the escaped final one — the hostile label
-  // cannot break out of the script context.
+  // PURE JS: no <script> wrapper inside the payload — the injection point
+  // renders <script dangerouslySetInnerHTML>, so a literal "<script>" in the
+  // body is a SyntaxError that silently kills the whole bridge (the actual
+  // production bug behind "bundle selections never work").
+  assert.ok(!html.includes("</script>"), "bridge payload must not contain </script>");
+  assert.ok(!html.trimStart().startsWith("<script>"));
+  assert.ok(html.trimStart().startsWith("(function"));
+  assert.ok(html.trimEnd().endsWith("})();"));
+  // The hostile label cannot break out of the script context.
   assert.ok(!html.includes("</script><script>"));
-  assert.ok(html.endsWith("</script>"));
   assert.ok(html.includes("sf:mode"));
   assert.ok(html.includes("sf:select"));
   assert.ok(html.includes("sf:marker"));
