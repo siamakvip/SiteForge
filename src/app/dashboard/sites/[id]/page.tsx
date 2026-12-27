@@ -19,6 +19,9 @@ export default async function SiteWorkspaceRoot({ params }: { params: Promise<{ 
       redirect(`/dashboard/sites/${site.id}/content`);
       break;
     case "PLANNING":
+    // DRAFT = the plan never finished (restored-from-trash legacy) — the
+    // planning surface is the recovery path, never a bare 404.
+    case "DRAFT":
       redirect(`/dashboard/sites/${site.id}/planning`);
       break;
     case "BUILDING":
@@ -26,6 +29,8 @@ export default async function SiteWorkspaceRoot({ params }: { params: Promise<{ 
       redirect(`/dashboard/sites/${site.id}/building`);
       break;
     default:
-      notFound();
+      // Unknown status should never strand the user on a 404 — fall back to
+      // the sites list (the drill-down panel is right there in the sidebar).
+      redirect("/dashboard/sites");
   }
 }

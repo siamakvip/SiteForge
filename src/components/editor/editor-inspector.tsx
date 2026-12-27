@@ -7,13 +7,14 @@
 // definition, not the current page).
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, ChevronDown, ChevronUp, ExternalLink, Save, Trash2 } from "lucide-react";
 import { makeT, makeTf } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { FieldEditor, type CatalogFieldUI } from "@/components/schema-fields";
+import { cn } from "@/lib/utils";
 import type { SectionCatalogEntry } from "@/sections/schema";
 import type { BlueprintShell } from "@/modules/ai-gateway/blueprint";
 import type { SfRef } from "@/modules/editor/refs";
@@ -28,6 +29,7 @@ export function EditorInspector({
   shell,
   shellPages,
   widgetLink,
+  focusProp,
   onPickMedia,
   onSectionProps,
   onSectionVariant,
@@ -43,6 +45,9 @@ export function EditorInspector({
   shell: BlueprintShell | null;
   shellPages: { path: string; title: string }[];
   widgetLink: string;
+  /** Top-level prop field to scroll to + highlight (double-click in the
+   *  manual edit mode opens the rail on the owning field). */
+  focusProp?: string | null;
   onPickMedia: (set: (v: string) => void) => void;
   onSectionProps: (sectionId: string, key: string, value: unknown) => void;
   onSectionVariant: (sectionId: string, variant: string) => void;
@@ -55,7 +60,21 @@ export function EditorInspector({
   const { toast } = useToast();
   const [shellDraft, setShellDraft] = useState<BlueprintShell | null>(shell);
   const [savingShell, setSavingShell] = useState(false);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const fa = locale === "fa";
+
+  // Double-click on the canvas → the owning field scrolls into view and
+  // pulses, so the user SEES which field the clicked text maps to.
+  useEffect(() => {
+    if (!focusProp) return;
+    const node = fieldsRef.current?.querySelector<HTMLElement>(`[data-field-key="${CSS.escape(focusProp)}"]`);
+    if (!node) return;
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    setHighlightKey(focusProp);
+    const timer = setTimeout(() => setHighlightKey(null), 2400);
+    return () => clearTimeout(timer);
+  }, [focusProp, section?.id]);
 
   useEffect(() => {
     setShellDraft(shell);
@@ -112,8 +131,7 @@ export function EditorInspector({
     return (
       <div className="space-y-3 p-4">
         <p className="text-xs font-semibold text-slate-200">{selection.label}</p>
-        <p className="text-[11px] leading-relaxed text-slate-400">{t("ve.regionNote")}</p>
-        <p className="rounded-xl border border-line bg-white/[0.02] p-3 text-[11px] leading-relaxed text-slate-400">{t("ve.chatHint")}</p>
+        <p className="text-[11px] leading-relaxed text-slate-400">{t("ve.regionManualNote")}</p>
       </div>
     );
   }
@@ -269,16 +287,26 @@ export function EditorInspector({
         </div>
       ) : null}
 
-      {catalogEntry.fields.map((field) => (
-        <FieldEditor
-          key={field.key}
-          field={field as CatalogFieldUI}
-          value={section.props[field.key]}
-          locale={locale}
-          onPickMedia={onPickMedia}
-          onChange={(v) => onSectionProps(section.id, field.key, v)}
-        />
-      ))}
+      <div ref={fieldsRef} className="space-y-3">
+        {catalogEntry.fields.map((field) => (
+          <div
+            key={field.key}
+            data-field-key={field.key}
+            className={cn(
+              "rounded-xl transition-shadow duration-300",
+              highlightKey === field.key ? "ring-2 ring-indigo-400 ring-offset-2 ring-offset-[#0b0f19]" : ""
+            )}
+          >
+            <FieldEditor
+              field={field as CatalogFieldUI}
+              value={section.props[field.key]}
+              locale={locale}
+              onPickMedia={onPickMedia}
+              onChange={(v) => onSectionProps(section.id, field.key, v)}
+            />
+          </div>
+        ))}
+      </div>
       <p className="text-[10px] text-slate-600">{tf("ve.pageChip", { page: selection.pagePath })}</p>
     </div>
   );

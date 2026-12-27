@@ -2,9 +2,10 @@
 
 // Task queue rail (roadmap V8): the review surface. Requests land here and
 // WAIT — the user can edit, reorder, delete, then approve the batch with one
-// command. Execution loops the run endpoint one task per request (live
-// progress, no long-running HTTP), and offers "Undo batch" via a ledger
-// version restore afterwards.
+// command. THE RUN LOOP LIVES IN THE SHELL (preview-editor): the rail only
+// renders state and receives `running` + `onRun`, so both the AI-chat chip
+// and this rail trigger the SAME execution. After the run, "Undo batch" is
+// offered via a ledger version restore.
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, Play, RotateCcw, Trash2, X } from "lucide-react";
@@ -22,10 +23,9 @@ export function EditorTasks({
   buildQueuedNote,
   canUndoBatch,
   preBatchVersion,
+  running,
+  onRun,
   onTasksChanged,
-  onRunStarted,
-  onTaskApplied,
-  onRunFinished,
   onUndoBatch,
   onDiscardPendingPlan,
 }: {
@@ -36,10 +36,11 @@ export function EditorTasks({
   buildQueuedNote: boolean;
   canUndoBatch: boolean;
   preBatchVersion: number | null;
+  /** True while the shell's run loop is in flight (blocks mutations). */
+  running: boolean;
+  /** Start/continue the batch run (shell-owned loop). */
+  onRun: () => void | Promise<void>;
   onTasksChanged: (tasks: EditorTask[]) => void;
-  onRunStarted: () => void | Promise<void>;
-  onTaskApplied: () => void;
-  onRunFinished: (buildQueued: boolean) => void;
   onUndoBatch: () => void;
   onDiscardPendingPlan: () => void;
 }) {
@@ -48,38 +49,9 @@ export function EditorTasks({
   const { toast } = useToast();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const queued = tasks.filter((task) => task.status === "QUEUED");
   const finished = tasks.filter((task) => task.status === "DONE" || task.status === "FAILED" || task.status === "CANCELLED");
-
-  async function runQueue() {
-    if (busy || queued.length === 0 || hasPendingPlan) return;
-    setBusy(true);
-    await onRunStarted();
-    try {
-      for (let i = 0; i < 40; i++) {
-        const res = await fetch(`/api/sites/${siteId}/editor-tasks/run`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ locale }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { ran?: EditorTask; remaining?: number; tasks?: EditorTask[]; buildQueued?: boolean; error?: string };
-        if (!res.ok) {
-          toast({ title: t("common.error"), description: data.error ?? t("auth.err.generic"), variant: "error" });
-          break;
-        }
-        if (data.tasks) onTasksChanged(data.tasks);
-        if (data.ran) await onTaskApplied();
-        if (data.remaining === 0) {
-          onRunFinished(data.buildQueued === true);
-          break;
-        }
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function patchTask(id: string, body: Record<string, unknown>) {
     const res = await fetch(`/api/sites/${siteId}/editor-tasks/${id}`, {
@@ -138,10 +110,10 @@ export function EditorTasks({
       ) : null}
 
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-        <p className="text-xs text-slate-400">{busy ? t("ve.running") : t("ve.tasksTab")}</p>
-        <Button type="button" size="sm" className="h-8 px-3" onClick={runQueue} disabled={busy || queued.length === 0 || hasPendingPlan}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-          {busy ? t("ve.running") : tf("ve.runAll", { n: queued.length })}
+        <p className="text-xs text-slate-400">{running ? t("ve.running") : t("ve.tasksTab")}</p>
+        <Button type="button" size="sm" className="h-8 px-3" onClick={() => void onRun()} disabled={running || queued.length === 0 || hasPendingPlan}>
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+          {running ? t("ve.running") : tf("ve.runAll", { n: queued.length })}
         </Button>
       </div>
 
@@ -157,14 +129,14 @@ export function EditorTasks({
                 {task.ref?.num ? <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-300">#{task.ref.num}</span> : null}
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
-                <button type="button" aria-label={t("wg.moveUp")} disabled={busy || index === 0} onClick={() => move(index, -1)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08] disabled:opacity-30">
+                <button type="button" aria-label={t("wg.moveUp")} disabled={running || index === 0} onClick={() => move(index, -1)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08] disabled:opacity-30">
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" aria-label={t("wg.moveDown")} disabled={busy || index === tasks.length - 1} onClick={() => move(index, 1)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08] disabled:opacity-30">
+                <button type="button" aria-label={t("wg.moveDown")} disabled={running || index === tasks.length - 1} onClick={() => move(index, 1)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08] disabled:opacity-30">
                   <ArrowDown className="h-3.5 w-3.5" />
                 </button>
                 {task.status === "QUEUED" ? (
-                  <button type="button" aria-label={t("common.delete")} disabled={busy} onClick={() => void removeTask(task.id)} className="rounded p-1 text-rose-300 hover:bg-rose-500/10 disabled:opacity-30">
+                  <button type="button" aria-label={t("common.delete")} disabled={running} onClick={() => void removeTask(task.id)} className="rounded p-1 text-rose-300 hover:bg-rose-500/10 disabled:opacity-30">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 ) : null}
@@ -226,7 +198,7 @@ export function EditorTasks({
           </div>
         ))}
 
-        {finished.length > 0 && !busy ? (
+        {finished.length > 0 && !running ? (
           <p className="text-center text-[10px] text-slate-600">
             {finished.length} {t("ve.tasksTab").toLowerCase()} · v{tasks.find((task) => task.result?.versionNo)?.result?.versionNo ?? "—"}
           </p>

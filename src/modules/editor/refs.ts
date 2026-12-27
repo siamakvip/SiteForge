@@ -196,11 +196,37 @@ export function getPropByPath(props: Record<string, unknown>, path: string): unk
   return node;
 }
 
+/** Shape of a bundle-iframe region resolution: a REAL section (optionally a
+ *  precise prop), a shared-chrome area (nav/footer), or null. */
+export type RegionMatch = {
+  sectionId?: string;
+  shellArea?: "nav" | "footer";
+  propPath?: string;
+  propValue?: string;
+};
+
+function normText(v: string): string {
+  return v.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Exact/containment hit of the needle against ONE candidate text — used for
+ *  the shared chrome (nav/footer labels are short, so containment is the
+ *  right matcher, not word overlap). */
+function labelHit(needle: string, candidate: string): boolean {
+  const c = normText(candidate);
+  if (c.length < 3) return false;
+  return needle === c || (needle.includes(c) && c.length >= 3) || (c.includes(needle) && needle.length >= 3);
+}
+
 /**
  * CLIENT-SIDE resolution of a bundle-iframe region selection against the
- * CURRENT spec — mirrors resolveTaskRef's region matching (word overlap on
- * section props) and additionally resolves the precise PROP the user
- * double-clicked (exact → longest containment over collectTextProps).
+ * CURRENT spec:
+ *   1. shared chrome first — a nav/footer label hit (e.g. the "About" menu
+ *      item) resolves to the SHELL editor, never to a guessed section;
+ *   2. then sections — word-overlap on the section props (JSON haystack) plus
+ *      a text-prop overlap score, best total wins;
+ *   3. the precise PROP the user double-clicked resolves last (exact →
+ *      longest containment over collectTextProps).
  * Returns null when nothing matches: the caller keeps the plain "region"
  * selection (AI-chat-only path) instead of guessing.
  */
@@ -209,26 +235,52 @@ export function matchRegionToSection(
   pagePath: string,
   textSnippet: string,
   preciseText?: string
-): { sectionId: string; propPath?: string; propValue?: string } | null {
+): RegionMatch | null {
   const page = spec.pages.find((p) => p.slug === pagePath);
   if (!page) return null;
-  const needle = textSnippet.trim().toLowerCase().slice(0, 80);
+  const needle = normText(textSnippet).slice(0, 120);
   if (needle.length < 3) return null;
 
+  // 1. Shared chrome — the platform renders nav/footer from the spec, so a
+  //    label hit maps the selection onto the SHELL area directly.
+  for (const item of spec.nav ?? []) {
+    if (labelHit(needle, item.label)) return { shellArea: "nav" };
+  }
+  const footerTexts: string[] = [];
+  if (spec.footer?.copyright) footerTexts.push(spec.footer.copyright);
+  for (const col of spec.footer?.columns ?? []) {
+    footerTexts.push(col.title);
+    for (const link of col.links ?? []) footerTexts.push(link.label);
+  }
+  for (const text of footerTexts) {
+    if (labelHit(needle, text)) return { shellArea: "footer" };
+  }
+
+  // 2. Sections — word overlap on the JSON haystack (legacy behavior, kept
+  //    for parity with the server-side resolveTaskRef) PLUS a text-prop
+  //    overlap score (catches rendered copy that JSON words miss).
   let best: { id: string; score: number } | null = null;
   for (const section of page.sections) {
     const haystack = JSON.stringify(section.props ?? {}).toLowerCase();
-    const score = needle.split(/\s+/).filter((w) => w.length > 2 && haystack.includes(w)).length;
+    const words = needle.split(/\s+/).filter((w) => w.length > 2);
+    let score = words.filter((w) => haystack.includes(w)).length;
+    for (const c of collectTextProps(section.props ?? {})) {
+      const value = normText(c.value);
+      if (value.length < 3) continue;
+      if (needle.includes(value) || value.includes(needle)) score += 2;
+    }
     if (score > 0 && (!best || score > best.score)) best = { id: section.id, score };
   }
   if (!best) return null;
 
   const section = page.sections.find((s) => s.id === best!.id)!;
-  const target = (preciseText ?? textSnippet).replace(/\s+/g, " ").trim().slice(0, 300).toLowerCase();
+  // 3. Precise prop — ONLY from the double-click text (a plain click snippet
+  //    is too coarse to bind an exact prop).
+  const target = preciseText ? normText(preciseText).slice(0, 300) : "";
   if (target.length >= 2) {
     let hit: { path: string; len: number } | null = null;
     for (const c of collectTextProps(section.props)) {
-      const v = c.value.toLowerCase();
+      const v = normText(c.value);
       const exact = v === target;
       const contains = (target.includes(v) || v.includes(target)) && v.length > 2 && target.length > 2;
       if (exact || contains) {

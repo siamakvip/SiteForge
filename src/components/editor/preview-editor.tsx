@@ -25,6 +25,8 @@ import {
   PenLine,
   Redo2,
   Smartphone,
+  SlidersHorizontal,
+  Sparkles,
   Undo2,
 } from "lucide-react";
 import { makeT, makeTf } from "@/i18n/client";
@@ -33,11 +35,11 @@ import { Button } from "@/components/ui/button";
 import { MediaPicker } from "@/components/schema-fields";
 import { cn } from "@/lib/utils";
 import type { EditorState } from "@/modules/editor/state";
-import { buildPageRefs, getPropByPath, matchRegionToSection, type SfRef } from "@/modules/editor/refs";
+import { buildPageRefs, matchRegionToSection, type SfRef } from "@/modules/editor/refs";
 import type { EditorTask } from "@/modules/editor/tasks";
 import type { SectionCatalogEntry } from "@/sections/schema";
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
-import { SpecCanvas, setByPath, type EditorPageUI, type EditorSectionUI, type EditorMarker } from "./spec-canvas";
+import { SpecCanvas, type EditorPageUI, type EditorSectionUI, type EditorMarker } from "./spec-canvas";
 import { IframeCanvas, type IframeSelection, type IframeDoubleClick } from "./iframe-canvas";
 import { EditorChat, refToTaskRef } from "./editor-chat";
 import { EditorTasks } from "./editor-tasks";
@@ -45,6 +47,10 @@ import { EditorInspector } from "./editor-inspector";
 
 type Tab = "chat" | "tasks" | "inspector";
 type Tool = "select" | "marker" | "off";
+/** How a click/double-click on the canvas behaves:
+ *  ai     → the selection lands in the AI chat (user describes the change);
+ *  manual → the selection opens the Settings rail (schema-driven fields). */
+type EditMode = "ai" | "manual";
 
 const AUTO_SAVE_MS = 900;
 const MAX_UNDO = 50;
@@ -62,8 +68,12 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   );
   const [selection, setSelection] = useState<SfRef | null>(null);
   const [tool, setTool] = useState<Tool>("select");
+  const [editMode, setEditMode] = useState<EditMode>("ai");
   const [width, setWidth] = useState<"desktop" | "mobile">("desktop");
   const [tab, setTab] = useState<Tab>("chat");
+  /** Top-level prop field the inspector should scroll to + highlight
+   *  (set by double-click in manual mode; cleared on selection change). */
+  const [focusProp, setFocusProp] = useState<string | null>(null);
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [iframeKey, setIframeKey] = useState(1);
@@ -220,14 +230,11 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
     );
   }
 
-  function applyInlineEdit(sectionId: string, propPath: string, value: string) {
-    if (!activePage) return;
-    mutateSections(
-      activePage.path,
-      activePage.sections.map((s) => (s.id === sectionId ? { ...s, props: setByPath(s.props, propPath, value) } : s))
-    );
-    const ref = refs.find((r) => r.sectionId === sectionId);
-    if (ref) setSelection({ ...ref, propPath });
+  /** "props.items[2].q" → "items" — the inspector renders fields per
+   *  TOP-LEVEL key, so focusing always lands on the owning field. */
+  function topFieldKey(propPath: string): string | null {
+    const m = /^props\.([A-Za-z0-9_]+)/.exec(propPath);
+    return m ? m[1] : null;
   }
 
   function sectionAction(action: "up" | "down" | "duplicate" | "delete", sectionId: string) {
@@ -295,10 +302,19 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   }, [activePage?.path]);
 
   // ---------- selection ----------
-  const onSelectRef = useCallback((ref: SfRef) => {
-    setSelection(ref);
-    setTab("inspector");
-  }, []);
+  // The edit mode decides WHERE a selection lands: AI chat (describe the
+  // change) or the Settings rail (schema-driven direct editing). The tab
+  // never jumps to Tasks on its own.
+  const landTab = useCallback((mode: EditMode) => (mode === "ai" ? "chat" as const : "inspector" as const), []);
+
+  const onSelectRef = useCallback(
+    (ref: SfRef, propPath?: string) => {
+      setSelection(propPath ? { ...ref, propPath } : ref);
+      setFocusProp(propPath && editMode === "manual" ? topFieldKey(propPath) : null);
+      setTab(landTab(editMode));
+    },
+    [editMode, landTab]
+  );
 
   // Spec-canvas marker tool: numbered pin + note → straight into the queue.
   const onSpecMarker = useCallback(
@@ -323,13 +339,25 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   );
 
   // ---------- iframe bridge ----------
-  /** Resolve a bundle-iframe region against the CURRENT spec: a text hit
-   *  upgrades the selection to a REAL section ref — the Settings rail then
-   *  offers the same schema-driven direct editing as the spec canvas. */
+  /** Resolve a bundle-iframe region against the CURRENT spec: a nav/footer
+   *  label hit → the SHELL ref (shared chrome editing); a text hit → a REAL
+   *  section ref; nothing → null (the caller keeps the plain region ref). */
   const resolveIframeSelection = useCallback(
     (sel: IframeSelection, preciseText?: string): SfRef | null => {
       const hit = matchRegionToSection(spec, activePath, sel.descriptor.textSnippet, preciseText);
       if (!hit) return null;
+      if (hit.shellArea) {
+        const shellRef = refs.find((r) => r.shellArea === hit.shellArea);
+        if (shellRef) return { ...shellRef };
+        return {
+          num: 0,
+          kind: hit.shellArea,
+          pagePath: activePath,
+          shellArea: hit.shellArea,
+          label: sel.descriptor.textSnippet.slice(0, 60),
+        };
+      }
+      if (!hit.sectionId) return null;
       const ref = refs.find((r) => r.sectionId === hit.sectionId) ?? null;
       return {
         num: ref?.num ?? 0,
@@ -359,40 +387,28 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
           propPath: undefined,
         });
       }
-      setTab("inspector");
+      setFocusProp(null);
+      // Stay in the mode's surface: AI chat in AI mode, Settings in manual.
+      setTab(landTab(editMode));
     },
-    [resolveIframeSelection, activePath]
+    [resolveIframeSelection, activePath, editMode, landTab]
   );
 
+  // Double-click = PRECISE selection (the exact clicked prop), never a
+  // browser prompt — in manual mode the Settings rail opens with the owning
+  // field highlighted; in AI mode the precise ref rides along to the chat.
   const onIframeDoubleClick = useCallback(
     (sel: IframeDoubleClick) => {
       const resolved = resolveIframeSelection(sel, sel.clickText);
-      if (!resolved) {
+      if (!resolved || resolved.kind === "region") {
         onIframeSelect(sel);
         return;
       }
-      // Precise prop hit (e.g. props.title) → inline prompt edit, spec-canvas parity.
-      const propPath = resolved.propPath;
-      const sectionId = resolved.sectionId;
-      if (propPath && sectionId) {
-        const section = activePage?.sections.find((s) => s.id === sectionId);
-        const value = section ? getPropByPath(section.props, propPath) : undefined;
-        if (typeof value === "string" && value) {
-          const next = window.prompt(t("ve.inlineEditHint"), value);
-          if (next === null) return;
-          const v = next.trim();
-          if (v && v !== value) {
-            applyInlineEdit(sectionId, propPath, v);
-            return;
-          }
-        }
-      }
-      // No precise prop → select the section and open Settings.
       setSelection(resolved);
-      setTab("inspector");
+      setFocusProp(resolved.propPath && editMode === "manual" ? topFieldKey(resolved.propPath) : null);
+      setTab(landTab(editMode));
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolveIframeSelection, onIframeSelect, activePage, t]
+    [resolveIframeSelection, onIframeSelect, editMode, landTab]
   );
 
   const onIframeMarker = useCallback(
@@ -427,6 +443,48 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   );
 
   // ---------- task batch ----------
+  // Run control lives HERE (the shell): both the AI-chat chip and the Tasks
+  // rail trigger the same loop. Starting a run swaps the rail to Tasks —
+  // that is the ONLY automatic tab change (chat input never bounces the
+  // user around; queued notes accumulate until Run is pressed).
+  const [running, setRunning] = useState(false);
+
+  async function runQueue() {
+    if (running || locked) return;
+    const queued = state.tasks.filter((task) => task.status === "QUEUED");
+    if (queued.length === 0) return;
+    setRunning(true);
+    setTab("tasks");
+    // Unsaved direct edits MUST land before the batch mutates the spec
+    // server-side (refreshState would overwrite them). The batch queues its
+    // own rebuild — skip ours.
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    await saveDirtyPages({ rebuild: false });
+    setPreBatchVersion(state.versionNo);
+    try {
+      for (let i = 0; i < 40; i++) {
+        const res = await fetch(`/api/sites/${state.siteId}/editor-tasks/run`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ locale }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ran?: EditorTask; remaining?: number; tasks?: EditorTask[]; buildQueued?: boolean; error?: string };
+        if (!res.ok) {
+          toast({ title: t("common.error"), description: data.error ?? t("auth.err.generic"), variant: "error" });
+          break;
+        }
+        if (data.tasks) setState((s) => ({ ...s, tasks: data.tasks! }));
+        if (data.ran) await refreshState();
+        if (data.remaining === 0) {
+          runFinished(data.buildQueued === true);
+          break;
+        }
+      }
+    } finally {
+      setRunning(false);
+    }
+  }
+
   const runFinished = useCallback(
     (buildQueued: boolean) => {
       if (buildQueued) {
@@ -497,6 +555,9 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
     [spec, pagesState]
   );
 
+  // The Tasks surface EXISTS only from the first run onward — a fresh editor
+  // shows AI chat + Settings; pressing Run swaps the rail to Tasks.
+  const tasksActive = running || state.tasks.some((task) => task.status !== "QUEUED");
   const activeTitle = state.pages.find((p) => p.path === activePath)?.title ?? activePath;
   const hasDirty = Object.values(dirty).some(Boolean);
   const previewBase = `/preview/${state.ownerId}/${state.siteSlug}`;
@@ -549,27 +610,54 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
           ) : null}
         </div>
 
-        {/* tools */}
-        <div className="flex overflow-hidden rounded-lg border border-line">
+        {/* edit mode: AI chat vs manual editing — the click contract */}
+        <div className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label={t("ve.modeLabel")}>
           {(
             [
-              { key: "select", icon: MousePointer2, label: t("ve.toolSelect") },
-              { key: "marker", icon: PenLine, label: t("ve.toolMarker") },
-              { key: "off", icon: Eye, label: t("ve.toolOff") },
-            ] as { key: Tool; icon: typeof Eye; label: string }[]
+              { key: "ai", icon: Sparkles, label: t("ve.modeAI") },
+              { key: "manual", icon: SlidersHorizontal, label: t("ve.modeManual") },
+            ] as { key: EditMode; icon: typeof Sparkles; label: string }[]
           ).map(({ key, icon: Icon, label }) => (
             <button
               key={key}
               type="button"
               title={label}
-              onClick={() => setTool(key)}
-              className={cn("inline-flex h-8 items-center gap-1 px-2 text-[11px]", tool === key ? "bg-indigo-500/20 text-indigo-100" : "text-slate-400 hover:bg-white/[0.05]")}
+              onClick={() => {
+                setEditMode(key);
+                if (key === "manual" && tool === "marker") setTool("select");
+                setTab(key === "ai" ? "chat" : selection ? "inspector" : "chat");
+              }}
+              className={cn("inline-flex h-8 items-center gap-1 px-2 text-[11px]", editMode === key ? "bg-indigo-500/20 text-indigo-100" : "text-slate-400 hover:bg-white/[0.05]")}
             >
               <Icon className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">{label}</span>
             </button>
           ))}
         </div>
+
+        {/* tools — marker is an AI-annotation tool; manual mode only selects */}
+        {editMode === "ai" ? (
+          <div className="flex overflow-hidden rounded-lg border border-line">
+            {(
+              [
+                { key: "select", icon: MousePointer2, label: t("ve.toolSelect") },
+                { key: "marker", icon: PenLine, label: t("ve.toolMarker") },
+                { key: "off", icon: Eye, label: t("ve.toolOff") },
+              ] as { key: Tool; icon: typeof Eye; label: string }[]
+            ).map(({ key, icon: Icon, label }) => (
+              <button
+                key={key}
+                type="button"
+                title={label}
+                onClick={() => setTool(key)}
+                className={cn("inline-flex h-8 items-center gap-1 px-2 text-[11px]", tool === key ? "bg-indigo-500/20 text-indigo-100" : "text-slate-400 hover:bg-white/[0.05]")}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">{label}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {/* width */}
         <div className="flex overflow-hidden rounded-lg border border-line">
@@ -641,13 +729,13 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                     selectedNum={selection?.num ?? null}
                     markers={markers}
                     tool={tool}
+                    editMode={editMode}
                     locale={locale}
                     onNavigate={(path) => {
                       setActivePath(path);
                       setSelection(null);
                     }}
                     onSelect={onSelectRef}
-                    onInlineEdit={applyInlineEdit}
                     onMarker={onSpecMarker}
                   />
                 </div>
@@ -662,7 +750,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
             {(
               [
                 { key: "chat", label: t("ve.chatTab"), badge: 0 },
-                { key: "tasks", label: t("ve.tasksTab"), badge: queuedCount },
+                ...(tasksActive ? [{ key: "tasks" as Tab, label: t("ve.tasksTab"), badge: queuedCount }] : []),
                 { key: "inspector", label: t("ve.inspectorTab"), badge: 0 },
               ] as { key: Tab; label: string; badge: number }[]
             ).map(({ key, label, badge }) => (
@@ -694,7 +782,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                 canManage={canManage}
                 onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks: tasks as EditorTask[] }))}
                 onMessagesChanged={(messages) => setState((s) => ({ ...s, messages: messages.map((m) => ({ ...m, createdAt: new Date() })) }))}
-                onOpenTasks={() => setTab("tasks")}
+                onRunQueue={() => runQueue()}
                 onPlanCreated={async () => {
                   // New pending plan on the server — resync the shell state.
                   await refreshState();
@@ -725,19 +813,9 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                 buildQueuedNote={buildQueuedNote}
                 canUndoBatch={preBatchVersion !== null}
                 preBatchVersion={preBatchVersion}
+                running={running}
+                onRun={() => runQueue()}
                 onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks }))}
-                onRunStarted={async () => {
-                  // Unsaved direct edits MUST land before the batch mutates
-                  // the spec server-side (refreshState would overwrite them).
-                  // The batch queues its own rebuild — skip ours.
-                  if (saveTimer.current) clearTimeout(saveTimer.current);
-                  await saveDirtyPages({ rebuild: false });
-                  setPreBatchVersion(state.versionNo);
-                }}
-                onTaskApplied={async () => {
-                  await refreshState();
-                }}
-                onRunFinished={runFinished}
                 onUndoBatch={undoBatch}
                 onDiscardPendingPlan={discardPendingPlan}
               />
@@ -753,6 +831,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                   shell={state.shell}
                   shellPages={state.shellPages}
                   widgetLink={`/dashboard/sites/${state.siteId}/widgets`}
+                  focusProp={tab === "inspector" ? focusProp : null}
                   onPickMedia={pickMedia}
                   onSectionProps={applyProp}
                   onSectionVariant={(sectionId, variant) => {

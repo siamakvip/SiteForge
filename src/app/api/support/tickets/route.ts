@@ -19,6 +19,28 @@ type TicketBody = {
   message?: string;
 };
 
+/** The user's OWN tickets — the dashboard support page lists these. */
+export async function GET() {
+  const guard = await requireApiUser();
+  if (!guard.ok) return guard.response;
+
+  const tickets = await db.supportTicket.findMany({
+    where: { userId: guard.user.id },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: {
+      id: true,
+      subject: true,
+      message: true,
+      status: true,
+      createdAt: true,
+      updatedAt: true,
+      site: { select: { id: true, name: true } },
+    },
+  });
+  return ok({ tickets });
+}
+
 export async function POST(req: Request) {
   const guard = await requireApiUser();
   if (!guard.ok) return guard.response;

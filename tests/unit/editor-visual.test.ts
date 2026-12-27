@@ -149,6 +149,20 @@ test("editor refs: matchRegionToSection upgrades bundle regions to real sections
   assert.equal(matchRegionToSection(s, "home", "ab"), null); // needle too short
 });
 
+test("editor refs: matchRegionToSection resolves shared chrome (nav/footer labels)", () => {
+  const s = spec();
+  // Clicking a menu item ("Contact" in the nav) → the SHELL nav editor,
+  // never a guessed page section.
+  const navHit = matchRegionToSection(s, "home", "Contact");
+  assert.deepEqual(navHit, { shellArea: "nav" });
+  // Footer copyright text → the footer shell editor.
+  const footerHit = matchRegionToSection(s, "home", "© 2026 Test Cafe");
+  assert.deepEqual(footerHit, { shellArea: "footer" });
+  // Section text still wins over chrome when it is clearly section copy.
+  const sectionHit = matchRegionToSection(s, "home", "Great coffee brewing guide");
+  assert.equal(sectionHit?.sectionId, "hero-1");
+});
+
 test("editor refs: collectTextProps + getPropByPath round-trip indexed list paths", () => {
   const props = { title: "Menu", items: [{ q: "First", a: "Answer" }, { q: "Second" }] };
   const paths = collectTextProps(props).map((c) => c.path);

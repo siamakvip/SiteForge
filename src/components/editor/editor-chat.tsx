@@ -52,7 +52,7 @@ export function EditorChat({
   canManage,
   onTasksChanged,
   onMessagesChanged,
-  onOpenTasks,
+  onRunQueue,
   onPlanCreated,
   onPlanApplied,
   onPlanDiscarded,
@@ -70,7 +70,9 @@ export function EditorChat({
   canManage: boolean;
   onTasksChanged: (tasks: unknown[]) => void;
   onMessagesChanged: (messages: ChatMessageUI[]) => void;
-  onOpenTasks: () => void;
+  /** Run the queued batch — the rail swaps to Tasks ONLY on this explicit
+   *  action; typing messages never bounces the user to another tab. */
+  onRunQueue: () => void | Promise<void>;
   /** Extend produced a new pending plan — the shell refetches editor-state. */
   onPlanCreated: () => void;
   /** Plan applied — the shell refetches and bundle engines rebuild once. */
@@ -120,7 +122,8 @@ export function EditorChat({
       onMessagesChanged((data.messages ?? []).map((m) => ({ id: m.id, role: m.role === "user" ? "user" : "assistant", content: m.content })));
       if (data.tasks) onTasksChanged(data.tasks);
       setInput("");
-      onOpenTasks();
+      // Deliberately NO tab switch — notes accumulate in the queue until the
+      // user presses Run (the chip below).
     } catch {
       setNotice(t("auth.err.generic"));
     } finally {
@@ -202,7 +205,7 @@ export function EditorChat({
           </span>
         ) : null}
         {queuedCount > 0 ? (
-          <button type="button" onClick={onOpenTasks} className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+          <button type="button" onClick={() => void onRunQueue()} className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25">
             {tf("ve.runAll", { n: queuedCount })}
           </button>
         ) : null}
@@ -220,6 +223,12 @@ export function EditorChat({
       </div>
 
       <div ref={scrollRef} className="scroll-slim min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
+        {selection?.kind === "region" ? (
+          <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/[0.07] px-3 py-2 text-[11px] leading-relaxed text-indigo-200">
+            <p className="font-semibold">{tf("ve.selectionChip", { label: selection.label.slice(0, 40) })}</p>
+            <p className="mt-1">{t("ve.regionNote")}</p>
+          </div>
+        ) : null}
         <p className="rounded-xl border border-line bg-white/[0.02] px-3 py-2 text-[11px] leading-relaxed text-slate-400">{t("ve.chatHint")}</p>
         {messages.length === 0 ? (
           <p className="py-4 text-center text-xs text-slate-500">{t("chat.empty")}</p>

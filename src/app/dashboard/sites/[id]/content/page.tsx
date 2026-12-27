@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getSiteForEditor, parseSpec } from "@/modules/builder/site-service";
@@ -17,6 +17,11 @@ export default async function ContentPage({ params }: { params: Promise<{ id: st
   const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const spec = await parseSpec(site);
+  if (!site.specJson && site.status === "READY") {
+    // READY without a parseable spec is recoverable via a rebuild —
+    // never strand the user on a bare 404 from the workspace panel.
+    redirect(`/dashboard/sites/${site.id}/building`);
+  }
   if (!spec || site.status !== "READY") notFound();
 
   // Spec version lock (Phase 2): a PENDING ChangePlan freezes content-manager

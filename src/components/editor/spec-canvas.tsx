@@ -6,7 +6,7 @@
 // numbered refs, propPath via text matching on double-click), never to
 // coordinates. Used for spec-rendered sites; bundle sites use IframeCanvas.
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { MousePointerClick, PenLine } from "lucide-react";
 import { makeT } from "@/i18n/client";
 import { motionClass, themeVars } from "@/modules/runtime-engine/helpers";
@@ -15,6 +15,7 @@ import { SectionRenderer } from "@/modules/runtime-engine/sections";
 import { collectTextProps } from "@/modules/editor/refs";
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import type { SfRef } from "@/modules/editor/refs";
+import { Button } from "@/components/ui/button";
 
 export type EditorSectionUI = {
   id: string;
@@ -73,7 +74,6 @@ export function SpecCanvas({
   locale,
   onNavigate,
   onSelect,
-  onInlineEdit,
   onMarker,
 }: {
   spec: SiteSpec;
@@ -83,16 +83,21 @@ export function SpecCanvas({
   selectedNum: number | null;
   markers: EditorMarker[];
   tool: "select" | "marker" | "off";
+  /** Kept for API symmetry with the shell's edit mode (the PARENT decides
+   *  where a selection lands via onSelect). NO browser prompts anywhere. */
+  editMode?: "ai" | "manual";
   locale: string;
   onNavigate: (pagePath: string) => void;
   onSelect: (ref: SfRef, propPath?: string) => void;
-  onInlineEdit: (sectionId: string, propPath: string, value: string) => void;
   onMarker: (note: string, ref: SfRef) => void;
 }) {
   const t = makeT(locale);
   const page = pages.find((p) => p.path === activePath) ?? pages[0];
   const specPage = spec.pages.find((p) => p.slug === (page?.path ?? activePath));
   const canvasRef = useRef<HTMLDivElement>(null);
+  // Inline marker-note card (AI mode) — replaces the old browser prompt.
+  const [markerDraft, setMarkerDraft] = useState<{ x: number; y: number; ref: SfRef } | null>(null);
+  const [markerNote, setMarkerNote] = useState("");
 
   const sectionsByRef = useMemo(() => {
     const map = new Map<string, SfRef>();
@@ -134,8 +139,8 @@ export function SpecCanvas({
     const ref = sectionsByRef.get(sectionId);
     if (!ref) return;
     if (tool === "marker") {
-      const note = window.prompt(t("ve.markerPlaceholder"));
-      if (note && note.trim()) onMarker(note.trim(), ref);
+      setMarkerDraft({ x: e.clientX, y: e.clientY, ref });
+      setMarkerNote("");
       return;
     }
     onSelect(ref);
@@ -166,11 +171,11 @@ export function SpecCanvas({
       if (ref) onSelect(ref);
       return;
     }
-    const next = window.prompt(t("ve.inlineEditHint"), hit.value);
-    if (next === null) return;
-    const value = next.trim();
-    if (value === hit.value || !value) return;
-    onInlineEdit(sectionId, hit.path, value);
+    // No browser prompt: the selection carries the precise prop. In manual
+    // mode the inspector opens and highlights the owning field; in AI mode
+    // the precise ref rides along into the chat context.
+    const ref = sectionsByRef.get(sectionId);
+    if (ref) onSelect(ref, hit.path);
   }
 
   if (!page || !specPage) return null;
@@ -223,6 +228,55 @@ export function SpecCanvas({
         <div className="pointer-events-none fixed bottom-4 start-1/2 z-40 -translate-x-1/2 rounded-full border border-indigo-400/40 bg-[#0b0f19]/90 px-3 py-1.5 text-[11px] text-indigo-200 shadow-lg">
           <MousePointerClick className="me-1 inline h-3 w-3" />
           {t("ve.selectedElement")} #{selectedNum} — {t("ve.selectHint")}
+        </div>
+      ) : null}
+
+      {/* Inline marker-note card — replaces the old browser prompt() with a
+          real in-editor surface (Escape cancels, Enter saves). */}
+      {markerDraft ? (
+        <div
+          className="fixed z-50 w-64 rounded-xl border border-indigo-400/50 bg-[#0b0f19] p-3 shadow-2xl"
+          style={{ top: Math.min(markerDraft.y + 12, window.innerHeight - 140), left: Math.min(markerDraft.x - 20, window.innerWidth - 280) }}
+          role="dialog"
+          aria-label={t("ve.markerPlaceholder")}
+        >
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">#{markerDraft.ref.num} · {markerDraft.ref.label.slice(0, 40)}</p>
+          <textarea
+            autoFocus
+            rows={2}
+            value={markerNote}
+            onChange={(e) => setMarkerNote(e.target.value)}
+            placeholder={t("ve.markerPlaceholder")}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setMarkerDraft(null);
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (markerNote.trim()) {
+                  onMarker(markerNote.trim(), markerDraft.ref);
+                  setMarkerDraft(null);
+                }
+              }
+            }}
+            className="mt-2 w-full rounded-lg border border-line bg-white/[0.04] p-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/30"
+          />
+          <div className="mt-2 flex justify-end gap-1.5">
+            <Button type="button" variant="outline" size="sm" className="h-7 px-2" onClick={() => setMarkerDraft(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 px-2"
+              disabled={!markerNote.trim()}
+              onClick={() => {
+                if (!markerNote.trim()) return;
+                onMarker(markerNote.trim(), markerDraft.ref);
+                setMarkerDraft(null);
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>
