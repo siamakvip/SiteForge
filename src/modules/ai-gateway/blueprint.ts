@@ -22,7 +22,7 @@
 // Contract version: blueprintVersion 1.
 
 import type { SiteLocale, SiteSpec, SiteSpecColors, SiteSpecDesign, SiteSpecPageSeo } from "./spec";
-import { DEFAULT_DESIGN, hexColor } from "./spec";
+import { DEFAULT_DESIGN, hexColor, sanitizeSpec } from "./spec";
 import { isSiteLocale } from "@/i18n/locales";
 
 export const BLUEPRINT_VERSION = 1;
@@ -372,6 +372,20 @@ export function deriveBlueprint(
     brief,
     contentTypes: spec.contentTypes,
   };
+}
+
+/** Effective blueprint for a site row: the stored blueprint when valid, else
+ *  a spec-derived one. Sites created before the ENGINE-PIVOT have no (or an
+ *  invalid) blueprintJson — the serve-time renderer already treats them as
+ *  spec-derived, so the dashboard services must resolve the SAME way instead
+ *  of crashing with SITE_HAS_NO_BLUEPRINT. Write paths commit the derived
+ *  blueprint, which migrates the site on first save. Returns null only when
+ *  neither a blueprint nor a usable spec exists (genuinely broken site). */
+export function effectiveBlueprint(site: { blueprintJson: unknown; specJson: unknown }): SiteBlueprint | null {
+  const bp = sanitizeBlueprint(site.blueprintJson);
+  if (bp) return bp;
+  const spec = sanitizeSpec(site.specJson);
+  return spec ? deriveBlueprint(spec) : null;
 }
 
 /** Standalone blueprint validator (used when a blueprint is stored/restored

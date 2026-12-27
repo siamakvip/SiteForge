@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import {
-  sanitizeBlueprint,
+  effectiveBlueprint,
   type BlueprintWidgetName,
   type BlueprintWidgetRef,
   type SiteBlueprint,
@@ -58,7 +58,9 @@ async function loadEditableSite(siteId: string): Promise<EditableSite> {
   }
   const spec = sanitizeSpec(site.specJson);
   if (!spec) throw new WidgetInstanceError("SITE_HAS_NO_SPEC", "Site has no valid spec.");
-  const bp = sanitizeBlueprint(site.blueprintJson);
+  // Pre-ENGINE-PIVOT sites: derive the blueprint from the spec (write paths
+  // then commit it, migrating the site on first widget edit).
+  const bp = effectiveBlueprint(site);
   if (!bp) throw new WidgetInstanceError("SITE_HAS_NO_BLUEPRINT", "Site has no valid blueprint.");
   return { siteId: site.id, spec, bp };
 }
@@ -112,10 +114,11 @@ export type WidgetInstancesPayload = {
   catalog: WidgetCatalogEntry[];
 };
 
-/** GET /api/sites/[id]/widgets — pages + current instances + widget catalog. */
+/** GET /api/sites/[id]/widgets — pages + current instances + widget catalog.
+ *  Falls back to the spec-derived blueprint for pre-ENGINE-PIVOT sites. */
 export async function listSiteWidgets(siteId: string): Promise<WidgetInstancesPayload> {
-  const site = await db.site.findUnique({ where: { id: siteId }, select: { blueprintJson: true } });
-  const bp = sanitizeBlueprint(site?.blueprintJson);
+  const site = await db.site.findUnique({ where: { id: siteId }, select: { blueprintJson: true, specJson: true } });
+  const bp = effectiveBlueprint(site ?? { blueprintJson: null, specJson: null });
   return {
     pages: bp ? bp.pages.map((p) => ({ path: p.path, title: p.title })) : [],
     instances: bp ? bp.widgets : [],

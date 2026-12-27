@@ -7,6 +7,7 @@ import {
   BLUEPRINT_WIDGETS,
   defaultWidgets,
   deriveBlueprint,
+  effectiveBlueprint,
   sanitizeBlueprint,
 } from "@/modules/ai-gateway/blueprint";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
@@ -109,4 +110,30 @@ test("widget whitelist is the v1 library + V5 rollout", () => {
     "slider",
     "stats-strip",
   ]);
+});
+
+// ---------- effectiveBlueprint (pre-ENGINE-PIVOT fallback) ----------
+
+test("effectiveBlueprint: returns the stored blueprint when it sanitizes", () => {
+  const stored = JSON.parse(JSON.stringify(deriveBlueprint(validSpec, { engine: "static" })));
+  const bp = effectiveBlueprint({ blueprintJson: stored, specJson: null });
+  assert.ok(bp);
+  assert.deepEqual(bp.pages.map((p) => p.path), stored.pages.map((p) => p.path));
+});
+
+test("effectiveBlueprint: derives a usable blueprint from the spec when blueprintJson is missing/invalid", () => {
+  for (const blueprintJson of [null, undefined, "junk", { blueprintVersion: 2 }]) {
+    const bp = effectiveBlueprint({ blueprintJson, specJson: JSON.parse(JSON.stringify(validSpec)) });
+    assert.ok(bp, `fallback must work for ${JSON.stringify(blueprintJson)}`);
+    assert.deepEqual(bp.pages.map((p) => p.path), ["home", "contact"]);
+    assert.equal(bp.engine, "static");
+    assert.equal(bp.shell?.brandText, "کافه نمونه");
+    assert.ok(bp.shell && bp.shell.nav.length > 0, "derived shell must carry nav");
+    assert.ok(bp.shell.footer.copyright.length > 0, "derived shell must carry copyright");
+  }
+});
+
+test("effectiveBlueprint: returns null only when neither blueprint nor spec is usable", () => {
+  assert.equal(effectiveBlueprint({ blueprintJson: null, specJson: null }), null);
+  assert.equal(effectiveBlueprint({ blueprintJson: "junk", specJson: "junk" }), null);
 });

@@ -12,5 +12,8 @@ export default async function EditorRedirectPage({ params }: { params: Promise<{
   const user = await requirePageUser();
   const site = await getSiteForEditor(id, user);
   if (!site) notFound();
-  redirect(`/editor/${site.ownerId}/${site.slug}`);
+  // Slugs may be non-ASCII (Persian safeSlug) — a raw non-ASCII Location
+  // header throws ERR_INVALID_CHAR, so the path segment must be encoded.
+  // The /editor route decodes the param back before the DB lookup.
+  redirect(`/editor/${site.ownerId}/${encodeURIComponent(site.slug)}`);
 }

@@ -10,8 +10,8 @@ import { db } from "@/lib/db";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import {
+  effectiveBlueprint,
   resolveShell,
-  sanitizeBlueprint,
   sanitizeShell,
   type BlueprintShell,
   type SiteBlueprint,
@@ -40,7 +40,9 @@ export async function getSiteShell(siteId: string): Promise<SiteShellPayload> {
   if (!site || site.status === "DELETED") {
     throw new ShellUpdateError("SITE_NOT_FOUND", "Site not found.");
   }
-  const bp = sanitizeBlueprint(site.blueprintJson);
+  // Pre-ENGINE-PIVOT sites have no/invalid blueprintJson — fall back to the
+  // spec-derived blueprint (same resolution as the serve-time renderer).
+  const bp = effectiveBlueprint(site);
   if (!bp) throw new ShellUpdateError("SITE_HAS_NO_BLUEPRINT", "Site has no valid blueprint.");
   const spec = sanitizeSpec(site.specJson);
   return {
@@ -58,7 +60,7 @@ export async function updateSiteShell(siteId: string, body: unknown): Promise<{ 
   }
   const spec = sanitizeSpec(site.specJson);
   if (!spec) throw new ShellUpdateError("SITE_HAS_NO_SPEC", "Site has no valid spec.");
-  const bp: SiteBlueprint | null = sanitizeBlueprint(site.blueprintJson);
+  const bp: SiteBlueprint | null = effectiveBlueprint(site);
   if (!bp) throw new ShellUpdateError("SITE_HAS_NO_BLUEPRINT", "Site has no valid blueprint.");
 
   const pending = await db.changePlan.count({ where: { siteId, status: "PENDING" } }).catch(() => 0);

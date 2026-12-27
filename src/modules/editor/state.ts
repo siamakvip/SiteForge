@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { getT } from "@/i18n";
 import { parseSpec } from "@/modules/builder/site-service";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
-import { sanitizeBlueprint, resolveShell, type BlueprintShell } from "@/modules/ai-gateway/blueprint";
+import { effectiveBlueprint, resolveShell, type BlueprintShell } from "@/modules/ai-gateway/blueprint";
 import { sanitizeBundle } from "@/modules/bundle/contract";
 import { listSiteSections, type SectionsPayload } from "@/modules/sections/service";
 import { listEditorTasks } from "./service";
@@ -59,7 +59,10 @@ export async function loadEditorState(siteId: string): Promise<EditorState | nul
   if (!site || site.status === "DELETED") return null;
   const spec = await parseSpec(site);
   if (!spec) return null;
-  const bp = sanitizeBlueprint(site.blueprintJson);
+  // Same resolution as every other service: stored blueprint when valid,
+  // spec-derived fallback for pre-ENGINE-PIVOT sites (never crash on a
+  // missing blueprintJson — the dashboard editor keeps working).
+  const bp = effectiveBlueprint(site);
   const bundle = sanitizeBundle(site.bundleJson);
   const { t, locale } = await getT();
 
