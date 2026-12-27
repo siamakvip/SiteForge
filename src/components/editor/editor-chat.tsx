@@ -14,11 +14,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, Send, Sparkles, Wand2 } from "lucide-react";
+import { Loader2, Play, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { makeT, makeTf } from "@/i18n/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SfRef, TaskRef } from "@/modules/editor/refs";
+import type { EditorTask } from "@/modules/editor/tasks";
 
 export type ChatMessageUI = { id: string; role: "user" | "assistant"; content: string };
 
@@ -47,6 +48,8 @@ export function EditorChat({
   messages,
   activePageTitle,
   selection,
+  tasks,
+  running,
   queuedCount,
   pendingPlan,
   canManage,
@@ -63,6 +66,11 @@ export function EditorChat({
   messages: ChatMessageUI[];
   activePageTitle: string;
   selection: SfRef | null;
+  /** Full task list — the QUEUED notes render above the input with their
+   *  target label, so every note says WHICH element it is about. */
+  tasks: EditorTask[];
+  /** True while the shell's run loop is in flight. */
+  running: boolean;
   queuedCount: number;
   /** Pending ChangePlan (from extend or any AI surface) — apply/discard here. */
   pendingPlan: PendingPlanUI;
@@ -91,9 +99,17 @@ export function EditorChat({
   const [planBusy, setPlanBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const queuedTasks = tasks.filter((task) => task.status === "QUEUED");
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages.length, busy]);
+
+  async function removeTask(id: string) {
+    const res = await fetch(`/api/sites/${siteId}/editor-tasks/${id}`, { method: "DELETE" });
+    const data = (await res.json().catch(() => ({}))) as { tasks?: EditorTask[]; error?: string };
+    if (res.ok && data.tasks) onTasksChanged(data.tasks);
+  }
 
   async function send() {
     const text = input.trim();
@@ -204,11 +220,6 @@ export function EditorChat({
             {tf("ve.selectionChip", { label: selection.label.slice(0, 40) })}
           </span>
         ) : null}
-        {queuedCount > 0 ? (
-          <button type="button" onClick={() => void onRunQueue()} className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25">
-            {tf("ve.runAll", { n: queuedCount })}
-          </button>
-        ) : null}
         {canManage ? (
           <button
             type="button"
@@ -272,22 +283,72 @@ export function EditorChat({
         ) : null}
       </div>
 
+      {/* Queued notes — each note states WHICH element it targets, right
+          above the input where the user just wrote it. */}
+      {queuedTasks.length > 0 ? (
+        <div className="scroll-slim max-h-44 shrink-0 space-y-1.5 overflow-y-auto border-t border-line px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t("ve.notesQueue")}</p>
+          {queuedTasks.map((task) => (
+            <div key={task.id} className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[10px] font-semibold text-amber-200">
+                  {tf("ve.taskTarget", { label: task.ref?.label?.slice(0, 50) || t("ve.noTarget") })}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("common.delete")}
+                  disabled={running}
+                  onClick={() => void removeTask(task.id)}
+                  className="ms-auto shrink-0 rounded p-0.5 text-slate-400 hover:bg-white/[0.08] hover:text-rose-300 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+              <p className="mt-0.5 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-200">{task.note || task.instruction}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
-        className="flex items-center gap-2 border-t border-line px-3 py-2.5"
+        className="shrink-0 border-t border-line px-3 py-2.5"
       >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t("chat.placeholder")}
-          className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-white/[0.04] px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/30"
-        />
-        <Button type="submit" size="sm" disabled={busy || !input.trim()} className="h-10 px-3">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        </Button>
+        {/* THE Run control lives at the bottom of the chat box — lit whenever
+            work is queued; pressing it swaps the rail to Tasks. */}
+        {queuedCount > 0 ? (
+          <Button
+            type="button"
+            onClick={() => void onRunQueue()}
+            disabled={running}
+            className="mb-2 h-9 w-full border border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
+          >
+            {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {running ? t("ve.running") : tf("ve.runAll", { n: queuedCount })}
+          </Button>
+        ) : null}
+        <div className="flex items-end gap-2">
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends; Shift+Enter = newline (standard chat UX).
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            rows={3}
+            placeholder={t("chat.placeholder")}
+            className="max-h-56 min-h-[72px] w-full flex-1 resize-y rounded-xl border border-line bg-white/[0.04] px-3 py-2.5 text-sm leading-relaxed text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/30"
+          />
+          <Button type="submit" size="sm" disabled={busy || !input.trim()} className="h-10 px-3">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </Button>
+        </div>
       </form>
 
       {/* Extend modal (absorbed from the preview ChatPanel) */}

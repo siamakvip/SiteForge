@@ -45,7 +45,7 @@ import { EditorChat, refToTaskRef } from "./editor-chat";
 import { EditorTasks } from "./editor-tasks";
 import { EditorInspector } from "./editor-inspector";
 
-type Tab = "chat" | "tasks" | "inspector";
+type Tab = "chat" | "tasks";
 type Tool = "select" | "marker" | "off";
 /** How a click/double-click on the canvas behaves:
  *  ai     → the selection lands in the AI chat (user describes the change);
@@ -302,18 +302,18 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   }, [activePage?.path]);
 
   // ---------- selection ----------
-  // The edit mode decides WHERE a selection lands: AI chat (describe the
-  // change) or the Settings rail (schema-driven direct editing). The tab
-  // never jumps to Tasks on its own.
-  const landTab = useCallback((mode: EditMode) => (mode === "ai" ? "chat" as const : "inspector" as const), []);
+  // The edit mode decides WHERE the rail content lands: AI mode → the chat
+  // (describe the change); manual mode → the rail itself becomes Settings
+  // (schema-driven direct editing — there is NO Settings tab to hunt for).
+  // The tab never jumps to Tasks on its own.
 
   const onSelectRef = useCallback(
     (ref: SfRef, propPath?: string) => {
       setSelection(propPath ? { ...ref, propPath } : ref);
       setFocusProp(propPath && editMode === "manual" ? topFieldKey(propPath) : null);
-      setTab(landTab(editMode));
+      if (editMode === "ai") setTab("chat");
     },
-    [editMode, landTab]
+    [editMode]
   );
 
   // Spec-canvas marker tool: numbered pin + note → straight into the queue.
@@ -388,10 +388,10 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
         });
       }
       setFocusProp(null);
-      // Stay in the mode's surface: AI chat in AI mode, Settings in manual.
-      setTab(landTab(editMode));
+      // Stay in the mode's surface: the chat in AI mode, Settings in manual.
+      if (editMode === "ai") setTab("chat");
     },
-    [resolveIframeSelection, activePath, editMode, landTab]
+    [resolveIframeSelection, activePath, editMode]
   );
 
   // Double-click = PRECISE selection (the exact clicked prop), never a
@@ -406,9 +406,9 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
       }
       setSelection(resolved);
       setFocusProp(resolved.propPath && editMode === "manual" ? topFieldKey(resolved.propPath) : null);
-      setTab(landTab(editMode));
+      if (editMode === "ai") setTab("chat");
     },
-    [resolveIframeSelection, onIframeSelect, editMode, landTab]
+    [resolveIframeSelection, onIframeSelect, editMode]
   );
 
   const onIframeMarker = useCallback(
@@ -625,7 +625,9 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
               onClick={() => {
                 setEditMode(key);
                 if (key === "manual" && tool === "marker") setTool("select");
-                setTab(key === "ai" ? "chat" : selection ? "inspector" : "chat");
+                // AI mode returns to the chat; manual mode swaps the rail to
+                // Settings through the render switch below (no extra tab).
+                if (key === "ai") setTab("chat");
               }}
               className={cn("inline-flex h-8 items-center gap-1 px-2 text-[11px]", editMode === key ? "bg-indigo-500/20 text-indigo-100" : "text-slate-400 hover:bg-white/[0.05]")}
             >
@@ -746,82 +748,15 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
 
         {/* right rail */}
         <div className="flex min-h-0 w-full shrink-0 flex-col border-s border-line bg-surface/60 lg:w-[380px]">
-          <div className="flex shrink-0 border-b border-line">
-            {(
-              [
-                { key: "chat", label: t("ve.chatTab"), badge: 0 },
-                ...(tasksActive ? [{ key: "tasks" as Tab, label: t("ve.tasksTab"), badge: queuedCount }] : []),
-                { key: "inspector", label: t("ve.inspectorTab"), badge: 0 },
-              ] as { key: Tab; label: string; badge: number }[]
-            ).map(({ key, label, badge }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={cn(
-                  "relative flex-1 px-2 py-2.5 text-xs font-semibold transition-colors",
-                  tab === key ? "border-b-2 border-indigo-400 text-white" : "text-slate-400 hover:text-slate-200"
-                )}
-              >
-                {label}
-                {badge > 0 ? <span className="ms-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">{badge}</span> : null}
-              </button>
-            ))}
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
-            {tab === "chat" ? (
-              <EditorChat
-                siteId={state.siteId}
-                locale={locale}
-                siteName={state.siteName}
-                messages={state.messages}
-                activePageTitle={activeTitle}
-                selection={selection}
-                queuedCount={queuedCount}
-                pendingPlan={locked && state.pendingPlan ? { id: state.pendingPlan.id, summary: state.pendingPlan.summary } : null}
-                canManage={canManage}
-                onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks: tasks as EditorTask[] }))}
-                onMessagesChanged={(messages) => setState((s) => ({ ...s, messages: messages.map((m) => ({ ...m, createdAt: new Date() })) }))}
-                onRunQueue={() => runQueue()}
-                onPlanCreated={async () => {
-                  // New pending plan on the server — resync the shell state.
-                  await refreshState();
-                  setPendingPlanDismissed(false);
-                }}
-                onPlanApplied={async () => {
-                  // Plan applied server-side — resync + materialize bundle
-                  // engines with ONE rebuild (chat-apply parity).
-                  await refreshState();
-                  setPendingPlanDismissed(false);
-                  if (hasBundle) {
-                    await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" }).catch(() => undefined);
-                    void pollBuildThenReload();
-                  }
-                }}
-                onPlanDiscarded={async () => {
-                  await refreshState();
-                  setPendingPlanDismissed(false);
-                }}
-              />
-            ) : null}
-            {tab === "tasks" ? (
-              <EditorTasks
-                siteId={state.siteId}
-                locale={locale}
-                tasks={state.tasks}
-                hasPendingPlan={!!state.pendingPlan}
-                buildQueuedNote={buildQueuedNote}
-                canUndoBatch={preBatchVersion !== null}
-                preBatchVersion={preBatchVersion}
-                running={running}
-                onRun={() => runQueue()}
-                onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks }))}
-                onUndoBatch={undoBatch}
-                onDiscardPendingPlan={discardPendingPlan}
-              />
-            ) : null}
-            {tab === "inspector" ? (
-              <div className="scroll-slim h-full overflow-y-auto">
+          {editMode === "manual" ? (
+            /* Manual mode: the rail IS Settings — no tab, no hunting. */
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-300" />
+                <span className="text-xs font-semibold text-white">{t("ve.inspectorTab")}</span>
+                <span className="ms-auto text-[10px] text-slate-500">{t("ve.modeManual")}</span>
+              </div>
+              <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
                 <EditorInspector
                   siteId={state.siteId}
                   locale={locale}
@@ -831,7 +766,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                   shell={state.shell}
                   shellPages={state.shellPages}
                   widgetLink={`/dashboard/sites/${state.siteId}/widgets`}
-                  focusProp={tab === "inspector" ? focusProp : null}
+                  focusProp={focusProp}
                   onPickMedia={pickMedia}
                   onSectionProps={applyProp}
                   onSectionVariant={(sectionId, variant) => {
@@ -855,8 +790,87 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                   locked={locked}
                 />
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex shrink-0 border-b border-line">
+                {(
+                  [
+                    { key: "chat", label: t("ve.chatTab"), badge: 0 },
+                    ...(tasksActive ? [{ key: "tasks" as Tab, label: t("ve.tasksTab"), badge: queuedCount }] : []),
+                  ] as { key: Tab; label: string; badge: number }[]
+                ).map(({ key, label, badge }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setTab(key)}
+                    className={cn(
+                      "relative flex-1 px-2 py-2.5 text-xs font-semibold transition-colors",
+                      tab === key ? "border-b-2 border-indigo-400 text-white" : "text-slate-400 hover:text-slate-200"
+                    )}
+                  >
+                    {label}
+                    {badge > 0 ? <span className="ms-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">{badge}</span> : null}
+                  </button>
+                ))}
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {tab === "chat" ? (
+                  <EditorChat
+                    siteId={state.siteId}
+                    locale={locale}
+                    siteName={state.siteName}
+                    messages={state.messages}
+                    activePageTitle={activeTitle}
+                    selection={selection}
+                    tasks={state.tasks}
+                    running={running}
+                    queuedCount={queuedCount}
+                    pendingPlan={locked && state.pendingPlan ? { id: state.pendingPlan.id, summary: state.pendingPlan.summary } : null}
+                    canManage={canManage}
+                    onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks: tasks as EditorTask[] }))}
+                    onMessagesChanged={(messages) => setState((s) => ({ ...s, messages: messages.map((m) => ({ ...m, createdAt: new Date() })) }))}
+                    onRunQueue={() => runQueue()}
+                    onPlanCreated={async () => {
+                      // New pending plan on the server — resync the shell state.
+                      await refreshState();
+                      setPendingPlanDismissed(false);
+                    }}
+                    onPlanApplied={async () => {
+                      // Plan applied server-side — resync + materialize bundle
+                      // engines with ONE rebuild (chat-apply parity).
+                      await refreshState();
+                      setPendingPlanDismissed(false);
+                      if (hasBundle) {
+                        await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" }).catch(() => undefined);
+                        void pollBuildThenReload();
+                      }
+                    }}
+                    onPlanDiscarded={async () => {
+                      await refreshState();
+                      setPendingPlanDismissed(false);
+                    }}
+                  />
+                ) : null}
+                {tab === "tasks" ? (
+                  <EditorTasks
+                    siteId={state.siteId}
+                    locale={locale}
+                    tasks={state.tasks}
+                    hasPendingPlan={!!state.pendingPlan}
+                    buildQueuedNote={buildQueuedNote}
+                    canUndoBatch={preBatchVersion !== null}
+                    preBatchVersion={preBatchVersion}
+                    running={running}
+                    onRun={() => runQueue()}
+                    onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks }))}
+                    onUndoBatch={undoBatch}
+                    onDiscardPendingPlan={discardPendingPlan}
+                  />
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
       </div>
 

@@ -117,6 +117,25 @@ export function SpecCanvas({
     };
   }, [spec, page]);
 
+  /** Match the clicked text against the section's text props — the SAME
+   *  containment logic the double-click path uses — so a single click lands
+   *  on the exact text element (button label, heading, price line), not just
+   *  the enclosing section. */
+  function preciseProp(section: EditorSectionUI, clicked: string): string | null {
+    const candidates = collectTextProps(section.props);
+    let hit = candidates.find((c) => c.value === clicked);
+    if (!hit) {
+      let best: { path: string; len: number } | null = null;
+      for (const c of candidates) {
+        if (clicked.includes(c.value) || c.value.includes(clicked)) {
+          if (!best || c.value.length > best.len) best = { path: c.path, len: c.value.length };
+        }
+      }
+      if (best) hit = candidates.find((c) => c.path === best!.path);
+    }
+    return hit ? hit.path : null;
+  }
+
   function handleCanvasClick(e: React.MouseEvent) {
     if (tool === "off") return;
     const target = e.target as HTMLElement;
@@ -132,7 +151,8 @@ export function SpecCanvas({
         return;
       }
     }
-    if (anchor || target.closest("button, input, textarea, select, [contenteditable]")) return;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    if (target.closest("button")) e.preventDefault(); // selectable, but inert
     const wrapper = target.closest("[data-sf-section]");
     if (!wrapper) return;
     const sectionId = wrapper.getAttribute("data-sf-section") ?? "";
@@ -142,6 +162,17 @@ export function SpecCanvas({
       setMarkerDraft({ x: e.clientX, y: e.clientY, ref });
       setMarkerNote("");
       return;
+    }
+    // Prefer the precise text element the user aimed at; fall back to the
+    // section ref (never silently swallow the click on a button).
+    const section = page?.sections.find((s) => s.id === sectionId);
+    const clicked = (target.innerText ?? target.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (section && clicked) {
+      const propPath = preciseProp(section, clicked);
+      if (propPath) {
+        onSelect(ref, propPath);
+        return;
+      }
     }
     onSelect(ref);
   }
@@ -177,6 +208,8 @@ export function SpecCanvas({
     const ref = sectionsByRef.get(sectionId);
     if (ref) onSelect(ref, hit.path);
   }
+
+  const selectedRef = selectedNum !== null ? refs.find((r) => r.num === selectedNum) ?? null : null;
 
   if (!page || !specPage) return null;
 
@@ -227,7 +260,8 @@ export function SpecCanvas({
       {selectedNum !== null ? (
         <div className="pointer-events-none fixed bottom-4 start-1/2 z-40 -translate-x-1/2 rounded-full border border-indigo-400/40 bg-[#0b0f19]/90 px-3 py-1.5 text-[11px] text-indigo-200 shadow-lg">
           <MousePointerClick className="me-1 inline h-3 w-3" />
-          {t("ve.selectedElement")} #{selectedNum} — {t("ve.selectHint")}
+          {t("ve.selectedElement")} #{selectedNum}
+          {selectedRef ? ` — ${selectedRef.label.slice(0, 48)}` : null}
         </div>
       ) : null}
 

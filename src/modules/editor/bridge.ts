@@ -76,18 +76,44 @@ function descriptor(el){
 
 function post(msg){try{window.parent.postMessage(Object.assign({source:"sf-editor-bridge",pagePath:CONFIG.pagePath},msg),"*");}catch(e){}}
 
+// Fine-grained picking: the user aims at WHAT THEY SEE (a button, a heading,
+// a price line) — not the enclosing <section>. Priority:
+//   1. nearest semantic element (button/a/heading/p/li/img/…) within 4 hops;
+//   2. nearest element holding its OWN text (div-wrapped titles/CTAs in
+//      agent-written HTML) within 3 hops;
+//   3. nearest structural container (section/header/footer/…);
+//   4. the raw element.
+var SEMANTIC=/^(button|a|h1|h2|h3|h4|h5|h6|p|li|img|blockquote|label|figcaption|summary|th|td)$/i;
+
+function directText(el){
+  var kids=el.childNodes;
+  for(var i=0;i<kids.length;i++){
+    if(kids[i].nodeType===3&&(kids[i].textContent||"").trim().length>0)return true;
+  }
+  return false;
+}
+
 function pickElement(x,y){
   var el=document.elementFromPoint(x,y);
   if(!el)return null;
   if(el.hasAttribute&&el.hasAttribute("data-sf-bridge"))return null;
-  // climb to a "meaningful" block: prefer section-ish containers.
   var node=el,depth=0;
-  while(node&&node.parentElement&&depth<6){
-    var tag=(node.tagName||"").toLowerCase();
-    if(tag==="section"||tag==="header"||tag==="footer"||tag==="article"||tag==="nav"||tag==="main"||tag==="h1"||tag==="h2"||tag==="h3"||tag==="p"||tag==="a"||tag==="button"||tag==="img"||tag==="li"||tag==="blockquote")break;
+  while(node&&node.parentElement&&depth<4){
+    if(node.tagName&&SEMANTIC.test(node.tagName))return node;
     node=node.parentElement;depth++;
   }
-  return node||el;
+  node=el;depth=0;
+  while(node&&depth<3){
+    if(node.tagName&&node.tagName!=="SCRIPT"&&node.tagName!=="STYLE"&&directText(node))return node;
+    node=node.parentElement;depth++;
+  }
+  node=el;depth=0;
+  while(node&&node.parentElement&&depth<6){
+    var tag=(node.tagName||"").toLowerCase();
+    if(tag==="section"||tag==="header"||tag==="footer"||tag==="article"||tag==="nav"||tag==="main")return node;
+    node=node.parentElement;depth++;
+  }
+  return el||node;
 }
 
 document.addEventListener("mousemove",function(e){
@@ -125,7 +151,8 @@ document.addEventListener("click",function(e){
 
 // Double-click (select mode): report the PRECISELY clicked element text on
 // top of the structural descriptor — the parent resolves the exact prop
-// (props.title, props.items[2].q, …) and opens the inline editor.
+// (props.title, props.items[2].q, …). The selection ring moves to the
+// precise text element, so the user SEES the tighter target.
 document.addEventListener("dblclick",function(e){
   if(MODE!=="select")return;
   var target=e.target;
@@ -133,7 +160,13 @@ document.addEventListener("dblclick",function(e){
   e.preventDefault();e.stopPropagation();
   var el=pickElement(e.clientX,e.clientY);
   if(!el)return;
-  selectedEl=el;draw();
+  var preciseEl=target,depth=0;
+  while(preciseEl&&depth<3){
+    if(preciseEl.tagName&&preciseEl.tagName!=="SCRIPT"&&directText(preciseEl))break;
+    preciseEl=preciseEl.parentElement;depth++;
+  }
+  selectedEl=(preciseEl&&preciseEl.tagName)?preciseEl:el;
+  draw();
   var precise=(target.innerText||target.textContent||"").replace(/\\s+/g," ").trim().slice(0,300);
   post({type:"sf:dblclick",descriptor:descriptor(el),clickText:precise,viewport:{x:e.clientX,y:e.clientY}});
 },true);

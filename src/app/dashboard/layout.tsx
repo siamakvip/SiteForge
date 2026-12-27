@@ -1,9 +1,8 @@
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { AppNav, type NavItem } from "@/components/app-nav";
+import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { SignOutButton } from "@/components/signout-button";
-import { SitesPanel } from "@/components/sites-panel";
 import { listWorkspaceSites } from "@/modules/identity/site-access";
 
 export default async function DashboardLayout({
@@ -12,17 +11,17 @@ export default async function DashboardLayout({
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  // "My Sites" lives in the workspace panel (SitesPanel) — the dedicated site
-  // selector + per-site tools replace the flat sidebar link. The mobile pill
-  // nav keeps a plain My Sites entry (the panel is md+ only).
-  const items: NavItem[] = [
+  // "My Sites" is a first-class sidebar item inserted right after Dashboard
+  // by WorkspaceSidebar (stack drill-down: menu → sites → site tools, with a
+  // Back button per level). The desktop menu below omits it deliberately.
+  const items = [
     { href: "/dashboard", label: t("side.dashboard"), icon: "dashboard" },
     { href: "/dashboard/usage", label: t("side.usage"), icon: "usage" },
     { href: "/dashboard/billing", label: t("side.billing"), icon: "billing" },
     { href: "/dashboard/support", label: t("side.support"), icon: "ticket" },
     { href: "/dashboard/settings", label: t("side.settings"), icon: "settings" },
   ];
-  const mobileItems: NavItem[] = [
+  const mobileItems = [
     { href: "/dashboard", label: t("side.dashboard"), icon: "dashboard" },
     { href: "/dashboard/sites", label: t("side.sites"), icon: "sites" },
     { href: "/dashboard/usage", label: t("side.usage"), icon: "usage" },
@@ -32,15 +31,16 @@ export default async function DashboardLayout({
   ];
 
   // Workspace sites: owned + shared-with-me (collaboration). Both get the
-  // same persistent panel; the tool set inside is role-filtered.
+  // same drill-down menu; the tool set inside is role-filtered.
   const sites = await listWorkspaceSites(user);
 
   return (
     <div className="flex min-h-screen">
-      <AppNav
+      <WorkspaceSidebar
         items={items}
         mobileItems={mobileItems}
-        sidebarExtra={<SitesPanel sites={sites} locale={locale} />}
+        sites={sites}
+        locale={locale}
         footer={
           <div className="border-t border-line px-2 pt-3">
             <p className="truncate text-sm font-medium text-white">{user.name}</p>
