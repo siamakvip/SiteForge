@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { getEffectiveLimits } from "@/modules/billing/billing-service";
+import { getEffectiveSupportLimits } from "@/modules/support/config";
 import { monthStart } from "@/modules/analytics/usage";
 
 // Service errors are thrown as bare Error codes; route handlers map them to
@@ -157,12 +158,22 @@ export async function setUserRole(
  */
 export async function setUserLimits(
   userId: string,
-  limits: { sitesLimit?: number | null; tokenQuota?: number | null }
+  limits: {
+    sitesLimit?: number | null;
+    tokenQuota?: number | null;
+    supportQuota?: number | null;
+    supportTokenQuota?: number | null;
+  }
 ) {
   const target = await db.user.findUnique({ where: { id: userId } });
   if (!target) throw new Error("USER_NOT_FOUND");
 
-  const data: { sitesLimitOverride?: number | null; tokenQuotaOverride?: number | null } = {};
+  const data: {
+    sitesLimitOverride?: number | null;
+    tokenQuotaOverride?: number | null;
+    supportQuotaOverride?: number | null;
+    supportTokenQuotaOverride?: number | null;
+  } = {};
   if (limits.sitesLimit !== undefined) {
     if (limits.sitesLimit !== null && (!Number.isInteger(limits.sitesLimit) || limits.sitesLimit < 0)) {
       throw new Error("INVALID_LIMIT");
@@ -175,11 +186,33 @@ export async function setUserLimits(
     }
     data.tokenQuotaOverride = limits.tokenQuota;
   }
+  // Support agent overrides — same validation; null clears back to plan.
+  if (limits.supportQuota !== undefined) {
+    if (limits.supportQuota !== null && (!Number.isInteger(limits.supportQuota) || limits.supportQuota < 0)) {
+      throw new Error("INVALID_LIMIT");
+    }
+    data.supportQuotaOverride = limits.supportQuota;
+  }
+  if (limits.supportTokenQuota !== undefined) {
+    if (
+      limits.supportTokenQuota !== null &&
+      (!Number.isInteger(limits.supportTokenQuota) || limits.supportTokenQuota < 0)
+    ) {
+      throw new Error("INVALID_LIMIT");
+    }
+    data.supportTokenQuotaOverride = limits.supportTokenQuota;
+  }
 
   return db.user.update({
     where: { id: userId },
     data,
-    select: { id: true, sitesLimitOverride: true, tokenQuotaOverride: true },
+    select: {
+      id: true,
+      sitesLimitOverride: true,
+      tokenQuotaOverride: true,
+      supportQuotaOverride: true,
+      supportTokenQuotaOverride: true,
+    },
   });
 }
 
@@ -196,6 +229,8 @@ export async function getUserDetail(userId: string) {
       createdAt: true,
       sitesLimitOverride: true,
       tokenQuotaOverride: true,
+      supportQuotaOverride: true,
+      supportTokenQuotaOverride: true,
       sites: {
         orderBy: { createdAt: "desc" },
         select: { id: true, name: true, status: true, published: true, createdAt: true },
@@ -225,6 +260,7 @@ export async function getUserDetail(userId: string) {
 
   // Effective limits + plan defaults for the admin limits editor.
   const limits = await getEffectiveLimits(userId);
+  const supportLimits = await getEffectiveSupportLimits(userId);
   const activeSites = user.sites.filter((s) => s.status !== "DELETED").length;
 
   return {
@@ -243,6 +279,11 @@ export async function getUserDetail(userId: string) {
       sitesLimitSource: limits.sitesLimitSource,
       tokenQuotaSource: limits.tokenQuotaSource,
       activeSites,
+    },
+    supportLimits: {
+      messagesQuota: supportLimits.messagesQuota,
+      tokensQuota: supportLimits.tokensQuota,
+      messagesSource: supportLimits.messagesSource,
     },
   };
 }

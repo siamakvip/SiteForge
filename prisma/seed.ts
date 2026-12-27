@@ -44,6 +44,11 @@ async function main() {
       agentTokenQuota: 50_000,
       sitesLimit: 1,
       featuresJson: ["feat.subdomain", "feat.showcase"],
+      // AI support chat: DISABLED on Free by default (supportQuota null) —
+      // the admin decides per plan in /admin/settings; an admin-set
+      // per-user override can still grant a single Free user access.
+      supportQuota: null as number | null,
+      supportTokenQuota: null as number | null,
     },
     {
       name: "Starter",
@@ -51,6 +56,8 @@ async function main() {
       priceUsd: 1900,
       agentTokenQuota: 300_000,
       sitesLimit: 3,
+      supportQuota: 30, // AI support: 30 user messages/month
+      supportTokenQuota: null as number | null, // follow Setting.supportMonthlyTokens
       featuresJson: [
         "feat.subdomain",
         "feat.customDomain",
@@ -64,6 +71,8 @@ async function main() {
       priceUsd: 4900,
       agentTokenQuota: 1_000_000,
       sitesLimit: 10,
+      supportQuota: 100, // AI support: 100 user messages/month
+      supportTokenQuota: null as number | null,
       featuresJson: [
         "feat.subdomain",
         "feat.customDomain",

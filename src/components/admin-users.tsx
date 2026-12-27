@@ -37,10 +37,17 @@ export type UserDetail = {
     createdAt: string;
     sitesLimitOverride: number | null;
     tokenQuotaOverride: number | null;
+    supportQuotaOverride: number | null;
+    supportTokenQuotaOverride: number | null;
     sites: { id: string; name: string; status: string; published: boolean; createdAt: string }[];
   };
   usage: { tokens: number; calls: number; monthTokens?: number; overdraftTokens?: number; overdraftCalls?: number };
   limits: UserLimits;
+  supportLimits?: {
+    messagesQuota: number | null;
+    tokensQuota: number;
+    messagesSource: "plan" | "override" | "default";
+  };
 };
 
 export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
@@ -336,8 +343,11 @@ export function AdminUsersPanel({ currentUserId }: { currentUserId: string }) {
  */
 function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d: UserDetail) => void }) {
   const l = detail.limits;
+  const sl = detail.supportLimits;
   const [sites, setSites] = useState(detail.user.sitesLimitOverride?.toString() ?? "");
   const [quota, setQuota] = useState(detail.user.tokenQuotaOverride?.toString() ?? "");
+  const [supportQuota, setSupportQuota] = useState(detail.user.supportQuotaOverride?.toString() ?? "");
+  const [supportTokens, setSupportTokens] = useState(detail.user.supportTokenQuotaOverride?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
@@ -345,8 +355,16 @@ function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d
   useEffect(() => {
     setSites(detail.user.sitesLimitOverride?.toString() ?? "");
     setQuota(detail.user.tokenQuotaOverride?.toString() ?? "");
+    setSupportQuota(detail.user.supportQuotaOverride?.toString() ?? "");
+    setSupportTokens(detail.user.supportTokenQuotaOverride?.toString() ?? "");
     setMsg(null);
-  }, [detail.user.id, detail.user.sitesLimitOverride, detail.user.tokenQuotaOverride]);
+  }, [
+    detail.user.id,
+    detail.user.sitesLimitOverride,
+    detail.user.tokenQuotaOverride,
+    detail.user.supportQuotaOverride,
+    detail.user.supportTokenQuotaOverride,
+  ]);
 
   async function save(clear: boolean) {
     setBusy(true);
@@ -356,17 +374,25 @@ function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d
       if (clear) {
         body.sitesLimit = null;
         body.tokenQuota = null;
+        body.supportQuota = null;
+        body.supportTokenQuota = null;
       } else {
         const parsedSites = sites.trim() === "" ? null : Number(sites);
         const parsedQuota = quota.trim() === "" ? null : Number(quota);
+        const parsedSupport = supportQuota.trim() === "" ? null : Number(supportQuota);
+        const parsedSupportTokens = supportTokens.trim() === "" ? null : Number(supportTokens);
         if ((parsedSites !== null && (!Number.isInteger(parsedSites) || parsedSites < 0)) ||
-            (parsedQuota !== null && (!Number.isInteger(parsedQuota) || parsedQuota < 0))) {
+            (parsedQuota !== null && (!Number.isInteger(parsedQuota) || parsedQuota < 0)) ||
+            (parsedSupport !== null && (!Number.isInteger(parsedSupport) || parsedSupport < 0)) ||
+            (parsedSupportTokens !== null && (!Number.isInteger(parsedSupportTokens) || parsedSupportTokens < 0))) {
           setMsg({ tone: "err", text: "Values must be whole numbers ≥ 0 (or empty)." });
           setBusy(false);
           return;
         }
         body.sitesLimit = parsedSites;
         body.tokenQuota = parsedQuota;
+        body.supportQuota = parsedSupport;
+        body.supportTokenQuota = parsedSupportTokens;
       }
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
@@ -441,6 +467,40 @@ function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d
             aria-label="Token quota override"
           />
         </label>
+        <label className="block">
+          <span className="text-[11px] font-medium text-slate-400">
+            Support msgs / month{" "}
+            {sl ? (
+              <span className={sl.messagesSource === "override" ? "text-amber-300" : "text-slate-500"}>
+                (eff. {sl.messagesQuota === null ? "disabled" : sl.messagesQuota}
+                {sl.messagesSource === "override" ? " · override" : ""})
+              </span>
+            ) : null}
+          </span>
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={supportQuota}
+            onChange={(e) => setSupportQuota(e.target.value)}
+            placeholder={sl?.messagesQuota === null ? "disabled (plan)" : sl ? `${sl.messagesQuota} (plan)` : "plan"}
+            className="mt-1.5"
+            aria-label="Support messages override"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium text-slate-400">Support tokens / month</span>
+          <Input
+            type="number"
+            min={0}
+            step={1000}
+            value={supportTokens}
+            onChange={(e) => setSupportTokens(e.target.value)}
+            placeholder={sl ? `${sl.tokensQuota.toLocaleString("en-US")} (eff.)` : "default"}
+            className="mt-1.5"
+            aria-label="Support token quota override"
+          />
+        </label>
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-2">
@@ -448,7 +508,7 @@ function UserLimitsEditor({ detail, onSaved }: { detail: UserDetail; onSaved: (d
           size="sm"
           variant="subtle"
           onClick={() => save(true)}
-          disabled={busy || (detail.user.sitesLimitOverride === null && detail.user.tokenQuotaOverride === null)}
+          disabled={busy || (detail.user.sitesLimitOverride === null && detail.user.tokenQuotaOverride === null && detail.user.supportQuotaOverride === null && detail.user.supportTokenQuotaOverride === null)}
           title="Clear both overrides — back to plan values"
         >
           <RefreshCcw className="h-3.5 w-3.5" /> Use plan

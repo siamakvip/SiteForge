@@ -48,7 +48,7 @@ export * from "./blueprint";
 export type { Intake };
 export type { SiteSpec, ChangePlanDiff };
 
-export type GatewayPurpose = "plan" | "build" | "chat" | "extend";
+export type GatewayPurpose = "plan" | "build" | "chat" | "extend" | "support";
 
 export type GatewayMessage = {
   role: "system" | "user" | "assistant";
@@ -72,6 +72,18 @@ export type ChatArgs = {
    * can never be called twice for the same job.
    */
   forceMock?: boolean;
+  /**
+   * Model override (support agent): the support chat uses
+   * Setting.supportModel while sharing aiBaseUrl/aiApiKey with the builder
+   * model. Written to the AiCall ledger so per-purpose cost stays readable.
+   */
+  model?: string;
+  /**
+   * Refuse the deterministic mock fallback. The support agent sets this — a
+   * scripted mock answering real customers is worse than a transparent
+   * "temporarily unavailable" error the UI turns into "open a ticket".
+   */
+  noMock?: boolean;
 };
 
 export type ChatResult = {
@@ -103,15 +115,29 @@ function defaultTimeoutFor(purpose: GatewayPurpose): number {
  * Quota: soft-overdraft policy (quota.ts) — the call is refused only when
  * usage is past quota + overage grace; calls that start in the overdraft
  * zone are metered with overdraft=true (real calls only).
+ * SUPPORT purpose: quota is enforced by modules/support/quota.ts against the
+ * SEPARATE support budgets (messages + tokens per plan), so this call skips
+ * the builder-quota gate — and support tokens are excluded from the builder
+ * quota's usage sum (quota.ts). noMock=true refuses the mock fallback.
  */
 export async function chat(args: ChatArgs): Promise<ChatResult> {
-  const { overdraft: overQuotaAtStart } = await assertQuotaForCall(args.userId);
+  const overQuotaAtStart = args.purpose === "support" ? false : (await assertQuotaForCall(args.userId)).overdraft;
 
   const settings = await getSystemSettings();
 
   let result: ChatResult;
   if (!args.forceMock && isRealAiConfigured(settings)) {
     result = await callRealApi(args, settings!);
+  } else if (args.noMock) {
+    // Support path: never fall back to the mock generator — surface the real
+    // cause instead (not configured vs provider down) so the UI can say
+    // "temporarily unavailable — open a ticket" honestly.
+    throw new AiApiError(
+      isRealAiConfigured(settings)
+        ? "AI provider call failed — support is temporarily unavailable"
+        : "Support model is not configured",
+      isRealAiConfigured(settings) ? 502 : 503
+    );
   } else {
     // Kill-switch (Phase 0): when the admin disables mock generation, refuse
     // with a transparent error instead of producing demo content — including
@@ -125,7 +151,7 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
       userId: args.userId,
       siteId: args.siteId,
       purpose: args.purpose,
-      model: result.provider === "mock" ? "mock" : (settings?.aiModel ?? result.provider),
+      model: result.provider === "mock" ? "mock" : (args.model ?? settings?.aiModel ?? result.provider),
       provider: result.provider === "mock" ? "mock" : result.provider,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
@@ -144,10 +170,15 @@ export async function chat(args: ChatArgs): Promise<ChatResult> {
 
 async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnType<typeof getSystemSettings>>>): Promise<ChatResult> {
   const base = settings.aiBaseUrl!.replace(/\/$/, "");
+  // Support calls override the model NAME only (same baseUrl/key — the image
+  // pipeline follows the same pattern). The non-null assertion mirrors the
+  // original contract: chat() reaches callRealApi only when the provider is
+  // fully configured (aiModel set) or the support module passed an override.
+  const model = args.model ?? settings.aiModel!;
   const body: Record<string, unknown> = {
-    model: settings.aiModel,
+    model,
     messages: args.messages,
-    temperature: 0.7,
+    temperature: args.purpose === "support" ? 0.4 : 0.7,
     max_tokens: args.maxTokens ?? settings.aiMaxTokensPerJob ?? 4096,
   };
   if (args.jsonMode) body.response_format = { type: "json_object" };
@@ -205,7 +236,7 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
           purpose: args.purpose,
           httpStatus: res.status,
           baseUrl: base,
-          model: settings.aiModel,
+          model,
           durationMs: Date.now() - startedAt,
           bodyHead,
         });
@@ -238,7 +269,7 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
     const text = data.choices?.[0]?.message?.content ?? "";
     log.info("ai-gateway", "real API call ok", {
       purpose: args.purpose,
-      model: settings.aiModel,
+      model,
       durationMs: Date.now() - startedAt,
       inputTokens: data.usage?.prompt_tokens,
       outputTokens: data.usage?.completion_tokens,
@@ -248,7 +279,7 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
       text,
       inputTokens: data.usage?.prompt_tokens ?? estimateTokens(JSON.stringify(args.messages)),
       outputTokens: data.usage?.completion_tokens ?? estimateTokens(text),
-      provider: settings.aiModel!,
+      provider: model,
       finishReason,
     };
   } finally {

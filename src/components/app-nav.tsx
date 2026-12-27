@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  BookOpen,
   CreditCard,
   Folder,
   Globe,
@@ -33,6 +34,7 @@ const icons = {
   refresh: RefreshCw,
   ticket: LifeBuoy,
   flag: Flag,
+  book: BookOpen,
 } as const;
 
 export type NavItem = { href: string; label: string; icon: keyof typeof icons };

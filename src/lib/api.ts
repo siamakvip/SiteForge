@@ -79,6 +79,15 @@ const STATUS_BY_ERROR: Record<string, number> = {
   // Real payments (Phase 4)
   PAYMENT_NOT_CONFIGURED: 503,
   PAYMENT_GATEWAY_ERROR: 502,
+  // AI support agent (modules/support) — interactive chat, so quota stops are
+  // hard and mapped to client-recognized codes (upgrade → /dashboard/billing).
+  SUPPORT_DISABLED: 503,
+  SUPPORT_RATE_LIMITED: 429,
+  SUPPORT_QUOTA_MESSAGES: 402,
+  SUPPORT_QUOTA_TOKENS: 402,
+  SUPPORT_LOCKED: 403,
+  SUPPORT_MODEL_FAILED: 502,
+  CONVERSATION_NOT_ACTIVE: 409,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */
@@ -107,7 +116,14 @@ export function errorResponse(e: unknown): NextResponse {
     if (status) {
       // Plain coded errors carry message === code (existing client contract);
       // AiOutputInvalidError carries a friendly message + its code.
-      return NextResponse.json({ error: e.message, code }, { status });
+      const body: Record<string, unknown> = { error: e.message, code };
+      // Support rate limiting carries the exact moment the window frees up.
+      const retryAfter = (e as unknown as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+      if (typeof retryAfter === "number") {
+        body.retryAfterSeconds = Math.ceil(retryAfter);
+        body.error = `Support rate limit reached — try again in about ${Math.ceil(retryAfter / 60)} minute(s).`;
+      }
+      return NextResponse.json(body, { status });
     }
   }
   console.error("[api] Unhandled server error:", e);

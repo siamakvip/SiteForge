@@ -43,8 +43,12 @@ export async function getUserQuota(userId: string): Promise<{ used: number; quot
   // Mock rows (provider = "mock") are ledger bookkeeping only — the mock
   // generator costs the platform nothing and demo content must never eat the
   // user's real monthly quota (roadmap Phase 0, problem 5 / acceptance 4).
+  // Support-agent rows (purpose = "support") have their OWN budgets
+  // (modules/support/quota.ts: per-plan messages + tokens) — counting them
+  // here would silently drain the BUILDER quota every time a user chats with
+  // support, so they are excluded from this sum.
   const agg = await db.aiCall.aggregate({
-    where: { userId, provider: { not: "mock" }, createdAt: { gte: monthStart() } },
+    where: { userId, provider: { not: "mock" }, purpose: { not: "support" }, createdAt: { gte: monthStart() } },
     _sum: { inputTokens: true, outputTokens: true },
   });
   const used = (agg._sum.inputTokens ?? 0) + (agg._sum.outputTokens ?? 0);

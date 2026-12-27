@@ -49,6 +49,15 @@ export async function PUT(req: NextRequest) {
     smtpPass?: string | null;
     smtpFrom?: string | null;
     smtpSecure?: boolean;
+    supportEnabled?: boolean;
+    supportModel?: string | null;
+    supportSystemPrompt?: string | null;
+    supportKnowledgeExtra?: string | null;
+    supportHourlyLimit?: number;
+    supportMonthlyTokens?: number;
+    supportMaxReplyTokens?: number;
+    supportHistoryTurns?: number;
+    supportMaxMsgChars?: number;
   } | null;
 
   if (!body) return bad("Invalid payload.");
@@ -87,6 +96,15 @@ async function updateSettings(body: {
   smtpPass?: string | null;
   smtpFrom?: string | null;
   smtpSecure?: boolean;
+  supportEnabled?: boolean;
+  supportModel?: string | null;
+  supportSystemPrompt?: string | null;
+  supportKnowledgeExtra?: string | null;
+  supportHourlyLimit?: number;
+  supportMonthlyTokens?: number;
+  supportMaxReplyTokens?: number;
+  supportHistoryTurns?: number;
+  supportMaxMsgChars?: number;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
@@ -141,6 +159,15 @@ async function updateSettings(body: {
       ? body.smtpPort
       : null;
 
+  // ---- Support agent ----
+  // Numbers are clamped server-side (the form is advisory, the API is the
+  // boundary). supportModel shares aiBaseUrl/aiApiKey — image-pipeline style.
+  const supportHourlyLimit = clampNum(body.supportHourlyLimit, 10, 1, 1000);
+  const supportMonthlyTokens = clampNum(body.supportMonthlyTokens, 100_000, 1000, 50_000_000);
+  const supportMaxReplyTokens = clampNum(body.supportMaxReplyTokens, 900, 100, 8000);
+  const supportHistoryTurns = clampNum(body.supportHistoryTurns, 12, 1, 50);
+  const supportMaxMsgChars = clampNum(body.supportMaxMsgChars, 2000, 100, 8000);
+
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
     aiApiKey,
@@ -165,5 +192,19 @@ async function updateSettings(body: {
     smtpPass,
     smtpFrom: (body.smtpFrom ?? "").trim() || null,
     smtpSecure: body.smtpSecure ?? true,
+    supportEnabled: body.supportEnabled ?? false,
+    supportModel: (body.supportModel ?? "").trim() || null,
+    supportSystemPrompt: (body.supportSystemPrompt ?? "").trim() || null,
+    supportKnowledgeExtra: (body.supportKnowledgeExtra ?? "").trim() || null,
+    supportHourlyLimit,
+    supportMonthlyTokens,
+    supportMaxReplyTokens,
+    supportHistoryTurns,
+    supportMaxMsgChars,
   });
+}
+
+function clampNum(v: number | undefined, fallback: number, min: number, max: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback;
+  return Math.min(max, Math.max(min, n));
 }

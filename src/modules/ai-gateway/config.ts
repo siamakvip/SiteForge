@@ -45,6 +45,16 @@ export type SystemSettings = {
   smtpPass: string | null;
   smtpFrom: string | null;
   smtpSecure: boolean;
+  /** Support agent (modules/support): separate chat model + anti-abuse budgets. */
+  supportEnabled: boolean;
+  supportModel: string | null;
+  supportSystemPrompt: string | null;
+  supportKnowledgeExtra: string | null;
+  supportHourlyLimit: number;
+  supportMonthlyTokens: number;
+  supportMaxReplyTokens: number;
+  supportHistoryTurns: number;
+  supportMaxMsgChars: number;
 };
 
 export async function getSystemSettings() {

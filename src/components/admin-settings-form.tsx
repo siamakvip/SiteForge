@@ -31,6 +31,15 @@ type SettingsPayload = {
   smtpPass: string;
   smtpFrom: string;
   smtpSecure: boolean;
+  supportEnabled: boolean;
+  supportModel: string;
+  supportSystemPrompt: string;
+  supportKnowledgeExtra: string;
+  supportHourlyLimit: number;
+  supportMonthlyTokens: number;
+  supportMaxReplyTokens: number;
+  supportHistoryTurns: number;
+  supportMaxMsgChars: number;
 };
 
 type AiProbeResult = {
@@ -81,6 +90,15 @@ const empty: SettingsPayload = {
   smtpPass: "",
   smtpFrom: "",
   smtpSecure: false,
+  supportEnabled: false,
+  supportModel: "",
+  supportSystemPrompt: "",
+  supportKnowledgeExtra: "",
+  supportHourlyLimit: 10,
+  supportMonthlyTokens: 100000,
+  supportMaxReplyTokens: 900,
+  supportHistoryTurns: 12,
+  supportMaxMsgChars: 2000,
 };
 
 export function AdminSettingsForm() {
@@ -167,6 +185,15 @@ export function AdminSettingsForm() {
           smtpPass: form.smtpPass || null,
           smtpFrom: form.smtpFrom || null,
           smtpSecure: form.smtpSecure,
+          supportEnabled: form.supportEnabled,
+          supportModel: form.supportModel || null,
+          supportSystemPrompt: form.supportSystemPrompt || null,
+          supportKnowledgeExtra: form.supportKnowledgeExtra || null,
+          supportHourlyLimit: Number(form.supportHourlyLimit) || 10,
+          supportMonthlyTokens: Number(form.supportMonthlyTokens) || 100000,
+          supportMaxReplyTokens: Number(form.supportMaxReplyTokens) || 900,
+          supportHistoryTurns: Number(form.supportHistoryTurns) || 12,
+          supportMaxMsgChars: Number(form.supportMaxMsgChars) || 2000,
         }),
       });
       if (res.ok) {
@@ -361,6 +388,157 @@ export function AdminSettingsForm() {
               )}
             </div>
           ) : null}
+        </div>
+      </div>
+
+      {/* Support agent — AI customer support chat */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Support agent (AI)</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          A dedicated chat model that answers customer questions in the dashboard. Shares the
+          base URL and API key above — only the model name differs. There is no mock fallback:
+          when the provider is down users see a transparent &quot;temporarily unavailable&quot;
+          message and can file a regular ticket instead. Escalations land in
+          &quot;Support tickets&quot; tagged <span className="font-medium text-indigo-300">AI</span>.
+        </p>
+
+        <label className="mt-5 flex cursor-pointer items-start gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.supportEnabled}
+            onClick={() => set("supportEnabled", !form.supportEnabled)}
+            className={cn(
+              "relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors",
+              form.supportEnabled ? "bg-emerald-500/70" : "bg-white/10"
+            )}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                form.supportEnabled ? "start-[22px]" : "start-0.5"
+              }`}
+            />
+          </button>
+          <span className="text-sm text-slate-300">
+            Enable the AI support chat
+            <span className="mt-1 block text-xs text-slate-500">
+              Requires the base URL + API key above AND a model name here. Per-plan access and
+              budgets are configured in the &quot;Support quotas per plan&quot; card below.
+            </span>
+          </span>
+        </label>
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="supportModel">Support model</Label>
+            <Input
+              id="supportModel"
+              value={form.supportModel ?? ""}
+              onChange={(e) => set("supportModel", e.target.value)}
+              placeholder="glm-4.5-air (Z.ai) / gpt-4o-mini (OpenAI)"
+              disabled={!form.supportEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              A small, fast chat model is enough — support answers are short and structured.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="supportHourlyLimit">Messages per user per hour</Label>
+            <Input
+              id="supportHourlyLimit"
+              type="number"
+              min={1}
+              value={form.supportHourlyLimit}
+              onChange={(e) => set("supportHourlyLimit", Number(e.target.value))}
+              disabled={!form.supportEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">Rolling 1-hour window — the abuse damper.</p>
+          </div>
+          <div>
+            <Label htmlFor="supportMonthlyTokens">Default tokens per user per month</Label>
+            <Input
+              id="supportMonthlyTokens"
+              type="number"
+              min={1000}
+              step={1000}
+              value={form.supportMonthlyTokens}
+              onChange={(e) => set("supportMonthlyTokens", Number(e.target.value))}
+              disabled={!form.supportEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Used when a plan does not define its own token budget. Support tokens never touch
+              the builder token quota.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="supportMaxReplyTokens">Max tokens per answer</Label>
+            <Input
+              id="supportMaxReplyTokens"
+              type="number"
+              min={100}
+              step={50}
+              value={form.supportMaxReplyTokens}
+              onChange={(e) => set("supportMaxReplyTokens", Number(e.target.value))}
+              disabled={!form.supportEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">Hard cap — one support answer is never a novel.</p>
+          </div>
+          <div>
+            <Label htmlFor="supportHistoryTurns">Conversation window (turns)</Label>
+            <Input
+              id="supportHistoryTurns"
+              type="number"
+              min={1}
+              value={form.supportHistoryTurns}
+              onChange={(e) => set("supportHistoryTurns", Number(e.target.value))}
+              disabled={!form.supportEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              How many recent user+assistant pairs are sent back to the model (context + cost control).
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="supportMaxMsgChars">Max message length (chars)</Label>
+            <Input
+              id="supportMaxMsgChars"
+              type="number"
+              min={100}
+              step={100}
+              value={form.supportMaxMsgChars}
+              onChange={(e) => set("supportMaxMsgChars", Number(e.target.value))}
+              disabled={!form.supportEnabled}
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-4">
+          <div>
+            <Label htmlFor="supportSystemPrompt">System prompt override (optional)</Label>
+            <textarea
+              id="supportSystemPrompt"
+              value={form.supportSystemPrompt ?? ""}
+              onChange={(e) => set("supportSystemPrompt", e.target.value)}
+              rows={4}
+              disabled={!form.supportEnabled}
+              placeholder="Leave empty to use the built-in hardened persona. A custom prompt REPLACES it — the JSON output contract and the injection defenses always stay active."
+              className="w-full rounded-xl border border-line bg-white/[0.03] px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25 disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <Label htmlFor="supportKnowledgeExtra">Extra knowledge for the agent (optional)</Label>
+            <textarea
+              id="supportKnowledgeExtra"
+              value={form.supportKnowledgeExtra ?? ""}
+              onChange={(e) => set("supportKnowledgeExtra", e.target.value)}
+              rows={4}
+              disabled={!form.supportEnabled}
+              placeholder="Platform-specific facts the agent should know: your SLA, refund policy, known incidents, special rules… Plans and prices are injected live from the database — never write them here."
+              className="w-full rounded-xl border border-line bg-white/[0.03] px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25 disabled:opacity-50"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              The seed of the knowledge base — a dedicated KB page can replace this later.
+            </p>
+          </div>
         </div>
       </div>
 

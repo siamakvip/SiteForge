@@ -16,6 +16,7 @@ export default async function AdminLayout({
     { href: "/admin/jobs", label: "Jobs", icon: "activity" },
     { href: "/admin/showcase", label: "Showcase", icon: "template" },
     { href: "/admin/tickets", label: "Tickets", icon: "ticket" },
+    { href: "/admin/knowledge", label: "AI Knowledge", icon: "book" },
     { href: "/admin/reports", label: "Reports", icon: "flag" },
     { href: "/admin/settings", label: "Settings", icon: "settings" },
     { href: "/admin/health", label: "Health", icon: "activity" },

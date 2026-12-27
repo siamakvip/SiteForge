@@ -3,6 +3,8 @@ import { getT } from "@/i18n";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { SignOutButton } from "@/components/signout-button";
+import { SupportWidget } from "@/components/support-widget";
+import { getSupportSettings, isSupportUsable } from "@/modules/support/config";
 import { listWorkspaceSites } from "@/modules/identity/site-access";
 
 export default async function DashboardLayout({
@@ -34,6 +36,11 @@ export default async function DashboardLayout({
   // same drill-down menu; the tool set inside is role-filtered.
   const sites = await listWorkspaceSites(user);
 
+  // The floating support widget is rendered only when the admin enabled the
+  // support agent (enabled + model + provider configured) — the client then
+  // hides itself on the support page where the full-size chat lives.
+  const supportUsable = isSupportUsable(await getSupportSettings());
+
   return (
     <div className="flex min-h-screen">
       <WorkspaceSidebar
@@ -59,6 +66,7 @@ export default async function DashboardLayout({
         </header>
         <main className="flex-1 px-4 py-8 sm:px-6 lg:px-8">{children}</main>
       </div>
+      {supportUsable ? <SupportWidget locale={locale} /> : null}
     </div>
   );
 }

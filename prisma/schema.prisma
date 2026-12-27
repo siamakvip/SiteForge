@@ -109,6 +109,33 @@ enum TicketStatus {
   RESOLVED
 }
 
+// AI support agent conversations (modules/support). One ACTIVE conversation
+// per user at a time; ESCALATED = a SupportTicket was opened for the human
+// team (the conversation becomes read-only); CLOSED = archived by the user
+// starting a new conversation.
+enum SupportConversationStatus {
+  ACTIVE
+  ESCALATED
+  CLOSED
+}
+
+// Values are lowercase on purpose — mirrors the MessageRole convention.
+enum SupportMessageRole {
+  user
+  assistant
+  system
+}
+
+// Why an AI support conversation was handed to the human team:
+// - CANNOT_ANSWER: the agent itself flagged the question as out of its reach
+// - HUMAN_REQUESTED: the user explicitly asked for a human/operator
+// - ABUSE: repeated prompt-injection attempts — conversation locked
+enum SupportEscalationKind {
+  CANNOT_ANSWER
+  HUMAN_REQUESTED
+  ABUSE
+}
+
 // What produced a spec version:
 // - BUILD:      first-ever generation for the site (initial plan draft)
 // - REBUILD:    any later wholesale regeneration (plan regeneration, build run)
@@ -136,6 +163,10 @@ model User {
   // this user only (extra free sites / granted AI token credit).
   sitesLimitOverride Int?
   tokenQuotaOverride Int?
+  // Support agent overrides — same precedence rule as above: a non-null
+  // value beats the plan's supportQuota / supportTokenQuota for this user.
+  supportQuotaOverride        Int?
+  supportTokenQuotaOverride   Int?
 
   sites          Site[]
   collaborations SiteCollaborator[]
@@ -144,6 +175,7 @@ model User {
   aiCalls        AiCall[]
   uploads        Upload[]
   supportTickets SupportTicket[]
+  supportConversations SupportConversation[]
 }
 
 model Plan {
@@ -156,6 +188,14 @@ model Plan {
   // JSON array of feature keys/strings, e.g. ["feat.ssl","feat.support"]
   featuresJson    Json
   active          Boolean @default(true)
+  // Support agent quota (monthly, per user on this plan):
+  // - supportQuota: max USER messages per calendar month. NULL = AI support
+  //   chat DISABLED for this plan (the admin decides per plan); a number
+  //   enables it with that budget. User.supportQuotaOverride beats it.
+  // - supportTokenQuota: monthly token cap for support calls. NULL = follow
+  //   the platform default (Setting.supportMonthlyTokens).
+  supportQuota        Int?
+  supportTokenQuota   Int?
 
   subscriptions Subscription[]
   payments      Payment[]
@@ -224,6 +264,7 @@ model Site {
   messages    Message[]
   aiCalls     AiCall[]
   tickets     SupportTicket[]
+  supportConversations SupportConversation[]
   versions    SiteVersion[]
   mediaAssets MediaAsset[]
   domains          SiteDomain[]
@@ -412,6 +453,32 @@ model Setting {
   smtpPass           String?
   smtpFrom           String?
   smtpSecure         Boolean @default(true)
+  // ---- Support agent (AI customer support chat) ----
+  // Ships OFF: the admin enables it and picks a model under /admin/settings.
+  // The support model reuses aiBaseUrl + aiApiKey (same pattern as the image
+  // pipeline) — only the model NAME differs. There is NO mock fallback for
+  // support: a scripted mock answering real customers is worse than a
+  // transparent "temporarily unavailable" message.
+  supportEnabled        Boolean @default(false)
+  supportModel          String?
+  // Optional admin override of the built-in system prompt (support/agent.ts).
+  // Empty = built-in default (which already encodes the safety contract).
+  supportSystemPrompt   String? @db.Text
+  // Admin-editable extra knowledge injected into every support prompt —
+  // platform-specific facts the built-in knowledge cannot know (policies,
+  // SLAs, known incidents). The extensible KB seed; a full KB page can
+  // replace this later without changing the agent contract.
+  supportKnowledgeExtra String? @db.Text
+  // Consumption policy (OWASP LLM10 — unbounded consumption):
+  // supportHourlyLimit = rolling-window cap per user; supportMonthlyTokens =
+  // per-user monthly token cap when the plan does not define its own;
+  // supportMaxReplyTokens = hard cap per model answer; supportHistoryTurns =
+  // conversation window sent to the model; supportMaxMsgChars = input clamp.
+  supportHourlyLimit    Int     @default(10)
+  supportMonthlyTokens  Int     @default(100000)
+  supportMaxReplyTokens Int     @default(900)
+  supportHistoryTurns   Int     @default(12)
+  supportMaxMsgChars    Int     @default(2000)
   updatedAt          DateTime @updatedAt
 }
 
@@ -529,6 +596,10 @@ model SupportTicket {
   subject     String
   message     String       @default("")
   status      TicketStatus @default(OPEN)
+  // The admin's final answer, typed when resolving the ticket. For
+  // ai_escalation tickets this text ALSO feeds the learning loop
+  // (support/knowledge.ts) as the approved answer half of the Q&A pair.
+  resolution  String       @default("")
   // Reported context (error code/message, build log tail, site + job metadata)
   contextJson Json?
   createdAt   DateTime     @default(now())
@@ -675,4 +746,96 @@ model SiteCollaborator {
   @@unique([siteId, userId])
   @@index([userId])
   @@index([siteId])
+}
+
+// AI support chat conversations. The conversation — not the ticket — is the
+// unit of user history: every chat (page or floating widget) persists here,
+// so the user's support history survives restarts, reloads and plan changes.
+// A ticket is created only on escalation (support/escalation.ts).
+model SupportConversation {
+  id     String                   @id @default(cuid())
+  userId String
+  siteId String?
+  status SupportConversationStatus @default(ACTIVE)
+  // Derived from the first user message; used as the escalation ticket subject.
+  title  String?
+  // SupportTicket opened by the escalation (null until escalated).
+  escalatedTicketId String?
+  // Prompt-injection strike counter (support/guard.ts). At 3 the conversation
+  // is locked and an ABUSE ticket is opened for the admin.
+  injectionStrikes   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User  @relation(fields: [userId], references: [id])
+  site Site? @relation(fields: [siteId], references: [id])
+  messages SupportMessage[]
+
+  @@index([userId, status])
+  @@index([userId, createdAt])
+}
+
+// One message inside a SupportConversation. Assistant rows carry the token
+// counts for the monthly support-token quota (AiCall rows are the detailed
+// ledger; these columns power the fast per-user remaining-budget readout).
+model SupportMessage {
+  id             String            @id @default(cuid())
+  conversationId String
+  role           SupportMessageRole
+  content        String
+  // Assistant rows only — metered usage of the model answer.
+  inputTokens    Int?
+  outputTokens   Int?
+  // Security observability: true when the guard flagged this row (injection
+  // strike / repeated-message refusal / redacted model output).
+  flagged        Boolean @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  // Monthly per-user quota counts join through the conversation.
+  @@index([createdAt])
+}
+
+// ---------- learning loop (support/knowledge.ts) ----------
+// When an admin resolves an ai_escalation ticket WITH an answer, the pair
+// (last user question → admin answer) lands here as a DRAFT. Approval
+// promotes it into the agent's LEARNED KNOWLEDGE prompt section. Nothing
+// reaches the model without explicit admin approval: user-authored question
+// text is untrusted input and is sanitized at render time (the admin
+// approving the pair is the trust gate — OWASP LLM01 defense-in-depth).
+
+enum SupportKnowledgeSource {
+  TICKET
+  MANUAL
+}
+
+enum SupportKnowledgeStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+model SupportKnowledgeEntry {
+  id        String                 @id @default(cuid())
+  question  String                 @db.Text
+  answer    String                 @db.Text
+  // normalizeText(question) — dedup key + repeat counting.
+  questionNormalized String        @db.Text
+  source    SupportKnowledgeSource @default(MANUAL)
+  status    SupportKnowledgeStatus @default(DRAFT)
+  // SupportTicket that produced this entry (source=TICKET); plain reference
+  // (no FK) — pure observability metadata.
+  sourceTicketId String?
+  // How many escalations matched this normalized question (draft maturity:
+  // high askCount drafts are the most valuable to approve first).
+  askCount   Int @default(1)
+  // How many times the APPROVED entry was included in a prompt.
+  usageCount Int @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, askCount])
+  @@index([questionNormalized])
 }

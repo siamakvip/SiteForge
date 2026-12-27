@@ -118,7 +118,7 @@ test("effectiveBlueprint: returns the stored blueprint when it sanitizes", () =>
   const stored = JSON.parse(JSON.stringify(deriveBlueprint(validSpec, { engine: "static" })));
   const bp = effectiveBlueprint({ blueprintJson: stored, specJson: null });
   assert.ok(bp);
-  assert.deepEqual(bp.pages.map((p) => p.path), stored.pages.map((p) => p.path));
+  assert.deepEqual(bp.pages.map((p: { path: string }) => p.path), stored.pages.map((p: { path: string }) => p.path));
 });
 
 test("effectiveBlueprint: derives a usable blueprint from the spec when blueprintJson is missing/invalid", () => {

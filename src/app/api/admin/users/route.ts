@@ -49,6 +49,8 @@ export async function PATCH(req: NextRequest) {
     action?: string;
     sitesLimit?: number | null;
     tokenQuota?: number | null;
+    supportQuota?: number | null;
+    supportTokenQuota?: number | null;
   } | null;
 
   if (!body?.userId || !body.action) return bad("userId and action are required.");
@@ -68,11 +70,14 @@ export async function PATCH(req: NextRequest) {
         await setUserRole(body.userId, "USER", callerId);
         break;
       case "setLimits":
-        // Management essentials: per-user overrides for the free-sites count
-        // and the monthly AI token (credit) allowance. null = back to plan.
+        // Management essentials: per-user overrides for the free-sites count,
+        // the monthly AI token (credit) allowance and the support-agent
+        // budgets. null = back to plan.
         await setUserLimits(body.userId, {
           sitesLimit: body.sitesLimit,
           tokenQuota: body.tokenQuota,
+          supportQuota: body.supportQuota,
+          supportTokenQuota: body.supportTokenQuota,
         });
         break;
       default:

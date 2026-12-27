@@ -1,5 +1,6 @@
 import { requirePageAdmin } from "@/lib/auth";
 import { AdminSettingsForm } from "@/components/admin-settings-form";
+import { AdminSupportPlans } from "@/components/admin-support-plans";
 import { SettingsForms } from "@/components/settings-forms";
 
 export default async function AdminSettingsPage() {
@@ -13,6 +14,7 @@ export default async function AdminSettingsPage() {
         </p>
       </div>
       <AdminSettingsForm />
+      <AdminSupportPlans />
       <div className="border-t border-line pt-6">
         <h2 className="mb-4 text-lg font-semibold text-white">Your admin account</h2>
         <SettingsForms locale={admin.locale} user={{ name: admin.name, email: admin.email }} />

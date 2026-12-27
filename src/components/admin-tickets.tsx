@@ -11,6 +11,8 @@ type TicketRow = {
   subject: string;
   message: string;
   status: string;
+  resolution?: string | null;
+  source?: string;
   createdAt: string;
   updatedAt: string;
   user: { id: string; name: string; email: string };
@@ -39,16 +41,23 @@ export function AdminTicketsPanel() {
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [openCount, setOpenCount] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [sourceFilter, setSourceFilter] = useState<"" | "ai" | "user">("");
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updating, setUpdating] = useState(false);
+  // Learning loop: the admin's final answer for an AI escalation — resolving
+  // with this text creates a DRAFT knowledge entry (/admin/knowledge).
+  const [resolutionText, setResolutionText] = useState("");
+  const [learnedNote, setLearnedNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const qs = statusFilter ? `?status=${statusFilter}` : "";
-      const res = await fetch(`/api/admin/tickets${qs}`);
+      const qs = new URLSearchParams();
+      if (statusFilter) qs.set("status", statusFilter);
+      if (sourceFilter) qs.set("source", sourceFilter);
+      const res = await fetch(`/api/admin/tickets${qs.toString() ? `?${qs.toString()}` : ""}`);
       const data = (await res.json().catch(() => null)) as { tickets?: TicketRow[]; openCount?: number } | null;
       if (res.ok && data) {
         setTickets(data.tickets ?? []);
@@ -57,7 +66,7 @@ export function AdminTicketsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, sourceFilter]);
 
   useEffect(() => {
     void load();
@@ -71,11 +80,16 @@ export function AdminTicketsPanel() {
     }
     setExpanded(id);
     setDetail(null);
+    setResolutionText("");
+    setLearnedNote(null);
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/admin/tickets/${id}`);
       const data = (await res.json().catch(() => null)) as { ticket?: TicketDetail } | null;
-      if (res.ok && data?.ticket) setDetail(data.ticket);
+      if (res.ok && data?.ticket) {
+        setDetail(data.ticket);
+        setResolutionText(data.ticket.resolution ?? "");
+      }
     } finally {
       setDetailLoading(false);
     }
@@ -83,12 +97,24 @@ export function AdminTicketsPanel() {
 
   async function setStatus(id: string, status: string) {
     setUpdating(true);
+    setLearnedNote(null);
     try {
       const res = await fetch(`/api/admin/tickets/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({
+          status,
+          ...(detail?.source === "ai" && resolutionText.trim() ? { resolution: resolutionText.trim() } : {}),
+        }),
       });
+      const data = (await res.json().catch(() => null)) as { learned?: { status: string } | null } | null;
+      if (res.ok && data?.learned) {
+        setLearnedNote(
+          data.learned.status === "created"
+            ? "Saved to AI Knowledge as a draft — approve it in AI Knowledge to teach the agent."
+            : "AI Knowledge draft updated (question already existed)."
+        );
+      }
       if (res.ok) await load();
     } finally {
       setUpdating(false);
@@ -113,6 +139,29 @@ export function AdminTicketsPanel() {
             className={cn(
               "rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors",
               statusFilter === f.key
+                ? "border-accent/50 bg-accent/15 text-indigo-200"
+                : "border-line bg-white/[0.03] text-slate-400 hover:text-white"
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+        {/* Source filter — AI escalations (need the admin's action) separable
+            from user-reported tickets. */}
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+        {[
+          { key: "" as const, label: "All sources" },
+          { key: "user" as const, label: "User" },
+          { key: "ai" as const, label: "AI escalations" },
+        ].map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setSourceFilter(f.key)}
+            aria-pressed={sourceFilter === f.key}
+            className={cn(
+              "rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors",
+              sourceFilter === f.key
                 ? "border-accent/50 bg-accent/15 text-indigo-200"
                 : "border-line bg-white/[0.03] text-slate-400 hover:text-white"
             )}
@@ -151,6 +200,11 @@ export function AdminTicketsPanel() {
                 <Badge className={cn("rounded-full border", STATUS_STYLES[tk.status] ?? "border-line text-slate-400")}>
                   {tk.status}
                 </Badge>
+                {tk.source === "ai" ? (
+                  <Badge className="rounded-full border border-indigo-400/40 bg-indigo-400/10 text-indigo-300">
+                    AI · needs review
+                  </Badge>
+                ) : null}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-white">{tk.subject}</span>
                   <span className="mt-0.5 block truncate text-xs text-slate-500">
@@ -173,6 +227,33 @@ export function AdminTicketsPanel() {
                         <p className="rounded-xl border border-line bg-white/[0.02] px-4 py-3 text-sm text-slate-300">
                           {detail.message}
                         </p>
+                      ) : null}
+
+                      {/* Learning loop: the admin's final answer. Resolving an
+                          AI escalation WITH this answer creates a draft in
+                          /admin/knowledge that teaches the agent. */}
+                      {detail.source === "ai" ? (
+                        <div className="space-y-2">
+                          <label
+                            htmlFor={`resolution-${detail.id}`}
+                            className="block text-xs font-semibold uppercase tracking-wider text-slate-500"
+                          >
+                            Final answer {detail.status === "RESOLVED" ? "(saved)" : "— resolving with an answer teaches the AI"}
+                          </label>
+                          <textarea
+                            id={`resolution-${detail.id}`}
+                            value={resolutionText}
+                            onChange={(e) => setResolutionText(e.target.value)}
+                            rows={3}
+                            placeholder="The answer the support agent should give next time this question comes up…"
+                            className="w-full resize-y rounded-xl border border-line bg-black/30 px-4 py-3 text-sm text-slate-200 placeholder:text-slate-600 focus:border-accent/50 focus:outline-none"
+                          />
+                          {learnedNote ? (
+                            <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">
+                              {learnedNote}
+                            </p>
+                          ) : null}
+                        </div>
                       ) : null}
 
                       {/* Status controls */}
