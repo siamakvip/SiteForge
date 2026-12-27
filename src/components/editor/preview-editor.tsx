@@ -32,7 +32,7 @@ import {
 import { makeT, makeTf } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { MediaPicker } from "@/components/schema-fields";
+import { MediaPicker, defaultProps, type CatalogFieldUI } from "@/components/schema-fields";
 import { cn } from "@/lib/utils";
 import type { EditorState } from "@/modules/editor/state";
 import { buildPageRefs, matchRegionToSection, type SfRef } from "@/modules/editor/refs";
@@ -44,8 +44,9 @@ import { IframeCanvas, type IframeSelection, type IframeDoubleClick } from "./if
 import { EditorChat, refToTaskRef } from "./editor-chat";
 import { EditorTasks } from "./editor-tasks";
 import { EditorInspector } from "./editor-inspector";
+import { EditorSections } from "./editor-sections";
 
-type Tab = "chat" | "tasks";
+type Tab = "chat" | "tasks" | "settings" | "sections";
 type Tool = "select" | "marker" | "off";
 /** How a click/double-click on the canvas behaves:
  *  ai     → the selection lands in the AI chat (user describes the change);
@@ -121,18 +122,29 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   const canManage = role === undefined || role === "ADMIN" || role === "OWNER" || role === "MANAGER";
 
   // ---------- server state refresh ----------
-  const refreshState = useCallback(async () => {
+  // `force` swaps in the server pages even when local edits are unsaved —
+  // used ONLY after server-side content mutations (version restore, applied
+  // plan). The default (poll Build/refresh paths) NEVER clobbers unsaved
+  // client edits: a build finishing mid-typing used to silently wipe them
+  // (data-loss race); the pending debounce save reconciles instead.
+  const dirtyRef = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+  const refreshState = useCallback(async (opts?: { force?: boolean }) => {
     const res = await fetch(`/api/sites/${state.siteId}/editor-state`);
     if (!res.ok) return;
     const data = (await res.json().catch(() => ({}))) as { state?: EditorState };
     if (!data.state) return;
     setState(data.state);
-    setPagesState(data.state.pages as EditorPageUI[]);
-    undoStack.current = [];
-    redoStack.current = [];
-    setUndoDepth(0);
-    setRedoDepth(0);
-    setDirty({});
+    if (opts?.force || !Object.values(dirtyRef.current).some(Boolean)) {
+      setPagesState(data.state.pages as EditorPageUI[]);
+      undoStack.current = [];
+      redoStack.current = [];
+      setUndoDepth(0);
+      setRedoDepth(0);
+      setDirty({});
+    }
   }, [state.siteId]);
 
   // ---------- direct edits (client state + auto-save) ----------
@@ -303,18 +315,70 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
 
   // ---------- selection ----------
   // The edit mode decides WHERE the rail content lands: AI mode → the chat
-  // (describe the change); manual mode → the rail itself becomes Settings
-  // (schema-driven direct editing — there is NO Settings tab to hunt for).
-  // The tab never jumps to Tasks on its own.
+  // (describe the change); manual mode → the Settings tab (schema-driven
+  // direct editing). The tab never jumps to Tasks on its own.
 
   const onSelectRef = useCallback(
     (ref: SfRef, propPath?: string) => {
       setSelection(propPath ? { ...ref, propPath } : ref);
       setFocusProp(propPath && editMode === "manual" ? topFieldKey(propPath) : null);
       if (editMode === "ai") setTab("chat");
+      else setTab("settings");
     },
     [editMode]
   );
+
+  // Selecting a row in the Sections tab lands it in Settings — the SAME
+  // selection model a canvas click produces, so the two tabs stay in sync.
+  const onSelectSectionId = useCallback(
+    (sectionId: string) => {
+      const ref = refs.find((r) => r.sectionId === sectionId);
+      setSelection(
+        ref ?? {
+          num: 0,
+          kind: "section",
+          pagePath: activePath,
+          sectionId,
+          label: sectionId,
+        }
+      );
+      setFocusProp(null);
+      setTab("settings");
+    },
+    [refs, activePath]
+  );
+
+  // Add-from-catalog (ported from the standalone Section Editor — the
+  // sections tab is now its only home): default props + preselected option
+  // fields, then the new section opens in Settings ready to be filled in.
+  function addSection(type: string) {
+    if (!activePage) return;
+    if (locked) {
+      toast({ title: t("common.error"), description: t("ve.pendingPlanNotice"), variant: "error" });
+      return;
+    }
+    if (activePage.sections.length >= 20) {
+      toast({ title: t("common.error"), description: t("sec.maxSections").replace("{n}", "20"), variant: "error" });
+      return;
+    }
+    const entry = state.catalog.find((c) => c.type === type);
+    if (!entry) return;
+    const entryFields = entry.fields as CatalogFieldUI[];
+    const section: EditorSectionUI = {
+      id: `sec-${Math.random().toString(36).slice(2, 10)}`,
+      type: entry.type,
+      props: defaultProps(entryFields),
+    };
+    for (const field of entryFields) {
+      if (field.options && field.options.length > 0 && !section.props[field.key]) {
+        section.props[field.key] = field.options[0].value;
+      }
+    }
+    mutateSections(activePage.path, [...activePage.sections, section]);
+    setSelection({ num: 0, kind: "section", pagePath: activePage.path, sectionId: section.id, sectionType: entry.type, label: entry.label.en });
+    setFocusProp(null);
+    setTab("settings");
+  }
 
   // Spec-canvas marker tool: numbered pin + note → straight into the queue.
   const onSpecMarker = useCallback(
@@ -390,6 +454,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
       setFocusProp(null);
       // Stay in the mode's surface: the chat in AI mode, Settings in manual.
       if (editMode === "ai") setTab("chat");
+      else setTab("settings");
     },
     [resolveIframeSelection, activePath, editMode]
   );
@@ -523,7 +588,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
     if (res.ok) {
       toast({ title: t("common.success"), description: t("common.saved"), variant: "success" });
       setPreBatchVersion(null);
-      await refreshState();
+      await refreshState({ force: true });
       if (hasBundle) {
         await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" });
         pollBuildThenReload();
@@ -625,9 +690,11 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
               onClick={() => {
                 setEditMode(key);
                 if (key === "manual" && tool === "marker") setTool("select");
-                // AI mode returns to the chat; manual mode swaps the rail to
-                // Settings through the render switch below (no extra tab).
+                // AI mode returns to the chat; manual mode opens the
+                // Settings tab of the merged rail (Sections is one click
+                // away — structure management without leaving the editor).
                 if (key === "ai") setTab("chat");
+                else setTab("settings");
               }}
               className={cn("inline-flex h-8 items-center gap-1 px-2 text-[11px]", editMode === key ? "bg-indigo-500/20 text-indigo-100" : "text-slate-400 hover:bg-white/[0.05]")}
             >
@@ -749,48 +816,85 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
         {/* right rail */}
         <div className="flex min-h-0 w-full shrink-0 flex-col border-s border-line bg-surface/60 lg:w-[380px]">
           {editMode === "manual" ? (
-            /* Manual mode: the rail IS Settings — no tab, no hunting. */
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-2.5">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-300" />
-                <span className="text-xs font-semibold text-white">{t("ve.inspectorTab")}</span>
-                <span className="ms-auto text-[10px] text-slate-500">{t("ve.modeManual")}</span>
+            /* Manual mode: the rail becomes Settings | Sections — the merged
+               editing environment. Settings = the selected element's fields;
+               Sections = the page structure (the former standalone Section
+               Editor). One environment, two facets, no duplicate controls. */
+            <>
+              <div className="flex shrink-0 border-b border-line">
+                {(
+                  [
+                    { key: "settings" as Tab, label: t("ve.inspectorTab") },
+                    { key: "sections" as Tab, label: t("sec.sections"), badge: dirty[activePath] ? 1 : 0 },
+                  ] as { key: Tab; label: string; badge: number }[]
+                ).map(({ key, label, badge }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setTab(key)}
+                    className={cn(
+                      "relative flex-1 px-2 py-2.5 text-xs font-semibold transition-colors",
+                      tab === key ? "border-b-2 border-indigo-400 text-white" : "text-slate-400 hover:text-slate-200"
+                    )}
+                  >
+                    {label}
+                    {badge > 0 && key === "sections" ? (
+                      <span className="ms-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" aria-label={t("sec.dirty")} />
+                    ) : null}
+                  </button>
+                ))}
               </div>
-              <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-                <EditorInspector
-                  siteId={state.siteId}
-                  locale={locale}
-                  selection={selection}
-                  section={selectedSection}
-                  catalogEntry={selectedCatalog}
-                  shell={state.shell}
-                  shellPages={state.shellPages}
-                  widgetLink={`/dashboard/sites/${state.siteId}/widgets`}
-                  focusProp={focusProp}
-                  onPickMedia={pickMedia}
-                  onSectionProps={applyProp}
-                  onSectionVariant={(sectionId, variant) => {
-                    if (!activePage) return;
-                    mutateSections(
-                      activePage.path,
-                      activePage.sections.map((s) => {
-                        if (s.id !== sectionId) return s;
-                        const next = { ...s };
-                        if (variant) next.variant = variant;
-                        else delete next.variant;
-                        return next;
-                      })
-                    );
-                  }}
-                  onSectionAction={sectionAction}
-                  onShellSaved={async () => {
-                    await refreshState();
-                    if (hasBundle) setIframeKey((k) => k + 1);
-                  }}
-                  locked={locked}
-                />
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {tab === "sections" ? (
+                  <EditorSections
+                    locale={locale}
+                    sections={activePage?.sections ?? []}
+                    catalog={state.catalog}
+                    selectedSectionId={selection?.sectionId ?? null}
+                    dirty={!!dirty[activePath]}
+                    locked={locked}
+                    onSelect={onSelectSectionId}
+                    onSectionAction={sectionAction}
+                    onAddSection={addSection}
+                  />
+                ) : null}
+                {tab !== "sections" ? (
+                  <div className="scroll-slim h-full overflow-y-auto">
+                    <EditorInspector
+                      siteId={state.siteId}
+                      locale={locale}
+                      selection={selection}
+                      section={selectedSection}
+                      catalogEntry={selectedCatalog}
+                      shell={state.shell}
+                      shellPages={state.shellPages}
+                      widgetLink={`/dashboard/sites/${state.siteId}/widgets`}
+                      focusProp={focusProp}
+                      onPickMedia={pickMedia}
+                      onSectionProps={applyProp}
+                      onSectionVariant={(sectionId, variant) => {
+                        if (!activePage) return;
+                        mutateSections(
+                          activePage.path,
+                          activePage.sections.map((s) => {
+                            if (s.id !== sectionId) return s;
+                            const next = { ...s };
+                            if (variant) next.variant = variant;
+                            else delete next.variant;
+                            return next;
+                          })
+                        );
+                      }}
+                      onShellSaved={async () => {
+                        await refreshState();
+                        if (hasBundle) setIframeKey((k) => k + 1);
+                      }}
+                      locked={locked}
+                    />
+                  </div>
+                ) : null}
               </div>
-            </div>
+            </>
           ) : (
             <>
               <div className="flex shrink-0 border-b border-line">
@@ -839,7 +943,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                     onPlanApplied={async () => {
                       // Plan applied server-side — resync + materialize bundle
                       // engines with ONE rebuild (chat-apply parity).
-                      await refreshState();
+                      await refreshState({ force: true });
                       setPendingPlanDismissed(false);
                       if (hasBundle) {
                         await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" }).catch(() => undefined);
