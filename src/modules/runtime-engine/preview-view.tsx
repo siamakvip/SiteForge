@@ -11,12 +11,10 @@ import { sanitizeBlueprint, resolveShell } from "@/modules/ai-gateway/blueprint"
 import { sanitizeBundle, bundleHomeSlug } from "@/modules/bundle/contract";
 import { BundleSiteView } from "@/modules/bundle/view";
 import { SiteRenderer } from "./renderer";
-import { ChatPanel } from "@/components/chat-panel";
 import { RetryBuildButton } from "@/components/retry-build-button";
 import { bridgeScriptHtml, bridgeConfigFor } from "@/modules/editor/bridge";
 import { en as dictEn } from "@/i18n/en";
 import { fa as dictFa } from "@/i18n/fa";
-import { hexAlpha } from "./helpers";
 import { AlertTriangle, PenLine } from "lucide-react";
 
 export type PreviewSiteLoad = {
@@ -39,7 +37,10 @@ export async function loadPreviewSite(ownerId: string, slug: string): Promise<Pr
   // even for its owner (restore via /admin/sites). Metadata 404s with it.
   if (site.status === "DELETED") return null;
   const session = await getSession();
-  const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
+  // "Owner" here means "editor member": owner, platform admin, or an accepted
+  // site collaborator (EDITOR/MANAGER) — collaborators need the same preview
+  // chrome (edit entry + editor bridge) as the owner.
+  const isOwner = await isEditorMember(session, site.id, site.ownerId);
   const hasKey = false; // key checks happen in PreviewView (search params)
   void hasKey;
   const allowed = isOwner || site.published;
@@ -99,24 +100,6 @@ export async function buildPreviewMetadata(
   };
 }
 
-function safeOps(diffJson: unknown): { type: string; params: Record<string, unknown> }[] {
-  // diffJson is jsonb ({ summary, ops }); legacy string rows are tolerated.
-  let ops: unknown = diffJson;
-  if (typeof diffJson === "string") {
-    try {
-      ops = JSON.parse(diffJson);
-    } catch {
-      return [];
-    }
-  }
-  const list = (ops as { ops?: unknown } | null)?.ops;
-  if (!Array.isArray(list)) return [];
-  return list.filter(
-    (o): o is { type: string; params: Record<string, unknown> } =>
-      !!o && typeof o === "object" && typeof (o as { type?: unknown }).type === "string"
-  );
-}
-
 // Next.js App Router delivers dynamic route params percent-encoded, so a
 // Persian slug arrives as "%DA%A7..." — decode before every DB/spec match.
 // Idempotent for ASCII; malformed escapes fall back to the raw value.
@@ -126,6 +109,17 @@ function decodeParam(v: string): string {
   } catch {
     return v;
   }
+}
+
+/** Owner/admin/accepted-collaborator check for the preview editor chrome. */
+async function isEditorMember(session: { sub?: string; role?: string } | null, siteId: string, ownerId: string): Promise<boolean> {
+  if (!session?.sub) return false;
+  if (session.sub === ownerId || session.role === "ADMIN") return true;
+  const row = await db.siteCollaborator.findFirst({
+    where: { siteId, userId: session.sub, status: "ACCEPTED" },
+    select: { id: true },
+  });
+  return row !== null;
 }
 
 /** Owner-only floating entry into the preview Visual Editor (roadmap V8). */
@@ -166,7 +160,7 @@ export async function PreviewView({
   // admins included — so no /preview surface leaks deleted content.
   if (site.status === "DELETED") notFound();
 
-  const isOwner = session?.sub === site.ownerId || session?.role === "ADMIN";
+  const isOwner = await isEditorMember(session, site.id, site.ownerId);
 
   if (site.status === "BUILDING") {
     if (isOwner) redirect(`/dashboard/sites/${site.id}/building`);
@@ -217,23 +211,11 @@ export async function PreviewView({
     );
   }
 
-  // Owner/admin chrome: revision chat with pending plan gate. Shared by BOTH
-  // engines (spec-rendered and bundle) — loaded before the engine branch.
-  let chatMessages: { role: "user" | "assistant"; content: string }[] = [];
-  let pendingPlan: { id: string; summary: string; ops: { type: string; params: Record<string, unknown> }[] } | null = null;
-  if (isOwner) {
-    const messages = await db.message.findMany({
-      where: { siteId: site.id },
-      orderBy: { createdAt: "asc" },
-      select: { role: true, content: true },
-    });
-    chatMessages = messages.map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }));
-    const pending = await db.changePlan.findFirst({ where: { siteId: site.id, status: "PENDING" } });
-    if (pending) {
-      pendingPlan = { id: pending.id, summary: pending.summary, ops: safeOps(pending.diffJson) };
-    }
-  }
-
+  // AI-chrome note (workspace redesign): the floating preview ChatPanel was
+  // REMOVED — it duplicated the Visual Editor's integrated AI chat and its
+  // pending-plan gate blocked editor saves. ALL AI interaction now lives in
+  // the editor rail (/editor/...): context-aware chat, task queue and the
+  // extend-site flow. The preview keeps only the "Edit in preview" entry.
   const uiLocale = await getLocale();
 
   // Mock transparency (Phase 0, problem 5): when this site's content came from
@@ -302,17 +284,6 @@ export async function PreviewView({
           })) }} />
         ) : null}
         {isOwner && !armBridge ? <EditInEditorButton ownerId={ownerId} slug={slug} pageSlug={activePageSlug} label={t("ve.editInEditor")} accent={accent} /> : null}
-        {isOwner && !armBridge ? (
-          <ChatPanel
-            siteId={site.id}
-            locale={uiLocale}
-            siteName={site.name}
-            initialMessages={chatMessages}
-            initialPendingPlan={pendingPlan}
-            accent={accent}
-            accentSoft={hexAlpha(accent, 0.15)}
-          />
-        ) : null}
       </>
     );
   }
@@ -340,17 +311,6 @@ export async function PreviewView({
       ) : null}
       <SiteRenderer spec={spec} activeSlug={activePageSlug} basePath={basePath} />
       {isOwner ? <EditInEditorButton ownerId={ownerId} slug={slug} pageSlug={activePageSlug} label={uiLocale === "fa" ? dictFa["ve.editInEditor"] as string : dictEn["ve.editInEditor"] as string} accent={spec.brand.colors.primary} /> : null}
-      {isOwner ? (
-        <ChatPanel
-          siteId={site.id}
-          locale={uiLocale}
-          siteName={site.name}
-          initialMessages={chatMessages}
-          initialPendingPlan={pendingPlan}
-          accent={spec.brand.colors.primary}
-          accentSoft={hexAlpha(spec.brand.colors.primary, 0.15)}
-        />
-      ) : null}
     </>
   );
 }

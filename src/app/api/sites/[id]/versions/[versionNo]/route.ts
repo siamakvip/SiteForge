@@ -1,6 +1,6 @@
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor, getSiteForManager } from "@/modules/builder/site-service";
 import { getVersionDetail, renameVersion } from "@/modules/builder/versioning";
 
 /**
@@ -17,7 +17,7 @@ export async function GET(
 
   try {
     const { id, versionNo } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
 
     const n = Number(versionNo);
@@ -38,7 +38,7 @@ export async function PATCH(
 
   try {
     const { id, versionNo } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForManager(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
 
     const n = Number(versionNo);

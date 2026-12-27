@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 
 /**
  * Phase 5 slice — contact-form inbox for a site.
@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!guard.ok) return guard.response;
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     const rows = await db.formSubmission.findMany({
       where: { siteId: id },
@@ -45,7 +45,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!body) return errorResponse(new Error("INVALID_PAYLOAD"));
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     if (body.all === true) {
       const res = await db.formSubmission.updateMany({ where: { siteId: id, read: false }, data: { read: true } });
@@ -66,7 +66,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!guard.ok) return guard.response;
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     const subId = new URL(req.url).searchParams.get("id");
     if (!subId) throw new Error("SUBMISSION_NOT_FOUND");

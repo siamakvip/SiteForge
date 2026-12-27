@@ -1,6 +1,6 @@
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { listVersions } from "@/modules/builder/versioning";
 
 /** Spec version ledger for a site (newest first). Owner/admin only. */
@@ -10,7 +10,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
 
     return ok(await listVersions(id));

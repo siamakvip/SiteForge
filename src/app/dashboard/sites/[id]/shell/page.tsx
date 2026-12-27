@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Frame, History, Rocket } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForEditor, parseSpec } from "@/modules/builder/site-service";
 import { getSiteShell } from "@/modules/shell/service";
 import { ShellEditor } from "@/components/shell-editor";
 import { db } from "@/lib/db";
@@ -18,7 +18,7 @@ export default async function ShellPage({ params }: { params: Promise<{ id: stri
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec || site.status !== "READY") notFound();

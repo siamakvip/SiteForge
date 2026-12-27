@@ -6,17 +6,15 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import {
   WidgetInstanceError,
   deleteWidgetInstance,
   updateWidgetInstance,
 } from "@/modules/widgets/service";
 
-async function guardSite(reqSiteId: string, userId: string, isAdmin: boolean) {
-  const site = await db.site.findUnique({ where: { id: reqSiteId } });
-  if (!site || (site.ownerId !== userId && !isAdmin)) return null;
-  return site;
+async function guardSite(reqSiteId: string, userId: string, role: string) {
+  return (await apiSiteMember(reqSiteId, { id: userId, role }, "EDITOR"))?.site ?? null;
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string; widgetId: string }> }) {
@@ -24,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!guard.ok) return guard.response;
   const { id, widgetId } = await params;
 
-  const site = await guardSite(id, guard.user.id, guard.user.role === "ADMIN");
+  const site = await guardSite(id, guard.user.id, guard.user.role);
   if (!site) return bad("Site not found.", 404);
 
   try {
@@ -45,7 +43,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   if (!guard.ok) return guard.response;
   const { id, widgetId } = await params;
 
-  const site = await guardSite(id, guard.user.id, guard.user.role === "ADMIN");
+  const site = await guardSite(id, guard.user.id, guard.user.role);
   if (!site) return bad("Site not found.", 404);
 
   try {

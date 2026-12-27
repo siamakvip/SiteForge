@@ -11,7 +11,7 @@ import Link from "next/link";
 import { BarChart3, Inbox } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForManager, parseSpec } from "@/modules/builder/site-service";
 import { listDomains, txtRecordName, txtRecordValue } from "@/modules/publish/domains";
 import { PublishActions, type PublicUrls } from "@/components/publish-actions";
 import { DomainManager, type DomainRowUI } from "@/components/domain-manager";
@@ -21,7 +21,7 @@ export default async function PublishPage({ params }: { params: Promise<{ id: st
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForManager(id, user);
   if (!site) notFound();
 
   const [spec, domains] = await Promise.all([

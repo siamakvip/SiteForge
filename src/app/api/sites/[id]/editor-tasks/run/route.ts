@@ -8,7 +8,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { EditorTaskError, listEditorTasks, runNextEditorTask } from "@/modules/editor/service";
 
 function statusFor(code: string): number {
@@ -22,8 +22,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!guard.ok) return guard.response;
   const { id } = await params;
   try {
-    const site = await db.site.findUnique({ where: { id } });
-    if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) {
+    const member = await apiSiteMember(id, guard.user, "EDITOR");
+    if (!member) {
       return bad("Site not found.", 404);
     }
     const body = (await req.json().catch(() => ({}))) as { locale?: string } | null;

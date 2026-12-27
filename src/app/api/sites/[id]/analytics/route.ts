@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { getViewStats } from "@/modules/analytics/views";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForManager } from "@/modules/builder/site-service";
 
 /** GET — per-site visitor stats for the owner's analytics page (Phase 4). */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForManager(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     const url = new URL(req.url);
     const daysRaw = Number(url.searchParams.get("days") ?? "14");

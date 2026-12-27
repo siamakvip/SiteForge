@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { findMediaUsage, updateSiteMediaMeta, deleteSiteMedia } from "@/modules/media/service";
 
 /**
@@ -15,9 +15,7 @@ import { findMediaUsage, updateSiteMediaMeta, deleteSiteMedia } from "@/modules/
  */
 async function loadSiteForGuard(id: string, guard: Awaited<ReturnType<typeof requireApiUser>>) {
   if (!guard.ok) return null;
-  const site = await db.site.findUnique({ where: { id } });
-  if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) return null;
-  return site;
+  return (await apiSiteMember(id, guard.user, "EDITOR"))?.site ?? null;
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string; assetId: string }> }) {

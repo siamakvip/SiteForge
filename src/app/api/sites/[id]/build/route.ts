@@ -1,6 +1,6 @@
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForManager, parseSpec } from "@/modules/builder/site-service";
 import { enqueueBuild } from "@/modules/builder/runner";
 import { allow } from "@/lib/rate-limit";
 
@@ -15,7 +15,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForManager(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     // Management essentials: report the precise reason for deleted sites
     // (admin path — owners 404 above) before the generic status gate.

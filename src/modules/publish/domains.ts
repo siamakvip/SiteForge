@@ -12,7 +12,7 @@
 import { resolveTxt } from "dns/promises";
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForManager } from "@/modules/builder/site-service";
 
 export const MAX_DOMAINS_PER_SITE = 3;
 
@@ -57,7 +57,7 @@ export type SiteDomainRow = {
 };
 
 export async function listDomains(siteId: string, user: { id: string; role: string }): Promise<SiteDomainRow[]> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
   const rows = await db.siteDomain.findMany({ where: { siteId }, orderBy: { createdAt: "asc" } });
   return rows;
@@ -68,7 +68,7 @@ export async function addDomain(
   user: { id: string; role: string },
   rawDomain: string
 ): Promise<SiteDomainRow> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   const domain = normalizeDomain(rawDomain);
@@ -97,7 +97,7 @@ export async function verifyDomain(
   user: { id: string; role: string },
   resolve: (name: string) => Promise<string[][]> = resolveTxt
 ): Promise<VerifyOutcome> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   const row = await db.siteDomain.findFirst({ where: { id: domainId, siteId } });
@@ -128,7 +128,7 @@ export async function verifyDomain(
 }
 
 export async function removeDomain(siteId: string, domainId: string, user: { id: string; role: string }) {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
   const row = await db.siteDomain.findFirst({ where: { id: domainId, siteId }, select: { id: true } });
   if (!row) throw new Error("DOMAIN_NOT_FOUND");

@@ -13,7 +13,8 @@
 // REVISION rebuild materializes all of them into the served artifact.
 
 import { db } from "@/lib/db";
-import { createRevisionPlan, applyChangePlan, getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import type { Site } from "@/generated/prisma/client";
+import { createRevisionPlan, applyChangePlan } from "@/modules/builder/site-service";
 import { enqueueBuild } from "@/modules/builder/runner";
 import { sanitizeSpec, type SiteSpec } from "@/modules/ai-gateway/spec";
 import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
@@ -61,8 +62,9 @@ async function persistTasks(siteId: string, tasks: EditorTask[]): Promise<void> 
   });
 }
 
-async function loadWritableSite(siteId: string, user: Actor) {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+async function loadWritableSite(siteId: string, user: Actor, min: "EDITOR" | "MANAGER" = "EDITOR"): Promise<Site> {
+  const { requireSiteMember } = await import("@/modules/identity/site-access");
+  const site = (await requireSiteMember<Site>(siteId, user, min))?.site ?? null;
   if (!site) throw new EditorTaskError("SITE_NOT_FOUND", "Site not found.");
   if (site.status !== "READY") throw new EditorTaskError("SITE_NOT_READY", "Site is not ready for editing.");
   return site;
@@ -200,7 +202,7 @@ export async function runNextEditorTask(
   user: Actor,
   uiLocale: string
 ): Promise<{ ran: EditorTask | null; remaining: number; buildQueued: boolean }> {
-  const site = await loadWritableSite(siteId, user);
+  const site = await loadWritableSite(siteId, user, "MANAGER");
   const tasks = await listEditorTasks(siteId);
   const task = tasks.find((t) => t.status === "QUEUED");
   const remainingQueued = () => tasks.filter((t) => t.status === "QUEUED").length;

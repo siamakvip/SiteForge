@@ -6,7 +6,7 @@
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { isRealAiConfigured } from "@/modules/ai-gateway/config";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     const message = (body?.message ?? "").slice(0, 2000);
     const subject = (body?.subject ?? "").trim().slice(0, 140);
 
-    let site: Awaited<ReturnType<typeof getSiteForOwnerOrAdmin>> = null;
+    let site: Awaited<ReturnType<typeof getSiteForEditor>> = null;
     let job: {
       id: string;
       type: string;
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
     if (body?.buildJobId) {
       const found = await db.buildJob.findUnique({ where: { id: body.buildJobId } });
       if (!found) throw new Error("TICKET_JOB_NOT_FOUND");
-      const ownerSite = await getSiteForOwnerOrAdmin(found.siteId, guard.user);
+      const ownerSite = await getSiteForEditor(found.siteId, guard.user);
       if (!ownerSite) throw new Error("SITE_NOT_FOUND");
       site = ownerSite;
       job = {
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
         createdAt: found.createdAt,
       };
     } else if (body?.siteId) {
-      const ownerSite = await getSiteForOwnerOrAdmin(body.siteId, guard.user);
+      const ownerSite = await getSiteForEditor(body.siteId, guard.user);
       if (!ownerSite) throw new Error("SITE_NOT_FOUND");
       site = ownerSite;
     }

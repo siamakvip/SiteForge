@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { redirect } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { PlanProgress } from "@/components/plan-progress";
 import { db } from "@/lib/db";
 
@@ -15,7 +15,7 @@ export default async function PlanningPage({ params }: { params: Promise<{ id: s
   const user = await requirePageUser();
   const locale = (await getT()).locale;
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
 
   const job = await db.buildJob.findFirst({

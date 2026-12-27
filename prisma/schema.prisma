@@ -138,6 +138,7 @@ model User {
   tokenQuotaOverride Int?
 
   sites          Site[]
+  collaborations SiteCollaborator[]
   subscriptions  Subscription[]
   payments       Payment[]
   aiCalls        AiCall[]
@@ -216,6 +217,7 @@ model Site {
   updatedAt    DateTime   @updatedAt
 
   owner       User            @relation(fields: [ownerId], references: [id])
+  collaborators SiteCollaborator[]
   buildJobs   BuildJob[]
   uploads     Upload[]
   changePlans ChangePlan[]
@@ -637,5 +639,40 @@ model ChangePlan {
 
   site Site @relation(fields: [siteId], references: [id])
 
+  @@index([siteId])
+}
+
+// Site collaboration (workspace redesign): the OWNER can share a single site
+// with other registered users at a per-site role — separate from account
+// ownership and from the global ADMIN role. Ownership stays with ownerId;
+// collaborators never count toward the owner's plan limits.
+enum SiteCollaboratorRole {
+  // Content editing: content manager, visual editor, media, widgets,
+  // structured sections, inbox — read + write inside the editing surface.
+  EDITOR
+  // Everything EDITOR can do, plus publish/unpublish, domains, analytics,
+  // version restore and AI plans.
+  MANAGER
+}
+
+enum SiteCollaboratorStatus {
+  INVITED
+  ACCEPTED
+}
+
+model SiteCollaborator {
+  id         String                @id @default(cuid())
+  siteId     String
+  userId     String
+  role       SiteCollaboratorRole  @default(EDITOR)
+  status     SiteCollaboratorStatus @default(ACCEPTED)
+  invitedBy  String
+  createdAt  DateTime              @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, userId])
+  @@index([userId])
   @@index([siteId])
 }

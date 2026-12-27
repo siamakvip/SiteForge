@@ -3,7 +3,7 @@ import Link from "next/link";
 import { History, Eye } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { listVersions } from "@/modules/builder/versioning";
 import { VersionActions } from "@/components/version-actions";
 export default async function VersionsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -11,7 +11,7 @@ export default async function VersionsPage({ params }: { params: Promise<{ id: s
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const { versions, currentVersionNo } = await listVersions(id);
 

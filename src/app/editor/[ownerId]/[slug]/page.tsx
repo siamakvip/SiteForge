@@ -34,8 +34,12 @@ export default async function VisualEditorPage({
   const site = await dbSiteBySlug(ownerId, siteSlug);
   if (!site) notFound();
 
-  const isOwner = site.ownerId === user.id || user.role === "ADMIN";
-  if (!isOwner) redirect(`/preview/${ownerId}/${slug}`);
+  // Editor access = editor member (owner / admin / accepted collaborator with
+  // an EDITOR or MANAGER site role). Anyone else just gets the public preview.
+  const { requireSiteMember } = await import("@/modules/identity/site-access");
+  const member = await requireSiteMember<{ id: string }>(site.id, user, "EDITOR", { id: true, ownerId: true, status: true });
+  if (!member) redirect(`/preview/${ownerId}/${slug}`);
+  const memberRole = member.role;
 
   const state = await loadEditorState(site.id);
   if (!state) notFound();
@@ -45,7 +49,7 @@ export default async function VisualEditorPage({
 
   return (
     <div className="h-screen overflow-hidden bg-[#07070d]">
-      <PreviewEditor initial={state} initialPage={initialPage} />
+      <PreviewEditor initial={state} initialPage={initialPage} role={memberRole} />
     </div>
   );
 }

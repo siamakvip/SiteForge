@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Inbox } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { db } from "@/lib/db";
 import { MessagesInbox } from "@/components/messages-inbox";
 
@@ -17,7 +17,7 @@ export default async function InboxPage({ params }: { params: Promise<{ id: stri
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
 
   const [submissions, subscribers] = await Promise.all([

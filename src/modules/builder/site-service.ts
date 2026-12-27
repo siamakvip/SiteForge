@@ -1,7 +1,7 @@
 // Site module service — wizard/plan/build/chat/content operations over sites.
 // Route handlers stay thin; everything DB-touching lives here.
 
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type Site } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import {
   gatewayPlan,
@@ -33,6 +33,27 @@ export async function getSiteForOwnerOrAdmin(siteId: string, user: { id: string;
   if (site.status === "DELETED" && user.role !== "ADMIN") return null;
   if (site.ownerId !== user.id && user.role !== "ADMIN") return null;
   return site;
+}
+
+/**
+ * Role-aware site guards (workspace redesign + collaboration).
+ *
+ * SiteCollaborator rows (see identity/site-access) give registered users a
+ * per-site role: EDITOR (content + visual editing) or MANAGER (editor powers
+ * plus publish/domains/analytics/AI spends). OWNERSHIP stays separate —
+ * delete, collaborator management and billing remain owner-only, which is why
+ * the strict `getSiteForOwnerOrAdmin` above survives for those paths.
+ */
+export async function getSiteForEditor(siteId: string, user: { id: string; role: string }): Promise<Site | null> {
+  const { requireSiteMember } = await import("@/modules/identity/site-access");
+  const m = await requireSiteMember<Site>(siteId, user, "EDITOR");
+  return m?.site ?? null;
+}
+
+export async function getSiteForManager(siteId: string, user: { id: string; role: string }): Promise<Site | null> {
+  const { requireSiteMember } = await import("@/modules/identity/site-access");
+  const m = await requireSiteMember<Site>(siteId, user, "MANAGER");
+  return m?.site ?? null;
 }
 
 export async function parseSpec(site: { specJson: unknown }): Promise<SiteSpec | null> {
@@ -107,7 +128,7 @@ export async function generatePlan(
   intake: Intake,
   showcaseSpec?: unknown
 ): Promise<SiteSpec> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   const plan = await gatewayPlan(user.id, siteId, intake, showcaseSpec);
@@ -125,7 +146,7 @@ export async function generatePlan(
 
 /** Read the stored intake (for plan regeneration). */
 export async function getStoredIntake(siteId: string, user: { id: string; role: string }): Promise<Intake | null> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForEditor(siteId, user);
   if (!site?.intakeJson || typeof site.intakeJson !== "object") return null;
   const parsed = site.intakeJson as Partial<Intake>;
   if (typeof parsed.siteName !== "string" || !Array.isArray(parsed.pages) || parsed.pages.length === 0) return null;
@@ -140,7 +161,7 @@ export async function createRevisionPlan(
   message: string,
   editorContext?: RevisionEditorContext
 ) {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   const spec = await parseSpec(site);
@@ -185,7 +206,7 @@ export async function createExtensionPlan(
   user: { id: string; role: string },
   description: string
 ) {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   const spec = await parseSpec(site);
@@ -211,7 +232,7 @@ export async function applyChangePlan(
 ): Promise<ApplyOpsReport> {
   const plan = await db.changePlan.findUnique({ where: { id: planId }, include: { site: true } });
   if (!plan) throw new Error("PLAN_NOT_FOUND");
-  const site = await getSiteForOwnerOrAdmin(plan.siteId, user);
+  const site = await getSiteForManager(plan.siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
   if (plan.status !== "PENDING") throw new Error("PLAN_NOT_PENDING");
 
@@ -315,7 +336,7 @@ function regenerateImagesInBackground(siteId: string, baseSpec: SiteSpec): void 
 export async function rejectChangePlan(planId: string, user: { id: string; role: string }) {
   const plan = await db.changePlan.findUnique({ where: { id: planId } });
   if (!plan) throw new Error("PLAN_NOT_FOUND");
-  const site = await getSiteForOwnerOrAdmin(plan.siteId, user);
+  const site = await getSiteForManager(plan.siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
   if (plan.status !== "PENDING") throw new Error("PLAN_NOT_PENDING");
   await db.changePlan.update({ where: { id: planId }, data: { status: "REJECTED" } });
@@ -329,7 +350,7 @@ export async function updateContentTypeItems(
   typeName: string,
   items: Record<string, unknown>[]
 ) {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForEditor(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
   const spec = await parseSpec(site);
   if (!spec) throw new Error("SITE_HAS_NO_SPEC");

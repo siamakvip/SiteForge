@@ -4,6 +4,7 @@ import { bad, errorResponse, ok } from "@/lib/api";
 import { createRevisionPlan } from "@/modules/builder/site-service";
 import { addEditorTask, listEditorTasks } from "@/modules/editor/service";
 import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import type { RevisionEditorContext } from "@/modules/editor/refs";
 import { interpolate } from "@/i18n/interpolate";
 import { en as dictEn } from "@/i18n/en";
@@ -35,8 +36,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // task queue as-is. NO planner call — execution is a separate, explicit
     // batch approval (review → edit → reorder → run).
     if (editor?.mode === "task") {
-      const site = await db.site.findUnique({ where: { id }, select: { id: true, ownerId: true } });
-      if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) {
+      const member = await apiSiteMember(id, guard.user, "EDITOR");
+      if (!member) {
         return bad("Site not found.", 404);
       }
       await db.message.create({ data: { siteId: id, role: "user", content: message.slice(0, 1000) } });

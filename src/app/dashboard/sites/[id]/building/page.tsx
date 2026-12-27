@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { BuildingProgress } from "@/components/building-progress";
 
 export default async function BuildingPage({ params }: { params: Promise<{ id: string }> }) {
@@ -9,7 +9,7 @@ export default async function BuildingPage({ params }: { params: Promise<{ id: s
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
 
   return (

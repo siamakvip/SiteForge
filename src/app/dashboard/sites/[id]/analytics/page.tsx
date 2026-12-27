@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ArrowLeft, BarChart3, Eye, Link2 } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForManager } from "@/modules/builder/site-service";
 import { getViewStats } from "@/modules/analytics/views";
 import { formatNumber } from "@/lib/utils";
 
@@ -25,7 +25,7 @@ export default async function AnalyticsPage({
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForManager(id, user);
   if (!site) notFound();
 
   const sp = await searchParams;

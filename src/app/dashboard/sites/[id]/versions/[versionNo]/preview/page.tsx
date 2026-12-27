@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, Lock } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor } from "@/modules/builder/site-service";
 import { getVersionDetail } from "@/modules/builder/versioning";
 import { SiteRenderer } from "@/modules/runtime-engine/renderer";
 import { formatDate } from "@/lib/utils";
@@ -24,7 +24,7 @@ export default async function VersionPreviewPage({
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
 
   const n = Number(versionNo);

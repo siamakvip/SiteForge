@@ -6,7 +6,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { loadEditorState } from "@/modules/editor/state";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -14,8 +14,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!guard.ok) return guard.response;
   const { id } = await params;
   try {
-    const site = await db.site.findUnique({ where: { id }, select: { ownerId: true } });
-    if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) {
+    const member = await apiSiteMember(id, guard.user, "EDITOR");
+    if (!member) {
       return bad("Site not found.", 404);
     }
     const state = await loadEditorState(id);

@@ -10,13 +10,11 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { SectionError, listSiteSections, savePageSections } from "@/modules/sections/service";
 
-async function guardSite(siteId: string, userId: string, isAdmin: boolean) {
-  const site = await db.site.findUnique({ where: { id: siteId } });
-  if (!site || (site.ownerId !== userId && !isAdmin)) return null;
-  return site;
+async function guardSite(siteId: string, userId: string, role: string) {
+  return (await apiSiteMember(siteId, { id: userId, role }, "EDITOR"))?.site ?? null;
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -24,7 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!guard.ok) return guard.response;
   const { id } = await params;
 
-  const site = await guardSite(id, guard.user.id, guard.user.role === "ADMIN");
+  const site = await guardSite(id, guard.user.id, guard.user.role);
   if (!site) return bad("Site not found.", 404);
 
   return ok(await listSiteSections(id));
@@ -35,7 +33,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!guard.ok) return guard.response;
   const { id } = await params;
 
-  const site = await guardSite(id, guard.user.id, guard.user.role === "ADMIN");
+  const site = await guardSite(id, guard.user.id, guard.user.role);
   if (!site) return bad("Site not found.", 404);
 
   try {

@@ -49,7 +49,7 @@ type Tool = "select" | "marker" | "off";
 const AUTO_SAVE_MS = 900;
 const MAX_UNDO = 50;
 
-export function PreviewEditor({ initial, initialPage }: { initial: EditorState; initialPage: string }) {
+export function PreviewEditor({ initial, initialPage, role }: { initial: EditorState; initialPage: string; role?: string }) {
   const locale = initial.locale;
   const t = makeT(locale);
   const tf = makeTf(locale);
@@ -102,6 +102,9 @@ export function PreviewEditor({ initial, initialPage }: { initial: EditorState; 
     : undefined;
   const queuedCount = state.tasks.filter((task) => task.status === "QUEUED").length;
   const locked = !!state.pendingPlan && !pendingPlanDismissed;
+  // MANAGER+ powers (AI plan apply/discard + extend) — EDITOR collaborators
+  // get chat capture + direct editing but never token-spending actions.
+  const canManage = role === undefined || role === "ADMIN" || role === "OWNER" || role === "MANAGER";
 
   // ---------- server state refresh ----------
   const refreshState = useCallback(async () => {
@@ -595,9 +598,30 @@ export function PreviewEditor({ initial, initialPage }: { initial: EditorState; 
                 activePageTitle={activeTitle}
                 selection={selection}
                 queuedCount={queuedCount}
+                pendingPlan={locked && state.pendingPlan ? { id: state.pendingPlan.id, summary: state.pendingPlan.summary } : null}
+                canManage={canManage}
                 onTasksChanged={(tasks) => setState((s) => ({ ...s, tasks: tasks as EditorTask[] }))}
                 onMessagesChanged={(messages) => setState((s) => ({ ...s, messages: messages.map((m) => ({ ...m, createdAt: new Date() })) }))}
                 onOpenTasks={() => setTab("tasks")}
+                onPlanCreated={async () => {
+                  // New pending plan on the server — resync the shell state.
+                  await refreshState();
+                  setPendingPlanDismissed(false);
+                }}
+                onPlanApplied={async () => {
+                  // Plan applied server-side — resync + materialize bundle
+                  // engines with ONE rebuild (chat-apply parity).
+                  await refreshState();
+                  setPendingPlanDismissed(false);
+                  if (hasBundle) {
+                    await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" }).catch(() => undefined);
+                    void pollBuildThenReload();
+                  }
+                }}
+                onPlanDiscarded={async () => {
+                  await refreshState();
+                  setPendingPlanDismissed(false);
+                }}
               />
             ) : null}
             {tab === "tasks" ? (

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { getSiteForEditor, getSiteForManager } from "@/modules/builder/site-service";
 import { enqueuePlanJob } from "@/modules/builder/plan-runner";
 import { assertJobStartAllowed } from "@/modules/ai-gateway/quota";
 import { db } from "@/lib/db";
@@ -13,7 +13,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
 
     const job = await db.buildJob.findFirst({
@@ -65,7 +65,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForManager(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     if (site.status === "BUILDING") throw new Error("BUILD_IN_PROGRESS");
 

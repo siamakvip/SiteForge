@@ -49,16 +49,25 @@ function isActive(pathname: string, href: string) {
  */
 export function AppNav({
   items,
+  mobileItems,
   badge,
   footer,
+  /** Workspace slot between the nav items and the footer (e.g. the My Sites
+   *  panel — client component, gets the active path from usePathname). */
+  sidebarExtra,
 }: {
   items: NavItem[];
+  /** Mobile pill-nav items — defaults to `items`. The workspace panel lives
+   *  in the md+ sidebar only, so mobile keeps a flat My Sites link. */
+  mobileItems?: NavItem[];
   /** Small uppercase badge under the logo, e.g. "ADMIN" */
   badge?: string;
   /** Bottom of the sidebar (user card) — rendered on the server and passed down */
   footer?: ReactNode;
+  sidebarExtra?: ReactNode;
 }) {
   const pathname = usePathname();
+  const pills = mobileItems ?? items;
 
   return (
     <>
@@ -93,6 +102,7 @@ export function AppNav({
             );
           })}
         </nav>
+        {sidebarExtra}
         {footer}
       </aside>
 
@@ -100,7 +110,7 @@ export function AppNav({
         aria-label="Main navigation"
         className="glass scroll-slim flex gap-2 overflow-x-auto border-b border-line px-3 py-2 md:hidden"
       >
-        {items.map((it) => {
+        {pills.map((it) => {
           const Icon = icons[it.icon];
           const active = isActive(pathname, it.href);
           return (

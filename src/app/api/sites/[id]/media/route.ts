@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
 import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { commitSpec } from "@/modules/builder/versioning";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import {
@@ -26,10 +27,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!guard.ok) return guard.response;
   const { id } = await params;
 
-  const site = await db.site.findUnique({ where: { id } });
-  if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) {
+  const member = await apiSiteMember(id, guard.user, "EDITOR");
+  if (!member) {
     return bad("Site not found.", 404);
   }
+  const site = member.site as import("@/generated/prisma/client").Site;
 
   const search = new URL(req.url).searchParams;
   const query = search.get("query");
@@ -48,10 +50,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!guard.ok) return guard.response;
   const { id } = await params;
 
-  const site = await db.site.findUnique({ where: { id } });
-  if (!site || (site.ownerId !== guard.user.id && guard.user.role !== "ADMIN")) {
+  const member = await apiSiteMember(id, guard.user, "EDITOR");
+  if (!member) {
     return bad("Site not found.", 404);
   }
+  const site = member.site as import("@/generated/prisma/client").Site;
 
   // ---- retry mode: regenerate failed slots against the live spec ----
   const isRetry = new URL(req.url).searchParams.get("retry") === "1";

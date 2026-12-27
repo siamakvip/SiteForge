@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForEditor, parseSpec } from "@/modules/builder/site-service";
 import { ArchiveManager } from "@/components/archive-manager";
 import Link from "next/link";
 import { Frame, History, Images, Layers, MousePointerClick, Rocket } from "lucide-react";
@@ -14,7 +14,7 @@ export default async function ArchivePage({ params }: { params: Promise<{ id: st
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec || site.status !== "READY") notFound();

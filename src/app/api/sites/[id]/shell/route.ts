@@ -7,15 +7,11 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { bad, errorResponse, ok } from "@/lib/api";
-import { db } from "@/lib/db";
+import { apiSiteMember } from "@/modules/identity/site-access";
 import { ShellUpdateError, getSiteShell, updateSiteShell } from "@/modules/shell/service";
 
 async function guardSite(id: string, userId: string, role: string) {
-  const site = await db.site.findUnique({ where: { id } });
-  if (!site || (site.ownerId !== userId && role !== "ADMIN")) {
-    return null;
-  }
-  return site;
+  return (await apiSiteMember(id, { id: userId, role }, "EDITOR"))?.site ?? null;
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

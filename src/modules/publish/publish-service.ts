@@ -11,7 +11,7 @@ import { randomBytes } from "crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForManager, parseSpec } from "@/modules/builder/site-service";
 
 const PUBLISH_SELECT = {
   id: true,
@@ -102,7 +102,7 @@ export async function setPublished(
   user: { id: string; role: string },
   publish: boolean
 ): Promise<PublishResult> {
-  const site = await getSiteForOwnerOrAdmin(siteId, user);
+  const site = await getSiteForManager(siteId, user);
   if (!site) throw new Error("SITE_NOT_FOUND");
 
   if (!publish) {

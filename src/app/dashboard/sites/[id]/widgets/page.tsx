@@ -8,7 +8,7 @@ import Link from "next/link";
 import { History, Layers, Rocket } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForEditor, parseSpec } from "@/modules/builder/site-service";
 import { sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
 import { listSiteWidgets } from "@/modules/widgets/service";
 import { WidgetsManager } from "@/components/widgets-manager";
@@ -19,7 +19,7 @@ export default async function WidgetsPage({ params }: { params: Promise<{ id: st
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec || site.status !== "READY") notFound();

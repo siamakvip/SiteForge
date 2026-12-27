@@ -1,22 +1,19 @@
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { db } from "@/lib/db";
+import { listWorkspaceSites } from "@/modules/identity/site-access";
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { statusKey } from "@/i18n/client";
 import { DeleteSiteButton } from "@/components/delete-site-button";
-import { Eye, ExternalLink, FileText, History, Rocket } from "lucide-react";
+import { Eye, ExternalLink, FileText, History, Rocket, Users } from "lucide-react";
 import Link from "next/link";
 
 export default async function SitesPage() {
   const user = await requirePageUser();
   const { t, locale } = await getT();
-  // Management essentials: soft-deleted sites are invisible to the owner —
-  // they 404 on every owner route and don't count toward the plan limit.
-  const sites = await db.site.findMany({
-    where: { ownerId: user.id, status: { not: "DELETED" } },
-    orderBy: { createdAt: "desc" },
-  });
+  // Workspace view (collaboration): owned sites + sites shared with the user,
+  // each carrying its role. Soft-deleted sites stay invisible (non-admin).
+  const sites = await listWorkspaceSites(user);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -40,102 +37,97 @@ export default async function SitesPage() {
                 <tr className="border-b border-line text-xs uppercase tracking-wider text-slate-500">
                   <th scope="col" className="px-5 py-3.5 text-start font-medium">{t("common.name")}</th>
                   <th scope="col" className="px-5 py-3.5 text-start font-medium">{t("common.status")}</th>
+                  <th scope="col" className="px-5 py-3.5 text-start font-medium">{t("team.role")}</th>
                   <th scope="col" className="px-5 py-3.5 text-start font-medium">{t("common.created")}</th>
                   <th scope="col" className="px-5 py-3.5 text-end font-medium">{t("common.actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {sites.map((s) => (
-                  <tr key={s.id} className="border-b border-line/60 transition-colors last:border-0 hover:bg-white/[0.02]">
-                    <td className="px-5 py-3.5 font-medium text-white">{s.name}</td>
-                    <td className="px-5 py-3.5">
-                      <Badge tone={s.status}>{t(statusKey(s.status))}</Badge>
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-400">{formatDate(s.createdAt, locale)}</td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center justify-end gap-2">
-                        {s.status === "PLANNING" && s.specJson ? (
-                          <Link
-                            href={`/dashboard/sites/${s.id}/plan`}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                            {t("sites.viewPlan")}
-                          </Link>
-                        ) : null}
-                        {s.status === "PLANNING" && !s.specJson ? (
-                          <Link
-                            href={`/dashboard/sites/${s.id}/planning`}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t("sites.progress")}
-                          </Link>
-                        ) : null}
-                        {s.status === "BUILDING" ? (
-                          <Link
-                            href={`/dashboard/sites/${s.id}/building`}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t("sites.progress")}
-                          </Link>
-                        ) : null}
-                        {s.status === "READY" ? (
-                          <>
-                            <Link
-                              href={`/dashboard/sites/${s.id}/content`}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                            >
-                              <FileText className="h-3.5 w-3.5" />
-                              {t("sites.content")}
-                            </Link>
-                            <Link
-                              href={`/dashboard/sites/${s.id}/versions`}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                            >
-                              <History className="h-3.5 w-3.5" />
-                              {t("ver.versions")}
-                            </Link>
-                            <Link
-                              href={`/dashboard/sites/${s.id}/publish`}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
-                            >
-                              <Rocket className="h-3.5 w-3.5" />
-                              {t("sites.publish")}
-                            </Link>
-                            <Link
-                              href={`/preview/${s.ownerId}/${s.slug}`}
-                              className="btn-grad inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              {t("sites.preview")}
-                            </Link>
-                          </>
-                        ) : null}
-                        {s.status === "FAILED" ? (
-                          s.specJson ? (
-                            <Link
-                              href={`/dashboard/sites/${s.id}/building`}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 text-xs text-red-300 hover:bg-red-500/20"
-                            >
-                              {t("build.retry")}
-                            </Link>
+                {sites.map((s) => {
+                  const isOwner = s.role === "OWNER" || s.role === "ADMIN";
+                  return (
+                    <tr key={s.id} className="border-b border-line/60 transition-colors last:border-0 hover:bg-white/[0.02]">
+                      <td className="px-5 py-3.5 font-medium text-white">
+                        <Link href={`/dashboard/sites/${s.id}`} className="hover:underline">{s.name}</Link>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge tone={s.status}>{t(statusKey(s.status))}</Badge>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                          {isOwner ? (
+                            t("team.roleOwner")
                           ) : (
-                            // Failed plan shell — retry lives on the planning page.
+                            <>
+                              <Users className="h-3.5 w-3.5 text-indigo-300" />
+                              {s.role === "MANAGER" ? t("team.roleManager") : t("team.roleEditor")}
+                            </>
+                          )}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-slate-400">{formatDate(s.createdAt, locale)}</td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center justify-end gap-2">
+                          {s.status === "PLANNING" && isOwner ? (
                             <Link
                               href={`/dashboard/sites/${s.id}/planning`}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 text-xs text-red-300 hover:bg-red-500/20"
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
                             >
-                              {t("planjob.retry")}
+                              <Eye className="h-3.5 w-3.5" />
+                              {t("sites.progress")}
                             </Link>
-                          )
-                        ) : null}
-                        <DeleteSiteButton siteId={s.id} locale={locale} />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          ) : null}
+                          {s.status === "BUILDING" ? (
+                            <Link
+                              href={`/dashboard/sites/${s.id}/building`}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              {t("sites.progress")}
+                            </Link>
+                          ) : null}
+                          {s.status === "READY" ? (
+                            <>
+                              <Link
+                                href={`/dashboard/sites/${s.id}/content`}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                {t("sites.content")}
+                              </Link>
+                              {isOwner ? (
+                                <Link
+                                  href={`/dashboard/sites/${s.id}/versions`}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                                >
+                                  <History className="h-3.5 w-3.5" />
+                                  {t("ver.versions")}
+                                </Link>
+                              ) : null}
+                              {s.role === "MANAGER" || isOwner ? (
+                                <Link
+                                  href={`/dashboard/sites/${s.id}/publish`}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white/[0.02] px-3 text-xs text-slate-200 hover:bg-white/[0.06]"
+                                >
+                                  <Rocket className="h-3.5 w-3.5" />
+                                  {t("sites.publish")}
+                                </Link>
+                              ) : null}
+                              <Link
+                                href={`/preview/${s.ownerId}/${s.slug}`}
+                                className="btn-grad inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                {t("sites.preview")}
+                              </Link>
+                            </>
+                          ) : null}
+                          {isOwner ? <DeleteSiteButton siteId={s.id} locale={locale} /> : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

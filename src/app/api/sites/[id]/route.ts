@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requireApiUser } from "@/lib/auth";
 import { errorResponse, ok } from "@/lib/api";
-import { softDeleteSite, getSiteForOwnerOrAdmin } from "@/modules/builder/site-service";
+import { softDeleteSite, getSiteForEditor } from "@/modules/builder/site-service";
 
 /** Site metadata for owner/admin (no spec payload — use the page data for that). */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -10,7 +10,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   try {
     const { id } = await params;
-    const site = await getSiteForOwnerOrAdmin(id, guard.user);
+    const site = await getSiteForEditor(id, guard.user);
     if (!site) throw new Error("SITE_NOT_FOUND");
     return ok({
       site: {

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
-import { getSiteForOwnerOrAdmin, parseSpec } from "@/modules/builder/site-service";
+import { getSiteForEditor, parseSpec } from "@/modules/builder/site-service";
 import { sanitizeBlueprint, type BlueprintWidgetName } from "@/modules/ai-gateway/blueprint";
 import { WIDGET_REGISTRY } from "@/widgets/registry";
 import { PlanActions } from "@/components/plan-actions";
@@ -14,7 +14,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   const user = await requirePageUser();
   const { t, locale } = await getT();
 
-  const site = await getSiteForOwnerOrAdmin(id, user);
+  const site = await getSiteForEditor(id, user);
   if (!site) notFound();
   const spec = await parseSpec(site);
   if (!spec) notFound();
