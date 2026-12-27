@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Copy, ChevronDown, ChevronUp, ExternalLink, Save, Trash2 } from "lucide-react";
+import { ExternalLink, Save } from "lucide-react";
 import { makeT, makeTf } from "@/i18n/client";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,6 @@ export function EditorInspector({
   onPickMedia,
   onSectionProps,
   onSectionVariant,
-  onSectionAction,
   onShellSaved,
   locked,
 }: {
@@ -51,7 +50,8 @@ export function EditorInspector({
   onPickMedia: (set: (v: string) => void) => void;
   onSectionProps: (sectionId: string, key: string, value: unknown) => void;
   onSectionVariant: (sectionId: string, variant: string) => void;
-  onSectionAction: (action: "up" | "down" | "duplicate" | "delete", sectionId: string) => void;
+  // Structure actions (move/duplicate/delete) live ONLY in the Sections tab —
+  // one home for structure, one for settings (no duplicated controls).
   onShellSaved: () => void;
   locked: boolean;
 }) {
@@ -248,25 +248,9 @@ export function EditorInspector({
 
   return (
     <div className="space-y-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-xs font-semibold text-slate-200">
-          #{selection.num} · {catalogEntry.label[fa ? "fa" : "en"]}
-        </p>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button type="button" aria-label={t("wg.moveUp")} onClick={() => onSectionAction("up", section.id)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08]">
-            <ChevronUp className="h-3.5 w-3.5" />
-          </button>
-          <button type="button" aria-label={t("wg.moveDown")} onClick={() => onSectionAction("down", section.id)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08]">
-            <ChevronDown className="h-3.5 w-3.5" />
-          </button>
-          <button type="button" aria-label={t("sec.duplicate")} onClick={() => onSectionAction("duplicate", section.id)} className="rounded p-1 text-slate-400 hover:bg-white/[0.08]">
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button type="button" aria-label={t("sec.deleteConfirm")} onClick={() => onSectionAction("delete", section.id)} className="rounded p-1 text-rose-300 hover:bg-rose-500/10">
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
+      <p className="truncate text-xs font-semibold text-slate-200">
+        #{selection.num} · {catalogEntry.label[fa ? "fa" : "en"]}
+      </p>
       {locked ? <p className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[11px] text-amber-200">{t("ve.pendingPlanNotice")}</p> : null}
 
       {catalogEntry.variants.length > 0 ? (

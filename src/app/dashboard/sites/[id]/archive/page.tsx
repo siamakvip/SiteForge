@@ -30,11 +30,11 @@ export default async function ArchivePage({ params }: { params: Promise<{ id: st
           <p className="mt-1.5 max-w-2xl text-sm text-slate-400">{t("med.subtitle")}</p>
         </div>
         <Link
-          href={`/dashboard/sites/${site.id}/editor`}
+          href={`/editor/${site.ownerId}/${site.slug}`}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-white/[0.02] px-4 text-sm text-slate-200 hover:bg-white/[0.06]"
         >
           <MousePointerClick className="h-4 w-4" />
-          {t("sec.title")}
+          {t("ve.editInEditor")}
         </Link>
         <Link
           href={`/dashboard/sites/${site.id}/widgets`}

@@ -17,7 +17,7 @@
 // tool and THAT link navigates, so the panel and the page always agree.
 //
 // Role-aware tool set (collaboration):
-//   EDITOR  → editor, content, structured editor, media, widgets, shell, inbox, versions
+//   EDITOR  → editor (merged visual editing), content, media, widgets, shell, inbox, versions
 //   MANAGER → + analytics, publish (+ preview link)
 //   OWNER   → + team management
 
@@ -34,7 +34,6 @@ import {
   History,
   Images,
   Inbox,
-  Layers,
   LayoutDashboard,
   LifeBuoy,
   MousePointerClick,
@@ -77,7 +76,6 @@ function toolList(site: WorkspaceSiteUI, locale: string) {
   const tools: { href: string; label: string; icon: typeof FileText }[] = [
     { href: editor, label: t("ve.editInEditor"), icon: MousePointerClick },
     { href: `/dashboard/sites/${id}/content`, label: t("cm.title"), icon: FileText },
-    { href: `/dashboard/sites/${id}/editor`, label: t("sec.titleStructured"), icon: Layers },
     { href: `/dashboard/sites/${id}/archive`, label: t("med.title"), icon: Images },
     { href: `/dashboard/sites/${id}/widgets`, label: t("wg.title"), icon: Puzzle },
     { href: `/dashboard/sites/${id}/shell`, label: t("sh.title"), icon: Frame },
