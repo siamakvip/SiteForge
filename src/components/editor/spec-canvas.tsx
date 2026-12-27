@@ -12,6 +12,7 @@ import { makeT } from "@/i18n/client";
 import { motionClass, themeVars } from "@/modules/runtime-engine/helpers";
 import { SiteFooter, SiteNav } from "@/modules/runtime-engine/site-chrome";
 import { SectionRenderer } from "@/modules/runtime-engine/sections";
+import { collectTextProps } from "@/modules/editor/refs";
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import type { SfRef } from "@/modules/editor/refs";
 
@@ -24,27 +25,9 @@ export type EditorSectionUI = {
 export type EditorPageUI = { path: string; title: string; sections: EditorSectionUI[] };
 export type EditorMarker = { num: number; note: string; ref: { sectionId?: string; pagePath: string } };
 
-/** Walk a section's props and collect every string with its prop path —
- *  the double-click → inline-edit matcher. Depth-limited, bounded. */
-export function collectTextProps(props: Record<string, unknown>): { path: string; value: string }[] {
-  const out: { path: string; value: string }[] = [];
-  const visit = (obj: Record<string, unknown>, prefix: string, depth: number) => {
-    if (depth > 3 || out.length >= 80) return;
-    for (const [key, value] of Object.entries(obj)) {
-      const path = `${prefix}${key}`;
-      if (typeof value === "string" && value.trim()) {
-        out.push({ path, value });
-      } else if (Array.isArray(value)) {
-        value.forEach((item, i) => {
-          if (typeof item === "string" && item.trim()) out.push({ path: `${path}[${i}]`, value: item });
-          else if (item && typeof item === "object") visit(item as Record<string, unknown>, `${path}[${i}].`, depth + 1);
-        });
-      }
-    }
-  };
-  visit(props, "props.", 0);
-  return out;
-}
+// collectTextProps lives in modules/editor/refs (pure, shared with the
+// bundle-iframe bridge resolution) — re-exported for compatibility.
+export { collectTextProps };
 
 function setByPath(obj: Record<string, unknown>, path: string, value: string): Record<string, unknown> {
   // paths: "props.title" | "props.items[2].q" | "props.body[1]"

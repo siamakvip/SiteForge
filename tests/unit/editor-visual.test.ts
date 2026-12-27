@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import { rawSpecFixture } from "./fixtures";
-import { buildPageRefs, resolveTaskRef, refByNum, summarizeRefsForPrompt } from "@/modules/editor/refs";
+import { buildPageRefs, resolveTaskRef, refByNum, summarizeRefsForPrompt, matchRegionToSection, collectTextProps, getPropByPath } from "@/modules/editor/refs";
 import { sanitizeEditorTasks, sanitizeTaskRef, parseEditorTasks, MAX_EDITOR_TASKS } from "@/modules/editor/tasks";
 import { planRevision } from "@/modules/ai-gateway/mock/plan-revision";
 import { bridgeScriptHtml, bridgeConfigFor } from "@/modules/editor/bridge";
@@ -128,6 +128,38 @@ test("ref-aware planner: footer selection → updateShell (shared definition)", 
   assert.equal(footer!.copyright, "© 2027 Test Cafe");
 });
 
+test("editor refs: matchRegionToSection upgrades bundle regions to real sections + props", () => {
+  const s = spec();
+  // Snippet word-overlap → hero section (no exact prop containment → no propPath)
+  const hit = matchRegionToSection(s, "home", "coffee brewing guide");
+  assert.equal(hit?.sectionId, "hero-1");
+  assert.equal(hit?.propPath, undefined);
+  // Precise double-click text → exact prop path (inline edit)
+  const precise = matchRegionToSection(s, "home", "Hello world", "Hello world");
+  assert.equal(precise?.sectionId, "hero-1");
+  assert.equal(precise?.propPath, "props.title");
+  assert.equal(precise?.propValue, "Hello world");
+  // List item props resolve to their indexed path
+  const listHit = matchRegionToSection(s, "home", "Fast", "Fast");
+  assert.equal(listHit?.sectionId, "feat-1");
+  assert.equal(listHit?.propPath, "props.items[0].title");
+  // No match / unknown page → null (caller keeps the plain region ref)
+  assert.equal(matchRegionToSection(s, "home", "zzz unfindable zzz"), null);
+  assert.equal(matchRegionToSection(s, "nope", "Hello world"), null);
+  assert.equal(matchRegionToSection(s, "home", "ab"), null); // needle too short
+});
+
+test("editor refs: collectTextProps + getPropByPath round-trip indexed list paths", () => {
+  const props = { title: "Menu", items: [{ q: "First", a: "Answer" }, { q: "Second" }] };
+  const paths = collectTextProps(props).map((c) => c.path);
+  assert.ok(paths.includes("props.items[1].q"));
+  assert.equal(getPropByPath(props, "props.title"), "Menu");
+  assert.equal(getPropByPath(props, "props.items[0].a"), "Answer");
+  assert.equal(getPropByPath(props, "props.items[1].q"), "Second");
+  assert.equal(getPropByPath(props, "props.items[5].q"), undefined);
+  assert.equal(getPropByPath(props, "nonsense"), undefined);
+});
+
 test("bridge script: owner-only payload is breakout-safe and mode-aware", () => {
   const cfg = bridgeConfigFor("home", "fa", {
     markerPlaceholder: "یادداشت…</script><script>alert(1)</script>",
@@ -143,6 +175,7 @@ test("bridge script: owner-only payload is breakout-safe and mode-aware", () => 
   assert.ok(html.includes("sf:mode"));
   assert.ok(html.includes("sf:select"));
   assert.ok(html.includes("sf:marker"));
+  assert.ok(html.includes("sf:dblclick")); // bundle double-click → Settings/inline edit
   // Persian label survives verbatim (no HTML-entity double-escaping)
   assert.ok(html.includes("یادداشت"));
 });

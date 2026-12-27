@@ -13,12 +13,21 @@ export type IframeSelection = {
   viewport: { x: number; y: number };
 };
 
+/** Double-click carries the PRECISE clicked text on top of the structural
+ *  descriptor so the parent can resolve the exact prop (inline edit). */
+export type IframeDoubleClick = {
+  descriptor: { tag: string; textSnippet: string };
+  clickText: string;
+  viewport: { x: number; y: number };
+};
+
 export function IframeCanvas({
   src,
   tool,
   reloadKey,
   markersClearedAt,
   onSelect,
+  onDoubleClick,
   onMarker,
 }: {
   src: string;
@@ -27,6 +36,7 @@ export function IframeCanvas({
   /** Bump to clear the bridge's marker pins (after queueing the note). */
   markersClearedAt: number;
   onSelect: (sel: IframeSelection) => void;
+  onDoubleClick: (sel: IframeDoubleClick) => void;
   onMarker: (num: number, note: string, sel: IframeSelection) => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -37,7 +47,7 @@ export function IframeCanvas({
 
   useEffect(() => {
     function onMessage(ev: MessageEvent) {
-      const data = ev.data as { source?: string; type?: string; descriptor?: { tag: string; textSnippet: string }; viewport?: { x: number; y: number }; num?: number; note?: string } | null;
+      const data = ev.data as { source?: string; type?: string; descriptor?: { tag: string; textSnippet: string }; viewport?: { x: number; y: number }; num?: number; note?: string; clickText?: string } | null;
       if (!data || data.source !== "sf-editor-bridge") return;
       const sel: IframeSelection = {
         descriptor: data.descriptor ?? { tag: "div", textSnippet: "" },
@@ -45,10 +55,17 @@ export function IframeCanvas({
       };
       if (data.type === "sf:select") onSelect(sel);
       if (data.type === "sf:marker") onMarker(data.num ?? 0, data.note ?? "", sel);
+      if (data.type === "sf:dblclick") {
+        onDoubleClick({
+          descriptor: data.descriptor ?? { tag: "div", textSnippet: "" },
+          clickText: data.clickText ?? "",
+          viewport: data.viewport ?? { x: 0, y: 0 },
+        });
+      }
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelect, onMarker]);
+  }, [onSelect, onMarker, onDoubleClick]);
 
   // Push the current tool into the iframe whenever it changes or reloads.
   useEffect(() => {

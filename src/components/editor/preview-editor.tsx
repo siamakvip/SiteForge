@@ -33,12 +33,12 @@ import { Button } from "@/components/ui/button";
 import { MediaPicker } from "@/components/schema-fields";
 import { cn } from "@/lib/utils";
 import type { EditorState } from "@/modules/editor/state";
-import { buildPageRefs, type SfRef } from "@/modules/editor/refs";
+import { buildPageRefs, getPropByPath, matchRegionToSection, type SfRef } from "@/modules/editor/refs";
 import type { EditorTask } from "@/modules/editor/tasks";
 import type { SectionCatalogEntry } from "@/sections/schema";
 import type { SiteSpec, SiteSpecSection } from "@/modules/ai-gateway/spec";
 import { SpecCanvas, setByPath, type EditorPageUI, type EditorSectionUI, type EditorMarker } from "./spec-canvas";
-import { IframeCanvas, type IframeSelection } from "./iframe-canvas";
+import { IframeCanvas, type IframeSelection, type IframeDoubleClick } from "./iframe-canvas";
 import { EditorChat, refToTaskRef } from "./editor-chat";
 import { EditorTasks } from "./editor-tasks";
 import { EditorInspector } from "./editor-inspector";
@@ -80,6 +80,10 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   const [redoDepth, setRedoDepth] = useState(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pagesRef = useRef<EditorPageUI[]>(pagesState);
+  // Bundle rebuild serialization: ONE materializing rebuild at a time; edits
+  // landing mid-build coalesce into exactly one follow-up build.
+  const rebuildingRef = useRef(false);
+  const rebuildAgainRef = useRef(false);
   useEffect(() => {
     pagesRef.current = pagesState;
   }, [pagesState]);
@@ -138,34 +142,64 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
     [recordUndo]
   );
 
-  const saveDirtyPages = useCallback(async () => {
-    const paths = Object.keys(dirty).filter((p) => dirty[p]);
-    if (paths.length === 0) return;
-    setSaving(true);
-    try {
-      for (const path of paths) {
-        const page = pagesRef.current.find((p) => p.path === path);
-        if (!page) continue;
-        const res = await fetch(`/api/sites/${state.siteId}/sections`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pagePath: path, sections: page.sections }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { versionNo?: number; error?: string };
-        if (res.ok) {
-          setDirty((prev) => ({ ...prev, [path]: false }));
-          if (data.versionNo) setState((s) => ({ ...s, versionNo: data.versionNo! }));
-          toast({ title: t("common.success"), description: tf("ve.savedToast", { n: data.versionNo ?? "" }), variant: "success" });
-        } else if (data.error === "PENDING_PLAN_LOCK") {
-          toast({ title: t("common.error"), description: t("ve.pendingPlanNotice"), variant: "error" });
-        } else {
-          toast({ title: t("common.error"), description: t("ve.saveFailed"), variant: "error" });
-        }
-      }
-    } finally {
-      setSaving(false);
+  // Bundle engines render BUILT html — after direct edits land, ONE
+  // materializing rebuild + iframe reload makes them visible (task-batch
+  // parity). Concurrent requests coalesce instead of stacking builds.
+  const maybeRebuild = useCallback(async () => {
+    if (rebuildingRef.current) {
+      rebuildAgainRef.current = true;
+      return;
     }
-  }, [dirty, state.siteId, t, tf, toast]);
+    rebuildingRef.current = true;
+    try {
+      do {
+        rebuildAgainRef.current = false;
+        const res = await fetch(`/api/sites/${state.siteId}/build`, { method: "POST" }).catch(() => null);
+        if (!res || !res.ok) break;
+        setBuildQueuedNote(true);
+        toast({ title: t("common.success"), description: t("ve.rebuildQueued"), variant: "success" });
+        await pollBuildThenReload();
+      } while (rebuildAgainRef.current);
+    } finally {
+      rebuildingRef.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.siteId, t, toast]);
+
+  const saveDirtyPages = useCallback(
+    async (opts?: { rebuild?: boolean }) => {
+      const paths = Object.keys(dirty).filter((p) => dirty[p]);
+      if (paths.length === 0) return;
+      setSaving(true);
+      let savedAny = false;
+      try {
+        for (const path of paths) {
+          const page = pagesRef.current.find((p) => p.path === path);
+          if (!page) continue;
+          const res = await fetch(`/api/sites/${state.siteId}/sections`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pagePath: path, sections: page.sections }),
+          });
+          const data = (await res.json().catch(() => ({}))) as { versionNo?: number; error?: string };
+          if (res.ok) {
+            setDirty((prev) => ({ ...prev, [path]: false }));
+            savedAny = true;
+            if (data.versionNo) setState((s) => ({ ...s, versionNo: data.versionNo! }));
+            toast({ title: t("common.success"), description: tf("ve.savedToast", { n: data.versionNo ?? "" }), variant: "success" });
+          } else if (data.error === "PENDING_PLAN_LOCK") {
+            toast({ title: t("common.error"), description: t("ve.pendingPlanNotice"), variant: "error" });
+          } else {
+            toast({ title: t("common.error"), description: t("ve.saveFailed"), variant: "error" });
+          }
+        }
+      } finally {
+        setSaving(false);
+      }
+      if (savedAny && (opts?.rebuild ?? true) && hasBundle) void maybeRebuild();
+    },
+    [dirty, state.siteId, t, tf, toast, hasBundle, maybeRebuild]
+  );
 
   // debounce auto-save whenever dirt appears
   useEffect(() => {
@@ -289,19 +323,76 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
   );
 
   // ---------- iframe bridge ----------
+  /** Resolve a bundle-iframe region against the CURRENT spec: a text hit
+   *  upgrades the selection to a REAL section ref — the Settings rail then
+   *  offers the same schema-driven direct editing as the spec canvas. */
+  const resolveIframeSelection = useCallback(
+    (sel: IframeSelection, preciseText?: string): SfRef | null => {
+      const hit = matchRegionToSection(spec, activePath, sel.descriptor.textSnippet, preciseText);
+      if (!hit) return null;
+      const ref = refs.find((r) => r.sectionId === hit.sectionId) ?? null;
+      return {
+        num: ref?.num ?? 0,
+        kind: "section",
+        pagePath: activePath,
+        sectionId: hit.sectionId,
+        sectionType: ref?.sectionType,
+        propPath: hit.propPath,
+        label: ref?.label ?? sel.descriptor.textSnippet.slice(0, 60),
+      };
+    },
+    [spec, activePath, refs]
+  );
+
   const onIframeSelect = useCallback(
     (sel: IframeSelection) => {
-      const label = sel.descriptor.textSnippet.slice(0, 60) || sel.descriptor.tag;
-      const ref: SfRef = {
-        num: 0,
-        kind: "region",
-        pagePath: activePath,
-        label: `${sel.descriptor.tag} · ${label}`,
-        propPath: undefined,
-      };
-      setSelection(ref);
+      const resolved = resolveIframeSelection(sel);
+      if (resolved) {
+        setSelection(resolved);
+      } else {
+        const label = sel.descriptor.textSnippet.slice(0, 60) || sel.descriptor.tag;
+        setSelection({
+          num: 0,
+          kind: "region",
+          pagePath: activePath,
+          label: `${sel.descriptor.tag} · ${label}`,
+          propPath: undefined,
+        });
+      }
+      setTab("inspector");
     },
-    [activePath]
+    [resolveIframeSelection, activePath]
+  );
+
+  const onIframeDoubleClick = useCallback(
+    (sel: IframeDoubleClick) => {
+      const resolved = resolveIframeSelection(sel, sel.clickText);
+      if (!resolved) {
+        onIframeSelect(sel);
+        return;
+      }
+      // Precise prop hit (e.g. props.title) → inline prompt edit, spec-canvas parity.
+      const propPath = resolved.propPath;
+      const sectionId = resolved.sectionId;
+      if (propPath && sectionId) {
+        const section = activePage?.sections.find((s) => s.id === sectionId);
+        const value = section ? getPropByPath(section.props, propPath) : undefined;
+        if (typeof value === "string" && value) {
+          const next = window.prompt(t("ve.inlineEditHint"), value);
+          if (next === null) return;
+          const v = next.trim();
+          if (v && v !== value) {
+            applyInlineEdit(sectionId, propPath, v);
+            return;
+          }
+        }
+      }
+      // No precise prop → select the section and open Settings.
+      setSelection(resolved);
+      setTab("inspector");
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [resolveIframeSelection, onIframeSelect, activePage, t]
   );
 
   const onIframeMarker = useCallback(
@@ -536,6 +627,7 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                     reloadKey={iframeKey}
                     markersClearedAt={markersClearedAt}
                     onSelect={onIframeSelect}
+                    onDoubleClick={onIframeDoubleClick}
                     onMarker={onIframeMarker}
                   />
                 </div>
@@ -637,8 +729,9 @@ export function PreviewEditor({ initial, initialPage, role }: { initial: EditorS
                 onRunStarted={async () => {
                   // Unsaved direct edits MUST land before the batch mutates
                   // the spec server-side (refreshState would overwrite them).
+                  // The batch queues its own rebuild — skip ours.
                   if (saveTimer.current) clearTimeout(saveTimer.current);
-                  await saveDirtyPages();
+                  await saveDirtyPages({ rebuild: false });
                   setPreBatchVersion(state.versionNo);
                 }}
                 onTaskApplied={async () => {

@@ -152,6 +152,97 @@ export function refByNum(refs: SfRef[], num: number | undefined): SfRef | null {
   return refs.find((r) => r.num === num) ?? null;
 }
 
+/** Walk a section's props and collect every string with its prop path —
+ *  the double-click → inline-edit matcher. Depth-limited, bounded.
+ *  Pure module (no React) so BOTH the spec canvas and the bundle-iframe
+ *  bridge resolution share one implementation. */
+export function collectTextProps(props: Record<string, unknown>): { path: string; value: string }[] {
+  const out: { path: string; value: string }[] = [];
+  const visit = (obj: Record<string, unknown>, prefix: string, depth: number) => {
+    if (depth > 3 || out.length >= 80) return;
+    for (const [key, value] of Object.entries(obj)) {
+      const path = `${prefix}${key}`;
+      if (typeof value === "string" && value.trim()) {
+        out.push({ path, value });
+      } else if (Array.isArray(value)) {
+        value.forEach((item, i) => {
+          if (typeof item === "string" && item.trim()) out.push({ path: `${path}[${i}]`, value: item });
+          else if (item && typeof item === "object") visit(item as Record<string, unknown>, `${path}[${i}].`, depth + 1);
+        });
+      }
+    }
+  };
+  visit(props, "props.", 0);
+  return out;
+}
+
+/** Read a value at a setByPath-style prop path ("props.title",
+ *  "props.items[2].q") — the bundle double-click inline-edit reader. */
+export function getPropByPath(props: Record<string, unknown>, path: string): unknown {
+  const m = /^props\.(.+)$/.exec(path);
+  if (!m) return undefined;
+  const tokens = m[1].match(/[A-Za-z0-9_]+|\[\d+\]/g) ?? [];
+  let node: unknown = props;
+  for (const t of tokens) {
+    if (t.startsWith("[")) {
+      if (!Array.isArray(node)) return undefined;
+      node = node[Number.parseInt(t.slice(1, -1), 10)];
+    } else {
+      if (Array.isArray(node) || typeof node !== "object" || node === null) return undefined;
+      node = (node as Record<string, unknown>)[t];
+    }
+    if (node === undefined || node === null) return undefined;
+  }
+  return node;
+}
+
+/**
+ * CLIENT-SIDE resolution of a bundle-iframe region selection against the
+ * CURRENT spec — mirrors resolveTaskRef's region matching (word overlap on
+ * section props) and additionally resolves the precise PROP the user
+ * double-clicked (exact → longest containment over collectTextProps).
+ * Returns null when nothing matches: the caller keeps the plain "region"
+ * selection (AI-chat-only path) instead of guessing.
+ */
+export function matchRegionToSection(
+  spec: SiteSpec,
+  pagePath: string,
+  textSnippet: string,
+  preciseText?: string
+): { sectionId: string; propPath?: string; propValue?: string } | null {
+  const page = spec.pages.find((p) => p.slug === pagePath);
+  if (!page) return null;
+  const needle = textSnippet.trim().toLowerCase().slice(0, 80);
+  if (needle.length < 3) return null;
+
+  let best: { id: string; score: number } | null = null;
+  for (const section of page.sections) {
+    const haystack = JSON.stringify(section.props ?? {}).toLowerCase();
+    const score = needle.split(/\s+/).filter((w) => w.length > 2 && haystack.includes(w)).length;
+    if (score > 0 && (!best || score > best.score)) best = { id: section.id, score };
+  }
+  if (!best) return null;
+
+  const section = page.sections.find((s) => s.id === best!.id)!;
+  const target = (preciseText ?? textSnippet).replace(/\s+/g, " ").trim().slice(0, 300).toLowerCase();
+  if (target.length >= 2) {
+    let hit: { path: string; len: number } | null = null;
+    for (const c of collectTextProps(section.props)) {
+      const v = c.value.toLowerCase();
+      const exact = v === target;
+      const contains = (target.includes(v) || v.includes(target)) && v.length > 2 && target.length > 2;
+      if (exact || contains) {
+        if (!hit || v.length > hit.len) hit = { path: c.path, len: v.length };
+      }
+    }
+    if (hit) {
+      const found = collectTextProps(section.props).find((c) => c.path === hit!.path)!;
+      return { sectionId: best.id, propPath: found.path, propValue: found.value };
+    }
+  }
+  return { sectionId: best.id };
+}
+
 /**
  * SERVER-SIDE resolution of a stored TaskRef against the CURRENT spec —
  * client-supplied ids are never trusted blindly: a sectionId must exist on

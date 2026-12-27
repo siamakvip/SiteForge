@@ -117,6 +117,21 @@ document.addEventListener("click",function(e){
   }
 },true);
 
+// Double-click (select mode): report the PRECISELY clicked element text on
+// top of the structural descriptor — the parent resolves the exact prop
+// (props.title, props.items[2].q, …) and opens the inline editor.
+document.addEventListener("dblclick",function(e){
+  if(MODE!=="select")return;
+  var target=e.target;
+  if(target&&target.closest&&target.closest("[data-sf-bridge]"))return;
+  e.preventDefault();e.stopPropagation();
+  var el=pickElement(e.clientX,e.clientY);
+  if(!el)return;
+  selectedEl=el;draw();
+  var precise=(target.innerText||target.textContent||"").replace(/\\s+/g," ").trim().slice(0,300);
+  post({type:"sf:dblclick",descriptor:descriptor(el),clickText:precise,viewport:{x:e.clientX,y:e.clientY}});
+},true);
+
 function openPinEditor(pin,ctx){
   var form=document.createElement("div");
   form.setAttribute("data-sf-bridge","");
