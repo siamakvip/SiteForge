@@ -80,11 +80,46 @@ export async function POST(_req: NextRequest) {
     return { httpStatus: res.status, bodyHead };
   });
 
+  // --- 3. POST /chat/completions with the SUPPORT model — the exact shape
+  // the AI support chat sends (JSON response_format included). Incident
+  // 2026-12-28: a relay that does not serve supportModel failed every support
+  // message while BOTH probes above passed, because they only exercise
+  // aiModel. This probe surfaces the provider's own error for that model.
+  let supportProbe: ProbeResult | null = null;
+  if (settings.supportModel) {
+    supportProbe = await probe(async () => {
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: settings.supportModel,
+          messages: [{ role: "user", content: 'Reply with the JSON object {"ok": true}.' }],
+          max_tokens: 16,
+          temperature: 0,
+          response_format: { type: "json_object" },
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      let bodyHead = "";
+      try {
+        bodyHead = (await res.text()).slice(0, 400).replace(/\s+/g, " ").trim();
+      } catch {
+        bodyHead = "";
+      }
+      return { httpStatus: res.status, bodyHead };
+    });
+  }
+
   log.info("admin/test-ai", "AI provider probe", {
     baseUrl: base,
     model: settings.aiModel,
     models: modelsProbe,
     chat: chatProbe,
+    supportModel: settings.supportModel,
+    support: supportProbe,
   });
 
   return ok({
@@ -93,6 +128,8 @@ export async function POST(_req: NextRequest) {
     model: settings.aiModel,
     models: modelsProbe,
     chat: chatProbe,
+    supportModel: settings.supportModel,
+    support: supportProbe,
   });
 }
 

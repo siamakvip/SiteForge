@@ -196,28 +196,56 @@ async function callRealApi(args: ChatArgs, settings: NonNullable<Awaited<ReturnT
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
   try {
+    // The request body is mutable across attempts: when the provider REJECTS
+    // response_format (some OpenAI-compatible relays answer HTTP 400/422 for
+    // models without JSON mode), the call is retried ONCE without it instead
+    // of failing the whole purpose. A wrong retry never masks the real error:
+    // if the second attempt also fails, ITS error (the accurate one) is thrown.
+    let request_body = body;
     let res: Response;
-    try {
-      res = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${settings.aiApiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-    } catch (e) {
-      // An abort here is OUR OWN timeout firing (the only abort source) —
-      // say so plainly. The raw fetch abort text ("This operation was
-      // aborted") reads like a infrastructure fault and hides the fix
-      // (raise Setting.aiTimeoutMs).
-      if (controller.signal.aborted) {
-        throw new AiApiError(
-          `AI API call timed out after ${Math.round(timeoutMs / 1000)}s (slow model or large output — raise Setting.aiTimeoutMs if this recurs)`
-        );
+    for (let attempt = 0; ; attempt++) {
+      let r: Response;
+      try {
+        r = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${settings.aiApiKey}`,
+          },
+          body: JSON.stringify(request_body),
+          signal: controller.signal,
+        });
+      } catch (e) {
+        // An abort here is OUR OWN timeout firing (the only abort source) —
+        // say so plainly. The raw fetch abort text ("This operation was
+        // aborted") reads like a infrastructure fault and hides the fix
+        // (raise Setting.aiTimeoutMs).
+        if (controller.signal.aborted) {
+          throw new AiApiError(
+            `AI API call timed out after ${Math.round(timeoutMs / 1000)}s (slow model or large output — raise Setting.aiTimeoutMs if this recurs)`
+          );
+        }
+        throw new AiApiError(`AI API network error: ${e instanceof Error ? e.message : String(e)}`);
       }
-      throw new AiApiError(`AI API network error: ${e instanceof Error ? e.message : String(e)}`);
+      if (!r.ok && attempt === 0 && request_body.response_format && (r.status === 400 || r.status === 422)) {
+        let head0 = "";
+        try {
+          head0 = (await r.text()).slice(0, 300).replace(/\s+/g, " ").trim();
+        } catch {
+          head0 = "";
+        }
+        log.warn("ai-gateway", "provider rejected response_format — retrying without JSON mode", {
+          purpose: args.purpose,
+          model,
+          httpStatus: r.status,
+          bodyHead: head0,
+        });
+        const { response_format: _dropped, ...withoutJsonMode } = request_body;
+        request_body = withoutJsonMode;
+        continue;
+      }
+      res = r;
+      break;
     }
     if (!res.ok) {
       // Read the provider's own error body — it is the single most useful

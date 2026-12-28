@@ -22,7 +22,9 @@
 // by the gateway) are the cost ledger.
 
 import { db } from "@/lib/db";
+import { log } from "@/lib/logger";
 import { chat, AiApiError } from "@/modules/ai-gateway";
+import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { listPlans } from "@/modules/billing/billing-service";
 import type { SupportConversation, SupportMessage } from "@/generated/prisma/client";
 import {
@@ -334,12 +336,45 @@ export async function handleSupportMessage(args: {
     // Learning-loop telemetry: stamp the entries that were packed into this
     // prompt (fire-and-forget — never blocks or fails the reply).
     recordLearnedUsage(learned.usedIds);
-  } catch (e) {
-    // The user's message IS persisted above (context not lost); the
-    // transparent failure lets them retry or file a regular ticket. NEVER a
-    // mock answer (noMock upstream), NEVER a silent swallow.
-    if (e instanceof AiApiError) throw e;
-    throw new AiApiError("Support model call failed", 502);
+  } catch (firstError) {
+    // Incident 2026-12-28: a relay that does not serve the configured support
+    // model fails EVERY support message while the builder model keeps working
+    // — and the admin "Test connection" probe only exercised aiModel, so the
+    // admin panel looked perfectly healthy. One transparent retry on the
+    // BUILDER model (same baseUrl/key) turns "support is down" into "support
+    // answers with the builder model"; the AiCall ledger row records the
+    // model that actually answered, so per-purpose cost stays honest.
+    const fallbackModel = (await getSystemSettings())?.aiModel ?? null;
+    if (!fallbackModel || fallbackModel === settings.model) {
+      if (firstError instanceof AiApiError) throw firstError;
+      throw new AiApiError("Support model call failed", 502);
+    }
+    log.warn("support", "support model call failed — retrying once on the builder model", {
+      supportModel: settings.model,
+      fallbackModel,
+      error: firstError instanceof Error ? firstError.message : String(firstError),
+    });
+    try {
+      const result = await chat({
+        userId: args.userId,
+        purpose: "support",
+        model: fallbackModel,
+        messages,
+        maxTokens: settings.maxReplyTokens,
+        jsonMode: true,
+        noMock: true,
+      });
+      rawReply = result.text;
+      inputTokens = result.inputTokens;
+      outputTokens = result.outputTokens;
+      recordLearnedUsage(learned.usedIds);
+    } catch (e) {
+      // The user's message IS persisted above (context not lost); the
+      // transparent failure lets them retry or file a regular ticket. NEVER a
+      // mock answer (noMock upstream), NEVER a silent swallow.
+      if (e instanceof AiApiError) throw e;
+      throw new AiApiError("Support model call failed", 502);
+    }
   }
 
   // --- layer 3: output screen ---

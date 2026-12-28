@@ -49,6 +49,8 @@ type AiProbeResult = {
   model?: string;
   models?: { ok: boolean; httpStatus?: number; latencyMs?: number; bodyHead?: string; error?: string };
   chat?: { ok: boolean; httpStatus?: number; latencyMs?: number; bodyHead?: string; error?: string };
+  supportModel?: string | null;
+  support?: { ok: boolean; httpStatus?: number; latencyMs?: number; bodyHead?: string; error?: string } | null;
   error?: string;
 };
 
@@ -384,6 +386,46 @@ export function AdminSettingsForm() {
                       This is the endpoint the admin Health page probes — it can answer 200 while completions still fail.
                     </p>
                   </div>
+                  {probe.support ? (
+                    <div
+                      className={cn(
+                        "rounded-xl border px-4 py-3 text-sm",
+                        probe.support.ok
+                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-200"
+                          : "border-red-500/25 bg-red-500/10 text-red-300"
+                      )}
+                    >
+                      <p className="flex items-center gap-2 font-semibold">
+                        {probe.support.ok ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                        Support model — {probe.supportModel} · {probe.support.ok ? "OK" : "FAILED"}
+                        {typeof probe.support.httpStatus === "number" ? ` · HTTP ${probe.support.httpStatus}` : ""}
+                        {typeof probe.support.latencyMs === "number" ? ` · ${probe.support.latencyMs} ms` : ""}
+                      </p>
+                      {probe.support.bodyHead ? (
+                        <p className="mt-2 break-words font-mono text-xs text-slate-300">{probe.support.bodyHead}</p>
+                      ) : null}
+                      {probe.support.ok ? (
+                        <p className="mt-2 text-xs text-slate-400">
+                          Probed with the exact request shape the AI support chat sends (JSON response mode included).
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-amber-200/90">
+                          The AI support chat fails on EVERY message with this model — the gateway will fall back to the
+                          builder model above, but fix the name (or pick a model this provider serves) to stop the fallback.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-line px-4 py-3 text-xs text-slate-400">
+                      <p className="flex items-center gap-2">
+                        Support model — {probe.supportModel ? probe.supportModel : "not set"}
+                      </p>
+                      <p className="mt-1 text-slate-500">
+                        Set a support model below and save to probe it — the AI support chat only works when the provider
+                        serves that exact model name.
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
             </div>
