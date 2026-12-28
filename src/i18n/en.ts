@@ -111,6 +111,7 @@ export const en = {
   "auth.err.creds": "Invalid email or password.",
   "auth.err.exists": "An account with this email already exists.",
   "auth.err.generic": "Something went wrong. Please try again.",
+  "auth.notice.stale": "Your session changed — you signed out or another account signed in elsewhere. Please sign in again.",
 
   // ---------- Common ----------
   "common.loading": "Loading…",

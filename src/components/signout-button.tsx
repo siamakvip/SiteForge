@@ -8,6 +8,14 @@ export function SignOutButton({ label }: { label?: string }) {
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
+    // Tell sibling tabs immediately: any tab still showing pages rendered for
+    // this account must hard-navigate away (SessionGuard also covers the case
+    // where this broadcast is missed, via focus/visibility revalidation).
+    try {
+      new BroadcastChannel("sf-session").postMessage({ type: "logout" });
+    } catch {
+      // BroadcastChannel unavailable — SessionGuard polling covers it.
+    }
     router.push("/");
     router.refresh();
   }

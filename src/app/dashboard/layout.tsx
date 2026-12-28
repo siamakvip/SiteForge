@@ -3,6 +3,7 @@ import { getT } from "@/i18n";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { SignOutButton } from "@/components/signout-button";
+import { SessionGuard } from "@/components/session-guard";
 import { SupportWidget } from "@/components/support-widget";
 import { getSupportSettings, isSupportUsable } from "@/modules/support/config";
 import { listWorkspaceSites } from "@/modules/identity/site-access";
@@ -43,6 +44,9 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex min-h-screen">
+      {/* Stale-tab guard: another tab may have signed out / signed in as a
+          different user — see src/components/session-guard.tsx. */}
+      <SessionGuard userId={user.id} />
       <WorkspaceSidebar
         items={items}
         mobileItems={mobileItems}

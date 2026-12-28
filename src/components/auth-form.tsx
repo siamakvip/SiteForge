@@ -12,7 +12,16 @@ import { Label } from "@/components/ui/label";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function AuthForm({ mode, locale }: { mode: "login" | "register"; locale: string }) {
+export function AuthForm({
+  mode,
+  locale,
+  stale = false,
+}: {
+  mode: "login" | "register";
+  locale: string;
+  /** ?stale=1 — the tab's session died or switched accounts elsewhere. */
+  stale?: boolean;
+}) {
   const t = makeT(locale);
   const router = useRouter();
 
@@ -68,6 +77,12 @@ export function AuthForm({ mode, locale }: { mode: "login" | "register"; locale:
       <p className="mt-2 text-center text-sm text-slate-400">
         {isRegister ? t("auth.signupSub") : t("auth.signinSub")}
       </p>
+
+      {stale && !isRegister ? (
+        <p role="alert" className="mt-4 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300">
+          {t("auth.notice.stale")}
+        </p>
+      ) : null}
 
       <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
         {isRegister ? (

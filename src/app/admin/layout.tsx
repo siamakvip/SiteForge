@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requirePageAdmin } from "@/lib/auth";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { SignOutButton } from "@/components/signout-button";
+import { SessionGuard } from "@/components/session-guard";
 import { appVersion, commitUrl, gitCommit } from "@/lib/version";
 
 export default async function AdminLayout({
@@ -25,6 +26,7 @@ export default async function AdminLayout({
 
   return (
     <div className="flex min-h-screen">
+      <SessionGuard userId={admin.id} />
       <AppNav
         items={items}
         badge="Admin"
