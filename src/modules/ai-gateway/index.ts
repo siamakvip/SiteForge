@@ -475,14 +475,17 @@ export async function gatewayPlan(
   intake: Intake,
   showcaseSpec?: unknown,
   referenceText?: string | null,
-  jobId?: string
+  jobId?: string,
+  /** VARIETY DEAL block from ai-gateway/variety.ts (anti-convergence). */
+  varietyBlock?: string | null
 ): Promise<PlanResult> {
   const settings = await getSystemSettings();
   if (isRealAiConfigured(settings)) {
     const userContent = planUserPrompt(
       JSON.stringify(intake),
       showcaseSpec ? JSON.stringify(showcaseSpec) : null,
-      referenceText
+      referenceText,
+      varietyBlock
     );
     const plan = await realOutputOrThrow(
       "plan",
@@ -890,6 +893,7 @@ export async function gatewayStaticDesign(
                 pageList: navLineOf(bp),
                 locale: bp.locale,
                 mediaUrls: media.map((m) => m.url),
+                direction: bp.direction ?? null,
               }),
             },
           ],
@@ -953,7 +957,9 @@ export async function gatewayStaticPage(
   /** Page-scoped image slots (roadmap V2): the page references them via
    *  sf-media:slot: refs; the build resolves them after the parallel
    *  image pipeline finishes. Omit for the deterministic preview path. */
-  imageSlots?: StaticSlotRefInfo[]
+  imageSlots?: StaticSlotRefInfo[],
+  /** DESIGN POLISH round: slop-lint findings (bundle/sloplint.ts). */
+  polishIssues?: string[]
 ): Promise<StaticPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -991,6 +997,8 @@ export async function gatewayStaticPage(
                   bp.locale
                 ),
                 repairIssues: repairIssues?.length ? repairIssues : undefined,
+                polishIssues: polishIssues?.length ? polishIssues : undefined,
+                direction: bp.direction ?? null,
               }),
             },
           ],
@@ -1059,7 +1067,9 @@ export async function gatewayReactPage(
   slug: string,
   design: { css: string; js: string },
   repairIssues?: string[],
-  jobId?: string
+  jobId?: string,
+  /** DESIGN POLISH round: slop-lint findings (bundle/sloplint.ts). */
+  polishIssues?: string[]
 ): Promise<ReactPageResult> {
   const settings = await getSystemSettings();
   const page = bp.pages.find((p) => p.path === slug);
@@ -1095,6 +1105,8 @@ export async function gatewayReactPage(
                   bp.locale
                 ),
                 repairIssues: repairIssues?.length ? repairIssues : undefined,
+                polishIssues: polishIssues?.length ? polishIssues : undefined,
+                direction: bp.direction ?? null,
               }),
             },
           ],

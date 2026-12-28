@@ -31,6 +31,7 @@ import { resolveSlotRefsInHtml, slotRefOf, type StaticSlotRefInfo } from "@/modu
 import { amendVersionBundle, commitSpec } from "./versioning";
 import { verifyBundleVersion } from "@/modules/verify/pipeline";
 import { repairHints } from "@/modules/verify/gate";
+import { cssHintsForPages, lintSite, slopRepairHints } from "@/modules/bundle/sloplint";
 import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
 export const STATIC_BUILD_PHASES: { key: string; label: string }[] = [
@@ -41,6 +42,17 @@ export const STATIC_BUILD_PHASES: { key: string; label: string }[] = [
   { key: "assemble", label: "Assembling the bundle" },
   { key: "verify", label: "VERIFY gate (headless @ 360/768/1440)" },
 ];
+
+/** Slop-lint summary stored in resultJson (visual-quality layer). */
+function slopLintResult(lint: ReturnType<typeof lintSite>, polishRounds: number) {
+  return {
+    findings: lint.total,
+    cssFindings: lint.css.length,
+    pageFindings: lint.total - lint.css.length,
+    flaggedPages: Object.keys(lint.pages),
+    polishRounds,
+  };
+}
 
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
 
@@ -197,6 +209,36 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
   const css = sanitizeStaticCss(design.css);
   const js = design.js;
   logCache.push(stamp("sanitize", "External scripts/styles/images/iframes/base stripped; inline JS allowed"));
+
+  // DESIGN POLISH (visual-quality layer) — static slop lint of the stylesheet
+  // + every page (the machine-checkable half of the prompt's DESIGN FLOOR).
+  // Flagged pages get ONE bounded regeneration round through the same
+  // repair-issues channel as the VERIFY gate; findings never block by
+  // themselves (the VERIFY gate stays the blocking authority) — remaining
+  // ones are recorded in the result, never hidden.
+  let slopLint = lintSite(css, pageHtml);
+  let polishRounds = 0;
+  if (slopLint.total > 0) {
+    logCache.push(
+      stamp("polish", `slop lint: ${slopLint.total} finding(s) (css ${slopLint.css.length}, pages ${slopLint.flaggedPages.length}) — one bounded polish round`)
+    );
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    const cssHints = cssHintsForPages(slopLint.css);
+    for (const slug of slopLint.flaggedPages) {
+      const hints = [...slopRepairHints(slopLint.pages[slug] ?? []), ...cssHints];
+      const res = await gatewayStaticPage(
+        userId, siteId, blueprint, spec, slug, design, media,
+        undefined, jobId, slotInfosByPage.get(slug) ?? [], hints
+      );
+      pageHtml[slug] = sanitizeStaticHtml(res.html);
+    }
+    polishRounds = slopLint.flaggedPages.length > 0 ? 1 : 0;
+    slopLint = lintSite(css, pageHtml);
+    logCache.push(
+      stamp("polish", `polish round done — ${slopLint.total} finding(s) remain (recorded, non-blocking)`)
+    );
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  }
   phases[3].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
 
@@ -329,6 +371,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
             counts: verify.report.counts,
             failedPages: verify.report.pages.filter((p) => !p.ok).map((p) => p.slug),
           },
+          slopLint: slopLintResult(slopLint, polishRounds),
           durationMs: Date.now() - startedAt,
         },
       },
@@ -362,6 +405,7 @@ export async function executeStaticBuildJob(job: BuildJobRow, rawBlueprint: unkn
         agentPages: generated,
         fallbackPages: fallbacks,
         verify: { status: verify.status, repairRounds },
+        slopLint: slopLintResult(slopLint, polishRounds),
         durationMs: Date.now() - startedAt,
       },
     },

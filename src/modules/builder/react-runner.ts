@@ -25,6 +25,7 @@ import { compileReactSite, type CompiledReactPage, type ReactPageSource } from "
 import { amendVersionBundle, commitSpec } from "./versioning";
 import { verifyBundleVersion } from "@/modules/verify/pipeline";
 import { repairHints } from "@/modules/verify/gate";
+import { cssHintsForPages, lintSite, slopRepairHints, type SloplintReport } from "@/modules/bundle/sloplint";
 import { localeDir } from "@/i18n/locales";
 import type { BuildJob as BuildJobRow } from "@/generated/prisma/client";
 
@@ -39,6 +40,17 @@ export const REACT_BUILD_PHASES: { key: string; label: string }[] = [
 ];
 
 export type BuildLogEntry = { ts: string; phase: string; msg: string };
+
+/** Slop-lint summary stored in resultJson (visual-quality layer). */
+function slopLintResult(lint: SloplintReport, polishRounds: number) {
+  return {
+    findings: lint.total,
+    cssFindings: lint.css.length,
+    pageFindings: lint.total - lint.css.length,
+    flaggedPages: Object.keys(lint.pages),
+    polishRounds,
+  };
+}
 
 function stamp(phase: string, msg: string): BuildLogEntry {
   return { ts: new Date().toISOString(), phase, msg };
@@ -221,6 +233,53 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
   phases[4].status = "DONE";
   await db.buildJob.update({ where: { id: jobId }, data: { phasesJson: phases, logJson: logCache.slice(-200) } });
 
+  // ---- DESIGN POLISH (visual-quality layer) -----------------------------------
+  // Same slop lint as the static engine: flagged pages get ONE bounded
+  // regeneration + recompile round; a polished module that fails to compile
+  // keeps the pre-polish build (never trade a working page for a broken one).
+  // Findings are recorded, never blocking (the VERIFY gate decides).
+  let slopLint = lintSite(css, pageHtml);
+  let polishRounds = 0;
+  if (slopLint.total > 0) {
+    logCache.push(
+      stamp("polish", `slop lint: ${slopLint.total} finding(s) (css ${slopLint.css.length}, pages ${slopLint.flaggedPages.length}) — one bounded polish round`)
+    );
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+    const cssHints = cssHintsForPages(slopLint.css);
+    const flagged = slopLint.flaggedPages;
+    const previousTsx = new Map<string, string>();
+    const polishedSlugs: string[] = [];
+    for (const slug of flagged) {
+      const hints = [...slopRepairHints(slopLint.pages[slug] ?? []), ...cssHints];
+      previousTsx.set(slug, tsxBySlug[slug]);
+      const res = await gatewayReactPage(userId, siteId, blueprint, spec, slug, design, undefined, jobId, hints);
+      tsxBySlug[slug] = res.tsx;
+      polishedSlugs.push(slug);
+    }
+    if (polishedSlugs.length > 0) {
+      polishRounds = 1;
+      const recompiled = await compileReactSite({ jobId, pages: sourcesFor(polishedSlugs), dir, lang: blueprint.locale });
+      const broken = new Set(Object.keys(recompiled.errors));
+      for (const slug of polishedSlugs) {
+        const page = recompiled.pages.find((p) => p.slug === slug);
+        if (page && !broken.has(slug)) {
+          bySlug.set(slug, page);
+          pageHtml[slug] = sanitizeStaticHtml(page.html);
+        } else {
+          // Polished module does not compile → keep the pre-polish build.
+          tsxBySlug[slug] = previousTsx.get(slug) ?? tsxBySlug[slug];
+          logCache.push(stamp("polish", `page "${slug}" — polished module failed to compile; keeping the pre-polish build`));
+        }
+      }
+      css = sanitizeStaticCss(`${design.css}\n${[...bySlug.values()].map((p) => p.css).filter((c) => c.trim()).join("\n")}`);
+    }
+    slopLint = lintSite(css, pageHtml);
+    logCache.push(
+      stamp("polish", `polish round done — ${slopLint.total} finding(s) remain (recorded, non-blocking)`)
+    );
+    await db.buildJob.update({ where: { id: jobId }, data: { logJson: logCache.slice(-200) } });
+  }
+
   // ---- shared assemble+verify tail (mirrors static-runner) --------------------
   const assemble = (): SiteBundle | null =>
     assembleBundle({
@@ -343,6 +402,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
             counts: verify.report.counts,
             failedPages: verify.report.pages.filter((p) => !p.ok).map((p) => p.slug),
           },
+          slopLint: slopLintResult(slopLint, polishRounds),
           durationMs: Date.now() - startedAt,
         },
       },
@@ -377,6 +437,7 @@ export async function executeReactBuildJob(job: BuildJobRow, rawBlueprint: unkno
         agentPages: generated,
         fallbackPages: fallbacks + compileFallbacks,
         verify: { status: verify.status, repairRounds },
+        slopLint: slopLintResult(slopLint, polishRounds),
         durationMs: Date.now() - startedAt,
       },
     },

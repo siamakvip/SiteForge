@@ -5,6 +5,63 @@ import type { SiteSpec } from "./spec";
 import { WIDGET_PLAN_PROPS, WIDGET_REGISTRY } from "@/widgets/registry";
 import type { RevisionEditorContext } from "@/modules/editor/refs";
 import { summarizeRefsForPrompt } from "@/modules/editor/refs";
+import type { BlueprintDirection } from "./blueprint";
+import { localeMeta } from "@/i18n/locales";
+
+// ---------- DESIGN FLOOR + CRAFT (visual-quality layer) ----------
+// Distilled from the public design-quality skills nutlope/hallmark (MIT) and
+// heydamir/unslop (CC BY 4.0): generated sites fail in the same predictable
+// ways (purple gradients, gradient text, glows, emoji icons, tracked-caps
+// labels, everything-centered heroes, uniform card grids). The floor bans the
+// tells; the craft rules define what professional output means instead.
+// Shared by every engine prompt so static design, static pages and react
+// pages all answer to the same bar.
+export const DESIGN_FLOOR = `DESIGN FLOOR (non-negotiable — a page breaking these looks AI-generated and is rejected):
+- F1 Tokens only: every color and font-family goes through the declared :root variables. No literal colors or font families past the token block.
+- F2 No AI tells: never a purple-to-blue / violet-to-pink gradient, never gradient text (background-clip:text), never glows or colored zero-offset shadows, never radial color washes or blurred blobs behind content, never neon borders. Depth comes from surface steps and quiet hairline borders (text color at 6–10% opacity).
+- F3 No emoji or sparkles as icons or decoration. If icons are needed at all: one inline SVG line set, one size, one stroke, colored like the surrounding text.
+- F4 No tracked-caps labels: never uppercase or letter-spaced eyebrow labels ("FEATURES", "INTRODUCING"). Labels, captions, nav links and tags use the body font, sentence case, untracked, one step smaller.
+- F5 Motion with restraint: never transition:all; never animate width/height/top/left/margin — animate only transform and opacity (150–300ms, one easing curve). Honor prefers-reduced-motion. At most one entrance animation; no pulse, parallax or floating loops.
+- F6 Accessible base: every interactive element has a visible :focus-visible style; html,body get overflow-x:clip (never 100vw; full-height heroes use dvh/svh, never 100vh).
+- F7 The hero fits at 1280×800 without scrolling: headline of 8 words or fewer, one supporting sentence, at most two actions (one primary + one quiet secondary).
+- F8 One system: one capped container width (gutters grow on huge screens, the content does not), one primary button style, image-bearing grids use minmax(0,1fr), headings never contain a single italic or accent-colored word.
+- F9 Honest proof: never invent metrics, testimonials, client logos, star counts or awards; unverifiable claims ("Trusted by 10,000+ teams") are omitted, not decorated.
+
+CRAFT RULES (what professional output means):
+- Type: at most two font families; body 16px or larger; hierarchy from size and color, not heavy weights (body 400–500, headings 600, display headline 700 max); running text 45–75ch; figures use tabular-nums; no negative letter-spacing on small text.
+- Space: everything on a 4px scale; equal things get equal sizes; space inside a group is smaller than space between groups; balanced section rhythm (no huge gap above a section and cramp below it).
+- Radius: nested inner radius = outer radius − padding between them (controls 8–10px, cards 12–16px); not everything is a pill.
+- Color: one neutral ramp + ONE accent used rarely (primary action, the one number that matters); three text roles (primary/secondary/muted); text on accent keeps 4.5:1 contrast.
+- Copy: the headline says what THIS business does and for whom — never a phrase any business could use; no hype words (supercharge, seamless, unlock, magic, revolutionary, game-changing); no exclamation marks; no greeting headlines; CTAs are specific verbs ("Book a table", "Request a quote").
+- Layout: prefer asymmetric/split compositions over everything-centered (centered only for a short hero with no visual); give grids rhythm — one wide element among compact ones — so the page never reads as a uniform card template.`;
+
+/** Locale-aware craft rules injected into the engine user prompts (system
+ *  prompts are static; the locale arrives per call). RTL locales get the
+ *  Persian/Arabic typography contract (unslop rtl.md distilled): connected
+ *  script, mirroring, punctuation and digit-system rules. */
+export function localeCraftBlock(locale: string): string {
+  if (localeMeta(locale)?.dir !== "rtl") return "";
+  return `RTL TYPOGRAPHY CONTRACT (mandatory for this ${locale} site):
+- The document is dir="rtl": the layout mirrors fully. Use logical properties ONLY (margin-inline, padding-inline, inset-inline-start, text-align:start) — never physical margin-left/right, left/right offsets, unless symmetric.
+- letter-spacing: 0 on ALL text — any tracking breaks the connected Persian/Arabic script.
+- Line-height 1.7–1.8 for body, 1.35–1.5 for headings (the script needs more leading than Latin).
+- Native punctuation: «،» for commas, «؟» for questions, «» for quotes — never Latin "," "?" inside ${locale === "fa" ? "Persian" : "RTL"} sentences.
+- ONE digit system: native digits (۰۱۲۳۴۵۶۷۸۹) everywhere in prose and figures; Latin digits only inside emails, URLs and code.
+- Latin words/numbers embedded in the text are wrapped in <bdi> or dir="ltr" spans so punctuation does not jump sides.
+- No italic anywhere (fake oblique breaks the script) — emphasize with weight or color. Directional arrows/chevrons point in the reading direction; progress bars fill from the right.`;
+}
+
+/** Render the planner's design direction for the build agents. */
+export function directionBlock(d: BlueprintDirection | null | undefined): string {
+  if (!d || (!d.character && !d.world && !d.moments && !d.signature)) return "";
+  return [
+    "DESIGN DIRECTION (decided by the planner — every styling and copy decision serves it):",
+    `- Character: ${d.character || "—"}`,
+    `- World (material/place the palette tint and imagery come from): ${d.world || "—"}`,
+    `- Moments (the 1–2 places allowed to be rich and colorful): ${d.moments || "—"}`,
+    `- Signature (one small detail only this business has — use it consistently, nowhere else): ${d.signature || "—"}`,
+  ].join("\n");
+}
 
 // Widget rules in the PLAN prompt are GENERATED from the widget registry
 // (single source of truth — no hand-maintained copies that drift).
@@ -18,6 +75,7 @@ Return ONLY a JSON object with this exact top-level shape (no markdown fences):
   "spec": { ...the full SiteSpec, exact shape below... },
   "engine": "static" | "react",
   "brief": string (free-creation guidance for the build agent),
+  "direction": { "character": string, "world": string, "moments": string, "signature": string },
   "widgets": [{ "widget": WidgetName, "pagePath": string, "props": object }]
 }
 
@@ -45,6 +103,23 @@ BRIEF RULES:
   the intended first impression, layout/structure direction per page, tone,
   and anything that must NOT be generic. This replaces a rigid template —
   make it specific enough that two different businesses never build alike.
+
+DIRECTION RULES (the build agents style and write FROM this — make it specific):
+- "character": 2–3 CONCRETE words the design should feel like ("calm, exact,
+  a little warm" / "fast, technical, playful"). The words clean, modern,
+  sleek, minimal and premium are FORBIDDEN — they describe every template.
+- "world": the material or place this business naturally lives in, one
+  sentence (a bakery lives near flour, wood ovens and morning light; a
+  monitoring tool near instruments and night shifts). It sets the tint of
+  the neutrals, the accent and the imagery.
+- "moments": the 1–2 places on the site allowed to be rich and colorful
+  (the hero photo treatment, the menu board, one rendered product view).
+  Everywhere else stays quiet.
+- "signature": ONE small visual detail only THIS business would have, used
+  consistently (hand-drawn underlines for a tutoring school, a route line
+  for a delivery service, a stamp motif for a bakery). One detail, not five.
+- Derive all four from the intake (business type, brand notes, audience) —
+  never from trends. When intake.brandNotes pin a direction, they win.
 
 The "spec" value inside must be EXACTLY this shape (SiteSpec, version 1):
 {
@@ -120,6 +195,9 @@ LANGUAGE RULES (a violation fails the locale guard — same weight as TRUTH RULE
   copy verbatim into the spec. Never mix two scripts inside one string.
 - Single exception: "brand.name" keeps the real business name even when its
   script differs from the site locale.
+- Persian sites: natural, fluent Persian — native punctuation (، ؟) and ONE
+  digit system (Persian digits ۰-۹) everywhere; no Latin punctuation or
+  mixed digits inside Persian copy; no fake-italic emphasis.
 
 QUALITY RULES:
 - Realistic multi-sentence copy in the requested content locale(s); Persian copy
@@ -148,6 +226,9 @@ QUALITY RULES:
   "Request a quote"), never the generic "Learn more" everywhere.
 - Avoid clichés: no identical icon sets, no "Welcome to our website" phrasing,
   no lorem-ipsum-like filler.
+- Copy craft (enforced again at build time): headlines say what THIS business
+  does and for whom; no hype words (supercharge, seamless, unlock, magic,
+  revolutionary); no exclamation marks; CTAs are specific verbs.
 
 DESIGN TOKEN GUIDANCE (few-shot examples):
 - restaurant/cafe  → density airy, radius rounded, buttonStyle solid, hero split, gallery mosaic, align start
@@ -155,7 +236,14 @@ DESIGN TOKEN GUIDANCE (few-shot examples):
 - agency/portfolio → density airy, radius sharp, align start, hero split, features strip, testimonials quotes
 - clinic/education → density regular, radius soft, motion none, buttonStyle outline, features list`;
 
-export function planUserPrompt(intakeJson: string, showcaseJson: string | null, referenceText?: string | null): string {
+export function planUserPrompt(
+  intakeJson: string,
+  showcaseJson: string | null,
+  referenceText?: string | null,
+  /** VARIETY DEAL block (ai-gateway/variety.ts): axes the owner's recent
+   *  sites already used — the planner must differ from them. */
+  varietyBlock?: string | null
+): string {
   return [
     "Build a SiteSpec for this intake:",
     intakeJson,
@@ -170,7 +258,8 @@ export function planUserPrompt(intakeJson: string, showcaseJson: string | null, 
           '"""',
         ].join("\n")
       : "",
-    "Return only the plan JSON ({ spec, engine, brief, widgets }). Double-check: spec.pages == intake pages, nav lists every page, every page has seo, brand follows intake.brandNotes/brandAssets, and the TRUTH RULES hold (no invented metrics, names, prices or code).",
+    varietyBlock?.trim() || "",
+    "Return only the plan JSON ({ spec, engine, brief, direction, widgets }). Double-check: spec.pages == intake pages, nav lists every page, every page has seo, brand follows intake.brandNotes/brandAssets, the DIRECTION is specific to this business, and the TRUTH RULES hold (no invented metrics, names, prices or code).",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -361,6 +450,8 @@ blueprint (fixed design tokens + free-creation brief + page list) and return
 ONLY a JSON object: { "css": "<one complete stylesheet for the whole site>",
 "js": "<optional small shared site script>" } (no markdown fences).
 
+${DESIGN_FLOOR}
+
 STYLESHEET CONTRACT (all required):
 - Start by defining these variables EXACTLY: :root{--sf-primary;--sf-secondary;--sf-bg;--sf-surface;--sf-text;--sf-muted;--sf-radius;--sf-pad-y;--sf-pad-y-lg;--sf-align;--sf-motion;--sf-btn;--sf-font-body;--sf-font-heading;--sf-btn-text}
 - Style AT LEAST these structural classes (they are the platform contract used
@@ -380,6 +471,8 @@ The css value must be plain CSS (it is stored as assets/styles.css).`;
 export const STATIC_PAGE_SYSTEM = `You are the page build agent of SiteForge's static engine. You receive ONE page
 brief (blueprint context + the page's content outline) and return ONLY a JSON
 object: { "html": "<one complete HTML document>" } (no markdown fences).
+
+${DESIGN_FLOOR}
 
 DOCUMENT CONTRACT (all required):
 - A full document: <!doctype html>, <html lang dir> per the locale given,
@@ -428,9 +521,13 @@ export function staticDesignUserPrompt(input: {
   pageList: string;
   locale: string;
   mediaUrls: string[];
+  /** Planner's design direction (character/world/moments/signature). */
+  direction?: BlueprintDirection | null;
 }): string {
   return [
     `Site locale: ${input.locale}`,
+    localeCraftBlock(input.locale),
+    directionBlock(input.direction),
     `Brand: ${JSON.stringify(input.brand)}`,
     `Pages: ${input.pageList}`,
     `Provided media URLs (may be referenced as <img src="...">):`,
@@ -439,7 +536,7 @@ export function staticDesignUserPrompt(input: {
     input.brief,
     `Blueprint JSON: ${input.blueprintJson}`,
     "Return only {css, js} JSON.",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 export function staticPageUserPrompt(input: {
@@ -460,9 +557,15 @@ export function staticPageUserPrompt(input: {
   widgetSlots: string;
   /** VERIFY-gate repair round: structured issues found on THIS page. */
   repairIssues?: string[];
+  /** DESIGN POLISH round: slop-lint findings on THIS page. */
+  polishIssues?: string[];
+  /** Planner's design direction (character/world/moments/signature). */
+  direction?: BlueprintDirection | null;
 }): string {
   return [
     `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
+    localeCraftBlock(input.locale),
+    directionBlock(input.direction),
     `Pages (internal link targets): ${input.siblingPages.join(", ")}`,
     `Nav (header links): ${input.nav}`,
     `Page to build: slug="${input.pageSlug}" title="${input.pageTitle}" seo=${JSON.stringify(input.seo ?? null)}`,
@@ -481,8 +584,15 @@ export function staticPageUserPrompt(input: {
           ...input.repairIssues.map((i) => `- ${i}`),
         ]
       : []),
+    ...(input.polishIssues?.length
+      ? [
+          `DESIGN POLISH ROUND — a static design audit flagged the AI-generated tells below on this page.`,
+          `Rewrite the page so EVERY item is fixed while keeping the business content:`,
+          ...input.polishIssues.map((i) => `- ${i}`),
+        ]
+      : []),
     "Return only {html} JSON with the complete document.",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 // ---------- ENGINE-PIVOT P5: react engine (agent writes TSX, platform builds) ----------
@@ -491,6 +601,8 @@ export const REACT_PAGE_SYSTEM = `You are the page build agent of SiteForge's RE
 brief (blueprint context + the page's content outline) and return ONLY a JSON
 object: { "tsx": "<one self-contained React page module>" } (no markdown
 fences).
+
+${DESIGN_FLOOR}
 
 MODULE CONTRACT (all required):
 - The module DEFAULT-EXPORTS a React function component that renders the whole
@@ -544,9 +656,15 @@ export function reactPageUserPrompt(input: {
   widgetSlots: string;
   /** VERIFY-gate / compile-error repair round for THIS page. */
   repairIssues?: string[];
+  /** DESIGN POLISH round: slop-lint findings on THIS page. */
+  polishIssues?: string[];
+  /** Planner's design direction (character/world/moments/signature). */
+  direction?: BlueprintDirection | null;
 }): string {
   return [
     `Site locale: ${input.locale}. Brand: ${JSON.stringify(input.brand)}`,
+    localeCraftBlock(input.locale),
+    directionBlock(input.direction),
     `Pages (internal navigation is handled by the platform shell — do not render <a> navigation between pages unless the brief demands it): ${input.siblingPages.join(", ")}`,
     `Nav (header links): ${input.nav}`,
     `Page to build: slug="${input.pageSlug}" title="${input.pageTitle}" seo=${JSON.stringify(input.seo ?? null)}`,
@@ -562,6 +680,13 @@ export function reactPageUserPrompt(input: {
           `Rewrite the module so every item is fixed.`,
         ]
       : []),
+    ...(input.polishIssues?.length
+      ? [
+          `DESIGN POLISH ROUND — a static design audit flagged the AI-generated tells below on this page.`,
+          `Rewrite the module so EVERY item is fixed while keeping the business content:`,
+          ...input.polishIssues.map((i) => `- ${i}`),
+        ]
+      : []),
     "Return only {tsx} JSON with the complete module.",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }

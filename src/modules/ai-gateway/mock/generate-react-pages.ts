@@ -154,7 +154,8 @@ ${slotJsx}
 }
 
 export const css = [
-  ".rf-page{min-height:100vh;display:flex;flex-direction:column}",
+  // dvh, not vh — the DESIGN FLOOR (F6): 100vh jumps on mobile URL-bar collapse.
+  ".rf-page{min-height:100dvh;display:flex;flex-direction:column}",
   ".rf-filters{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}",
   ".rf-chip-active{outline:2px solid var(--sf-primary);outline-offset:2px}",
   ".rf-list{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}",

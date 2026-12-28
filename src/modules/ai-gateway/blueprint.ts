@@ -59,6 +59,41 @@ export type BlueprintTokens = {
   design: SiteSpecDesign;
 };
 
+/** Design direction (visual-quality layer, distilled from unslop's Direction
+ *  step): the planner derives a concrete character/world/moments/signature
+ *  quadruple from the intake; every build agent styles and writes FROM it.
+ *  All fields optional strings — sanitized leniently, absent on old sites. */
+export type BlueprintDirection = {
+  /** 2–3 concrete feel-words ("calm, exact, a little warm"). */
+  character: string;
+  /** Material/place the palette tint + imagery come from. */
+  world: string;
+  /** The 1–2 places allowed to be rich and colorful. */
+  moments: string;
+  /** One repeated detail only this business has. */
+  signature: string;
+};
+
+const DIRECTION_FIELD_MAX = { character: 80, world: 300, moments: 300, signature: 200 } as const;
+
+function directionField(v: unknown, max: number): string {
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/** Lenient direction sanitizer: keeps the four fields that carry text, drops
+ *  the whole block when nothing survived (never fabricates defaults). */
+export function sanitizeDirection(raw: unknown): BlueprintDirection | null {
+  if (!isRecord(raw)) return null;
+  const direction: BlueprintDirection = {
+    character: directionField(raw.character, DIRECTION_FIELD_MAX.character),
+    world: directionField(raw.world, DIRECTION_FIELD_MAX.world),
+    moments: directionField(raw.moments, DIRECTION_FIELD_MAX.moments),
+    signature: directionField(raw.signature, DIRECTION_FIELD_MAX.signature),
+  };
+  const any = direction.character || direction.world || direction.moments || direction.signature;
+  return any ? direction : null;
+}
+
 export type BlueprintPage = {
   path: string;
   title: string;
@@ -112,6 +147,9 @@ export type SiteBlueprint = {
   shell?: BlueprintShell;
   /** Free-creation guidance for the build agent (layout/structure/tone). */
   brief: string;
+  /** Design direction (character/world/moments/signature) — optional for
+   *  backward compatibility with pre-direction blueprints. */
+  direction?: BlueprintDirection;
   /** Transitional: carried over from the spec until the content model moves
    *  into the bundle contract (P2/P7). */
   contentTypes?: SiteSpec["contentTypes"];
@@ -326,7 +364,7 @@ export function engineFromSpec(spec: SiteSpec): BlueprintEngine {
  */
 export function deriveBlueprint(
   spec: SiteSpec,
-  extras: { engine?: unknown; brief?: unknown; widgets?: unknown; shell?: unknown } = {}
+  extras: { engine?: unknown; brief?: unknown; widgets?: unknown; shell?: unknown; direction?: unknown } = {}
 ): SiteBlueprint {
   const engine = BLUEPRINT_ENGINES.includes(extras.engine as BlueprintEngine)
     ? (extras.engine as BlueprintEngine)
@@ -355,6 +393,7 @@ export function deriveBlueprint(
     typeof extras.brief === "string" && extras.brief.trim()
       ? extras.brief.trim().slice(0, 2000)
       : spec.brand.tagline;
+  const direction = sanitizeDirection(extras.direction);
   return {
     blueprintVersion: 1,
     engine,
@@ -370,6 +409,7 @@ export function deriveBlueprint(
     widgets: sanitizeWidgets(extras.widgets, pagePaths),
     shell,
     brief,
+    ...(direction ? { direction } : {}),
     contentTypes: spec.contentTypes,
   };
 }
@@ -422,6 +462,7 @@ export function sanitizeBlueprint(raw: unknown): SiteBlueprint | null {
     tokensRaw.font === "elegant" || tokensRaw.font === "classic" ? tokensRaw.font : "modern";
   const designRaw = isRecord(tokensRaw.design) ? tokensRaw.design : {};
   const design: SiteSpecDesign = { ...DEFAULT_DESIGN, ...designRaw };
+  const direction = sanitizeDirection(raw.direction);
   return {
     blueprintVersion: 1,
     engine: raw.engine as BlueprintEngine,
@@ -439,6 +480,7 @@ export function sanitizeBlueprint(raw: unknown): SiteBlueprint | null {
     widgets: sanitizeWidgets(raw.widgets, new Set(pages.map((p) => p.path))),
     ...(isRecord(raw.shell) ? { shell: sanitizeShell(raw.shell, new Set(pages.map((p) => p.path))) } : {}),
     brief: typeof raw.brief === "string" ? raw.brief.slice(0, 2000) : "",
+    ...(direction ? { direction } : {}),
     contentTypes: Array.isArray(raw.contentTypes) ? (raw.contentTypes as SiteSpec["contentTypes"]) : undefined,
   };
 }

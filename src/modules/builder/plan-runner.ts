@@ -26,7 +26,13 @@ import { gatewayPlan, QuotaExceededError } from "@/modules/ai-gateway";
 import { AiOutputInvalidError, AiProviderFailedError } from "@/modules/ai-gateway/errors";
 import type { Intake } from "@/modules/ai-gateway/mock/generate-site-spec";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
-import { deriveBlueprint } from "@/modules/ai-gateway/blueprint";
+import { deriveBlueprint, sanitizeBlueprint } from "@/modules/ai-gateway/blueprint";
+import {
+  dealGuidance,
+  fingerprintOfBlueprint,
+  fingerprintOfSpec,
+  type RecentDesignFingerprint,
+} from "@/modules/ai-gateway/variety";
 import { commitSpec } from "@/modules/builder/versioning";
 import { validateAndRepairCoverage } from "@/modules/builder/coverage";
 import { readUpload } from "@/modules/builder/uploads";
@@ -156,6 +162,31 @@ export async function loadReferenceText(siteId: string, ownerId: string): Promis
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
+/**
+ * VARIETY DEAL input (visual-quality layer): fingerprints the owner's recent
+ * sites so the planner can differ from them on the design axes. Deterministic
+ * and bounded (last 5 non-deleted sites); any failure plans without it.
+ */
+async function buildVarietyBlock(ownerId: string, excludeSiteId: string): Promise<string | null> {
+  const rows = await db.site.findMany({
+    where: { ownerId, status: { not: "DELETED" }, id: { not: excludeSiteId } },
+    orderBy: { updatedAt: "desc" },
+    take: 5,
+    select: { blueprintJson: true, specJson: true },
+  });
+  const prints: RecentDesignFingerprint[] = [];
+  for (const row of rows) {
+    const bp = sanitizeBlueprint(row.blueprintJson);
+    if (bp) {
+      prints.push(fingerprintOfBlueprint(bp));
+      continue;
+    }
+    const fp = fingerprintOfSpec(row.specJson);
+    if (fp) prints.push(fp);
+  }
+  return dealGuidance(prints);
+}
+
 async function failPlanJob(job: BuildJobRow, code: PlanJobErrorCode, message: string) {
   const jobId = job.id;
   const siteId = job.siteId;
@@ -244,7 +275,17 @@ async function executePlanJob(job: BuildJobRow): Promise<void> {
     });
     return null;
   });
-  const rawPlan = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText, job.id);
+  // VARIETY DEAL (visual-quality layer): the owner's recent design axes ride
+  // into the plan prompt so consecutive builds diverge instead of converging
+  // on the same token set. Bounded + fail-open (null → unchanged prompt).
+  const varietyBlock = await buildVarietyBlock(userId, siteId).catch((e) => {
+    log.warn("plan-runner", "variety deal failed — planning without it", {
+      siteId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return null;
+  });
+  const rawPlan = await gatewayPlan(userId, siteId, intake, showcaseSpec, referenceText, job.id, varietyBlock);
   await setPhase(jobId, 2, "DONE");
 
   // Phase 4: finalize — REAL work: coverage repair (S1: every confirmed page
