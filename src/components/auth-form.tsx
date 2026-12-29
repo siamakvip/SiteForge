@@ -67,19 +67,19 @@ export function AuthForm({
   }
 
   return (
-    <div className="glass w-full max-w-md rounded-2xl p-8">
+    <div className="w-full max-w-md rounded-2xl border border-rule bg-paper p-8 shadow-[0_18px_60px_rgba(36,29,23,.10)]">
       <div className="flex justify-center">
         <Logo />
       </div>
-      <h1 className="mt-6 text-center text-2xl font-bold text-white">
+      <h1 className="mt-6 text-center text-2xl font-bold text-ink">
         {isRegister ? t("auth.signupTitle") : t("auth.signinTitle")}
       </h1>
-      <p className="mt-2 text-center text-sm text-slate-400">
+      <p className="mt-2 text-center text-sm text-muted">
         {isRegister ? t("auth.signupSub") : t("auth.signinSub")}
       </p>
 
       {stale && !isRegister ? (
-        <p role="alert" className="mt-4 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300">
+        <p role="alert" className="mt-4 rounded-lg border border-warn/30 bg-warn/15 px-3 py-2.5 text-sm text-ink">
           {t("auth.notice.stale")}
         </p>
       ) : null}
@@ -87,27 +87,27 @@ export function AuthForm({
       <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
         {isRegister ? (
           <div>
-            <Label htmlFor="name">{t("auth.name")}</Label>
-            <Input id="name" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Lovelace" />
+            <Label htmlFor="name" className="text-ink">{t("auth.name")}</Label>
+            <Input id="name" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Lovelace" className="border-rule bg-soft text-ink placeholder:text-muted" />
           </div>
         ) : null}
         <div>
-          <Label htmlFor="email">{t("auth.email")}</Label>
-          <Input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          <Label htmlFor="email" className="text-ink">{t("auth.email")}</Label>
+          <Input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="border-rule bg-soft text-ink placeholder:text-muted" />
         </div>
         <div>
-          <Label htmlFor="password">{t("auth.password")}</Label>
-          <Input id="password" name="password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+          <Label htmlFor="password" className="text-ink">{t("auth.password")}</Label>
+          <Input id="password" name="password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="border-rule bg-soft text-ink placeholder:text-muted" />
         </div>
         {isRegister ? (
           <div>
-            <Label htmlFor="confirm">{t("auth.password")}</Label>
-            <Input id="confirm" name="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••••••" />
+            <Label htmlFor="confirm" className="text-ink">{t("auth.password")}</Label>
+            <Input id="confirm" name="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••••••" className="border-rule bg-soft text-ink placeholder:text-muted" />
           </div>
         ) : null}
 
         {error ? (
-          <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
+          <p role="alert" className="rounded-lg border border-err/30 bg-err/15 px-3 py-2.5 text-sm text-ink">
             {error}
           </p>
         ) : null}
@@ -118,9 +118,9 @@ export function AuthForm({
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-muted">
         {isRegister ? t("auth.haveAccount") : t("auth.noAccount")}{" "}
-        <Link href={isRegister ? "/login" : "/register"} className="font-medium text-indigo-300 hover:text-indigo-200">
+        <Link href={isRegister ? "/login" : "/register"} className="font-medium text-link hover:underline">
           {isRegister ? t("auth.submitSignin") : t("auth.submitSignup")}
         </Link>
       </p>

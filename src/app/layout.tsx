@@ -5,6 +5,7 @@ import { getLocale } from "@/i18n";
 import { localeDir } from "@/i18n/locales";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { ToastProvider } from "@/components/ui/toast";
+import { LogoRestart } from "@/components/logo-restart";
 
 // Root layout reads cookies + the DB-driven Setting singleton, so every route
 // renders dynamically.
@@ -41,6 +42,14 @@ export default async function RootLayout({
           href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css"
           rel="stylesheet"
         />
+        {/* Hero slider: mark motion as enabled BEFORE first paint so nothing
+            flashes visible ahead of its animation turn (approved étude). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'try{if(!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches))document.documentElement.classList.add("anim-on")}catch(e){document.documentElement.classList.add("anim-on")}',
+          }}
+        />
       </head>
       {/* suppressHydrationWarning: browser extensions (e.g. Grammarly) inject
           data-* attributes into <body> before React hydrates; ignore the diff. */}
@@ -48,6 +57,7 @@ export default async function RootLayout({
         className="min-h-screen bg-bg text-slate-300 antialiased"
         suppressHydrationWarning
       >
+        <LogoRestart />
         <ToastProvider>{children}</ToastProvider>
         {umamiEnabled ? (
           <Script

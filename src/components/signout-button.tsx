@@ -25,7 +25,7 @@ export function SignOutButton({ label }: { label?: string }) {
       type="button"
       onClick={signOut}
       title={label ?? "Sign out"}
-      className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
+      className="inline-flex h-9 items-center gap-2 rounded-full border border-line px-3.5 text-[12.5px] font-bold text-slate-400 transition-colors hover:text-white"
     >
       <LogOut className="h-4 w-4 rtl:-scale-x-100" />
       {label ? <span>{label}</span> : null}

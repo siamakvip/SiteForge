@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePageAdmin } from "@/lib/auth";
+import { getT } from "@/i18n";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { SignOutButton } from "@/components/signout-button";
 import { SessionGuard } from "@/components/session-guard";
@@ -9,30 +10,31 @@ export default async function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const admin = await requirePageAdmin();
+  const { t } = await getT();
 
   const items: NavItem[] = [
-    { href: "/admin", label: "Overview", icon: "dashboard" },
-    { href: "/admin/users", label: "Users", icon: "users" },
-    { href: "/admin/sites", label: "Sites", icon: "globe" },
-    { href: "/admin/jobs", label: "Jobs", icon: "activity" },
-    { href: "/admin/showcase", label: "Showcase", icon: "template" },
-    { href: "/admin/tickets", label: "Tickets", icon: "ticket" },
-    { href: "/admin/support-insights", label: "Support insights", icon: "usage" },
-    { href: "/admin/knowledge", label: "AI Knowledge", icon: "book" },
-    { href: "/admin/reports", label: "Reports", icon: "flag" },
-    { href: "/admin/settings", label: "Settings", icon: "settings" },
-    { href: "/admin/health", label: "Health", icon: "activity" },
-    { href: "/admin/system", label: "Updates", icon: "refresh" },
+    { href: "/admin", label: t("adm.nav.overview"), icon: "dashboard" },
+    { href: "/admin/users", label: t("adm.nav.users"), icon: "users" },
+    { href: "/admin/sites", label: t("adm.nav.sites"), icon: "globe" },
+    { href: "/admin/jobs", label: t("adm.nav.jobs"), icon: "activity" },
+    { href: "/admin/showcase", label: t("adm.nav.showcase"), icon: "template" },
+    { href: "/admin/tickets", label: t("adm.nav.tickets"), icon: "ticket" },
+    { href: "/admin/support-insights", label: t("adm.nav.supportInsights"), icon: "usage" },
+    { href: "/admin/knowledge", label: t("adm.nav.knowledge"), icon: "book" },
+    { href: "/admin/reports", label: t("adm.nav.reports"), icon: "flag" },
+    { href: "/admin/settings", label: t("adm.nav.settings"), icon: "settings" },
+    { href: "/admin/health", label: t("adm.nav.health"), icon: "activity" },
+    { href: "/admin/system", label: t("adm.nav.updates"), icon: "refresh" },
   ];
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen flex-col md:flex-row">
       <SessionGuard userId={admin.id} />
       <AppNav
         items={items}
-        badge="Admin"
+        badge={t("adm.badge")}
         footer={
-          <div className="border-t border-line px-2 pt-3">
+          <div className="mt-auto border-t border-line px-2 pt-3">
             <p className="truncate text-sm font-medium text-white">{admin.name}</p>
             <p className="mt-0.5 truncate text-xs text-slate-500">{admin.email}</p>
             {/* Build identity: which version/commit this server runs (roadmap V1). */}
@@ -59,14 +61,14 @@ export default async function AdminLayout({
         }
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="glass sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-x-0 border-t-0 px-4 sm:px-6">
+        <header className="glass sticky top-0 z-40 flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
           <span className="text-sm font-semibold text-white">SiteForge Admin</span>
           <div className="flex items-center gap-2">
             <Link
               href="/dashboard"
-              className="inline-flex h-9 items-center rounded-lg px-3 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
+              className="inline-flex h-9 items-center rounded-full border border-line-strong px-4 text-[12.5px] font-bold text-slate-300 transition-colors hover:text-white"
             >
-              Back to app
+              {t("adm.backToApp")}
             </Link>
             <SignOutButton />
           </div>

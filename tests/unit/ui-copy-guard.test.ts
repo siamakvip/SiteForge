@@ -10,7 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOTS = ["src/components", "src/app"];
-const ALLOWLIST = ["src/components/locale-switcher.tsx", "src/i18n"];
+const ALLOWLIST = ["src/components/locale-switcher.tsx", "src/components/logo.tsx", "src/i18n"];
 
 // Persian/Arabic LETTERS only — excludes Arabic-Indic (۰۶۶x) and Extended
 // (۰۶Fx) digit ranges so Intl digit rendering stays allowed.

@@ -2,24 +2,18 @@ import Link from "next/link";
 import { getT } from "@/i18n";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { SiteNav } from "@/components/site-nav";
+import { formatNumber } from "@/lib/utils";
+import { PubNav } from "@/components/pub-nav";
 import { SiteFooter } from "@/components/footer";
-import { PreviewMock } from "@/components/preview-mock";
-import { PricingCards } from "@/components/pricing-cards";
-import {
-  Braces,
-  Gauge,
-  Globe,
-  Languages,
-  LayoutGrid,
-  Sparkles,
-  ArrowRight,
-} from "lucide-react";
+import { HeroStage } from "@/components/landing/hero-stage";
+import { FilmPlayer } from "@/components/landing/film-player";
+import { PubPlans } from "@/components/pub-plans";
 
 export default async function LandingPage() {
-  const { t } = await getT();
+  const { t, locale } = await getT();
   const session = await getSession();
   const ctaHref = session ? "/dashboard/new" : "/register";
+  const numLocale = locale === "fa" ? "fa-IR" : "en-US";
 
   const [showcases, plans] = await Promise.all([
     db.showcase.findMany({ orderBy: [{ featured: "desc" }, { createdAt: "desc" }], take: 3 }),
@@ -27,166 +21,179 @@ export default async function LandingPage() {
   ]);
 
   const steps = [
-    { t: t("steps.s1t"), d: t("steps.s1d") },
-    { t: t("steps.s2t"), d: t("steps.s2d") },
-    { t: t("steps.s3t"), d: t("steps.s3d") },
-    { t: t("steps.s4t"), d: t("steps.s4d") },
+    { t: t("how.s1t"), d: t("how.s1p") },
+    { t: t("how.s2t"), d: t("how.s2p") },
+    { t: t("how.s3t"), d: t("how.s3p") },
+    { t: t("how.s4t"), d: t("how.s4p") },
   ];
 
   const features = [
-    { icon: Sparkles, t: t("f.aiPlan.t"), d: t("f.aiPlan.d") },
-    { icon: Braces, t: t("f.engine.t"), d: t("f.engine.d") },
-    { icon: Gauge, t: t("f.quotas.t"), d: t("f.quotas.d") },
-    { icon: Globe, t: t("f.domain.t"), d: t("f.domain.d") },
-    { icon: Languages, t: t("f.bilingual.t"), d: t("f.bilingual.d") },
-    { icon: LayoutGrid, t: t("f.showcase.t"), d: t("f.showcase.d") },
+    { t: t("feat.f1t"), d: t("feat.f1p"), icon: FeatureIcon.chat },
+    { t: t("feat.f2t"), d: t("feat.f2p"), icon: FeatureIcon.edit },
+    { t: t("feat.f3t"), d: t("feat.f3p"), icon: FeatureIcon.publish },
+    { t: t("feat.f4t"), d: t("feat.f4p"), icon: FeatureIcon.domain },
+    { t: t("feat.f5t"), d: t("feat.f5p"), icon: FeatureIcon.chart },
+    { t: t("feat.f6t"), d: t("feat.f6p"), icon: FeatureIcon.versions },
   ];
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <SiteNav />
+    <div className="pub flex min-h-screen flex-col">
+      {/* ═══ hero — charcoal frame, exactly 30px from every edge ═══ */}
+      <div className="hero-wrap">
+        <PubNav floating />
+        <div className="hero">
+          <div className="hero-inner">
+            <div className="hero-stage">
+              <HeroStage locale={locale} ctaHref={ctaHref} />
+              <div className="stage-dots" aria-hidden="true">
+                <i></i>
+                <i></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <main className="flex-1">
-        {/* ---------- Hero ---------- */}
-        <section className="noise hero-mesh overflow-hidden">
-          <div className="mx-auto max-w-7xl px-4 pb-24 pt-16 sm:px-6 sm:pt-24">
-            <div className="mx-auto max-w-3xl text-center">
-              <span className="animate-fade-up glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium text-slate-300">
-                <Sparkles className="h-3.5 w-3.5 text-accent-3" />
-                {t("hero.badge")}
+        {/* ═══ film ═══ */}
+        <section className="film-wrap" id="film" aria-labelledby="film-h2">
+          <div className="film">
+            <div className="film-head">
+              <span className="kicker">
+                <i></i>
+                <span>{t("film.kicker")}</span>
               </span>
-              <h1 className="animate-fade-up mt-6 text-4xl font-extrabold leading-[1.1] tracking-tight text-white sm:text-6xl">
-                {t("hero.titleA")}
-                <br />
-                <span className="text-grad">{t("hero.titleB")}</span>
-              </h1>
-              <p className="animate-fade-up mx-auto mt-6 max-w-2xl text-base leading-relaxed text-slate-400 sm:text-lg">
-                {t("hero.sub")}
-              </p>
-              <div className="animate-fade-up mt-8 flex flex-wrap items-center justify-center gap-3">
-                <Link
-                  href={ctaHref}
-                  className="btn-grad inline-flex h-12 items-center gap-2 rounded-xl px-7 text-sm font-semibold text-white"
-                >
-                  {t("hero.ctaPrimary")}
-                  <ArrowRight className="h-4 w-4 rtl:-scale-x-100" />
-                </Link>
-                <Link
-                  href="/showcase"
-                  className="inline-flex h-12 items-center rounded-xl border border-line bg-white/[0.03] px-7 text-sm font-medium text-slate-200 transition-colors hover:bg-white/[0.07]"
-                >
-                  {t("hero.ctaSecondary")}
-                </Link>
-              </div>
-              <p className="mt-4 text-xs text-slate-500">{t("hero.trust")}</p>
+              <h2 id="film-h2">{t("film.h2")}</h2>
+              <p>{t("film.p")}</p>
             </div>
-
-            <div className="animate-fade-up mt-16 sm:mt-20">
-              <PreviewMock />
-            </div>
+            <FilmPlayer locale={locale} />
           </div>
         </section>
 
-        {/* ---------- How it works ---------- */}
-        <section id="how" className="mx-auto max-w-7xl scroll-mt-20 px-4 py-24 sm:px-6">
-          <SectionHeading title={t("steps.title")} sub={t("steps.sub")} />
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {steps.map((s, i) => (
-              <div key={s.t} className="glass card-hover relative rounded-2xl p-6">
-                <span className="grid h-10 w-10 place-items-center rounded-xl border border-accent/40 bg-accent/10 text-sm font-bold text-indigo-300">
-                  {i + 1}
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-white">{s.t}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">{s.d}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* ---------- Features ---------- */}
-        <section id="features" className="scroll-mt-20 border-y border-line bg-surface/30">
-          <div className="mx-auto max-w-7xl px-4 py-24 sm:px-6">
-            <SectionHeading title={t("features.title")} sub={t("features.sub")} />
-            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map((f) => (
-                <div key={f.t} className="glass card-hover rounded-2xl p-6">
-                  <span className="grid h-11 w-11 place-items-center rounded-xl border border-accent/40 bg-accent/10 text-indigo-300">
-                    <f.icon className="h-5 w-5" />
-                  </span>
-                  <h3 className="mt-4 text-base font-semibold text-white">{f.t}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-400">{f.d}</p>
+        {/* ═══ how it works ═══ */}
+        <section className="section" id="how">
+          <div className="container">
+            <div className="sec-head">
+              <span className="kicker">
+                <i></i>
+                <span>{t("how.kicker")}</span>
+              </span>
+              <h2>{t("how.h2")}</h2>
+              <p>{t("how.p")}</p>
+            </div>
+            <div className="steps">
+              {steps.map((s, i) => (
+                <div className="step" key={s.t}>
+                  <div className="n">{formatNumber(i + 1, numLocale)}</div>
+                  <h3>{s.t}</h3>
+                  <p>{s.d}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ---------- Showcase teaser ---------- */}
-        {showcases.length > 0 ? (
-          <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <SectionHeading title={t("show.title")} sub={t("show.sub")} />
-              <Link
-                href="/showcase"
-                className="mb-1 inline-flex items-center gap-1.5 text-sm font-medium text-indigo-300 hover:text-indigo-200"
-              >
-                {t("show.viewAll")}
-                <ArrowRight className="h-4 w-4 rtl:-scale-x-100" />
-              </Link>
+        {/* ═══ features ═══ */}
+        <section className="section" id="features">
+          <div className="container">
+            <div className="sec-head">
+              <span className="kicker">
+                <i></i>
+                <span>{t("feat.kicker")}</span>
+              </span>
+              <h2>{t("feat.h2")}</h2>
+              <p>{t("feat.p")}</p>
             </div>
-            <div className="mt-10 grid gap-6 md:grid-cols-3">
-              {showcases.map((s) => (
-                <Link key={s.id} href="/showcase" className="card-hover group block rounded-2xl border border-line bg-surface/60 p-3">
-                  <div
-                    className="h-44 rounded-xl"
-                    style={{ background: s.coverGradient }}
-                    aria-hidden="true"
-                  />
-                  <div className="p-3">
-                    <h3 className="text-base font-semibold text-white group-hover:text-indigo-200">
-                      {s.title}
-                    </h3>
-                    <p className="mt-1.5 line-clamp-2 text-sm text-slate-400">{s.description}</p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {s.tags.split(",").map((tag) => (
-                        <span key={tag} className="rounded-full border border-line bg-white/5 px-2 py-0.5 text-[11px] text-slate-400">
-                          {tag.trim()}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </Link>
+            <div className="feats">
+              {features.map((f) => (
+                <div className="feat" key={f.t}>
+                  <div className="ic">{f.icon}</div>
+                  <h3>{f.t}</h3>
+                  <p>{f.d}</p>
+                </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ═══ showcase — real data ═══ */}
+        {showcases.length > 0 ? (
+          <section className="section" id="showcase">
+            <div className="container">
+              <div className="sec-head">
+                <span className="kicker">
+                  <i></i>
+                  <span>{t("show.kicker")}</span>
+                </span>
+                <h2>{t("show.h2")}</h2>
+                <p>{t("show.p")}</p>
+              </div>
+              <div className="shows">
+                {showcases.map((s) => (
+                  <Link className="show" href="/showcase" key={s.id}>
+                    <div className="th" aria-hidden="true">
+                      <div className="bar">
+                        <i style={{ background: s.coverGradient }}></i>
+                        <em></em>
+                        <em style={{ marginInlineStart: "auto", width: "14%" }}></em>
+                      </div>
+                      <div className="hh">
+                        <b></b>
+                        <s></s>
+                      </div>
+                      <div className="bb" style={{ background: s.coverGradient }}></div>
+                      <div className="img" style={{ background: "rgba(131,197,242,.35)" }}></div>
+                    </div>
+                    <div className="meta">
+                      <b>{s.title}</b>
+                      <code>{s.slug}.burya.ir</code>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+              <div style={{ textAlign: "center", marginTop: 26 }}>
+                <Link href="/showcase" className="btn btn-sky" style={{ display: "inline-flex" }}>
+                  <span>{t("show.viewAll")}</span>
+                </Link>
+              </div>
             </div>
           </section>
         ) : null}
 
-        {/* ---------- Pricing ---------- */}
-        <section id="pricing" className="scroll-mt-20 border-y border-line bg-surface/30">
-          <div className="mx-auto max-w-7xl px-4 py-24 sm:px-6">
-            <SectionHeading title={t("pricing.title")} sub={t("pricing.sub")} />
-            <div className="mt-12">
-              <PricingCards plans={plans} ctaFixed="/register" />
+        {/* ═══ pricing — real data ═══ */}
+        <section className="section" id="pricing">
+          <div className="container">
+            <div className="sec-head">
+              <span className="kicker">
+                <i></i>
+                <span>{t("pr.kicker")}</span>
+              </span>
+              <h2>{t("pr.h2")}</h2>
+              <p>{t("pr.p")}</p>
             </div>
+            <PubPlans plans={plans} ctaFixed={session ? "/dashboard/billing" : "/register"} />
           </div>
         </section>
 
-        {/* ---------- CTA band ---------- */}
-        <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6">
-          <div className="noise hero-mesh relative overflow-hidden rounded-3xl border border-line px-6 py-16 text-center">
-            <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              {t("hero.titleA")} <span className="text-grad">{t("hero.titleB")}</span>
-            </h2>
-            <p className="mx-auto mt-4 max-w-xl text-sm text-slate-400 sm:text-base">{t("hero.sub")}</p>
-            <Link
-              href={ctaHref}
-              className="btn-grad mt-8 inline-flex h-12 items-center gap-2 rounded-xl px-8 text-sm font-semibold text-white"
-            >
-              {t("hero.ctaPrimary")}
-              <ArrowRight className="h-4 w-4 rtl:-scale-x-100" />
-            </Link>
+        {/* ═══ CTA band ═══ */}
+        <div className="band-wrap">
+          <div className="band">
+            <div>
+              <h2>
+                <span>{t("band.h2a")}</span>
+                <br />
+                <span className="sky">{t("band.h2b")}</span>
+              </h2>
+              <p>{t("band.p")}</p>
+            </div>
+            <div>
+              <Link href={ctaHref} className="btn btn-sky">
+                <span>{t("band.cta")}</span>
+              </Link>
+              <span className="quiet">{t("band.quiet")}</span>
+            </div>
           </div>
-        </section>
+        </div>
       </main>
 
       <SiteFooter />
@@ -194,11 +201,60 @@ export default async function LandingPage() {
   );
 }
 
-function SectionHeading({ title, sub }: { title: string; sub: string }) {
-  return (
-    <div className="mx-auto max-w-2xl text-center">
-      <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">{title}</h2>
-      <p className="mt-4 text-base text-slate-400">{sub}</p>
-    </div>
-  );
-}
+/* Feature icons — the approved étude's inline SVGs, verbatim. */
+const FeatureIcon = {
+  chat: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M3 4.5C3 3.7 3.7 3 4.5 3H15.5C16.3 3 17 3.7 17 4.5V12C17 12.8 16.3 13.5 15.5 13.5H8L4.5 17V13.5H4.5C3.7 13.5 3 12.8 3 12V4.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M6.5 7H13.5M6.5 9.8H10.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  ),
+  edit: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M11.5 3.5L16.5 8.5L8.5 16.5H3.5V11.5L11.5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M9.5 5.5L14.5 10.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  ),
+  publish: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M10 3V12M10 3L6.5 6.5M10 3L13.5 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M4 12.5V15C4 16.1 4.9 17 6 17H14C15.1 17 16 16.1 16 15V12.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  ),
+  domain: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M3 10H17M10 3C12.5 5.5 12.5 14.5 10 17M10 3C7.5 5.5 7.5 14.5 10 17"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+    </svg>
+  ),
+  chart: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M3.5 16.5V9M8.5 16.5V4.5M13.5 16.5V7.5M16.5 16.5H2.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  ),
+  versions: (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M4 6C4 4.9 4.9 4 6 4H14C15.1 4 16 4.9 16 6V14C16 15.1 15.1 16 14 16H6C4.9 16 4 15.1 4 14V6Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path d="M4 8H16M8 8V16" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.5 11.5L12 10L10.5 8.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+};

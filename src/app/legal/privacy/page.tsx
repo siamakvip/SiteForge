@@ -4,6 +4,7 @@
 // user's brief by the configured provider, Zarinpal for payments.
 
 import { getT } from "@/i18n";
+import { PubShell } from "@/components/pub-shell";
 
 export const metadata = { title: "Privacy Policy | SiteForge" };
 
@@ -19,17 +20,19 @@ export default async function PrivacyPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6" dir={locale === "fa" ? "rtl" : "ltr"}>
-      <h1 className="text-3xl font-bold text-white">{t("priv.title")}</h1>
-      <p className="mt-2 text-sm text-slate-400">{t("priv.updated")}</p>
+    <PubShell>
+      <div className="legal-prose" dir={locale === "fa" ? "rtl" : "ltr"}>
+      <h1>{t("priv.title")}</h1>
+      <p style={{ color: "#6F727A", fontSize: 13 }}>{t("priv.updated")}</p>
       <div className="mt-8 space-y-8">
         {sections.map((s) => (
           <section key={s.titleKey}>
-            <h2 className="text-lg font-semibold text-white">{t(s.titleKey)}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-400">{t(s.bodyKey)}</p>
+            <h2>{t(s.titleKey)}</h2>
+            <p className="mt-2 text-sm leading-relaxed">{t(s.bodyKey)}</p>
           </section>
         ))}
       </div>
-    </div>
+      </div>
+    </PubShell>
   );
 }

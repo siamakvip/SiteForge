@@ -18,7 +18,7 @@ import {
   Flag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Logo } from "@/components/logo";
+import { BrandLogo } from "@/components/logo";
 import type { ReactNode } from "react";
 
 const icons = {
@@ -73,12 +73,12 @@ export function AppNav({
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface/40 p-4 md:flex">
-        <div className="px-2 py-1">
-          <Logo />
+      <aside className="scroll-slim sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-e border-line bg-charcoal p-4 md:flex">
+        <div className="px-1 py-1">
+          <BrandLogo variant="chip" />
         </div>
         {badge ? (
-          <span className="mx-2 mt-3 rounded-md border border-line bg-white/5 px-2 py-1 text-center text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+          <span className="mx-1 mt-2.5 self-start rounded-full bg-accent px-3 py-0.5 text-[10px] font-bold text-charcoal">
             {badge}
           </span>
         ) : null}
@@ -94,8 +94,8 @@ export function AppNav({
                 className={cn(
                   "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
                   active
-                    ? "bg-white/[0.06] font-medium text-white"
-                    : "text-slate-400 hover:bg-white/[0.03] hover:text-white"
+                    ? "bg-accent/[0.13] font-bold text-accent"
+                    : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -110,7 +110,7 @@ export function AppNav({
 
       <nav
         aria-label="Main navigation"
-        className="glass scroll-slim flex gap-2 overflow-x-auto border-b border-line px-3 py-2 md:hidden"
+        className="scroll-slim flex gap-2 overflow-x-auto border-b border-line bg-charcoal px-3 py-2 md:hidden"
       >
         {pills.map((it) => {
           const Icon = icons[it.icon];
@@ -121,7 +121,7 @@ export function AppNav({
               href={it.href}
               className={cn(
                 "flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors",
-                active ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"
+                active ? "bg-accent/[0.15] font-bold text-accent" : "text-slate-400 hover:text-white"
               )}
             >
               <Icon className="h-3.5 w-3.5" />

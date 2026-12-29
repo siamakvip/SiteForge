@@ -45,7 +45,7 @@ import {
 } from "lucide-react";
 import { makeT, statusKey } from "@/i18n/client";
 import { Badge } from "@/components/ui/badge";
-import { Logo } from "@/components/logo";
+import { BrandLogo } from "@/components/logo";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -61,10 +61,13 @@ export type WorkspaceSiteUI = {
 const SITE_URL_RE = /^\/dashboard\/sites\/([A-Za-z0-9_-]+)/;
 const SITES_URL_RE = /^\/dashboard\/sites(\/|$)/;
 
+// Approved dashboard nav item: sky active state with the 3px edge indicator.
 const mainItemClass = (active: boolean) =>
   cn(
-    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
-    active ? "bg-white/[0.06] font-medium text-white" : "text-slate-400 hover:bg-white/[0.03] hover:text-white"
+    "relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
+    active
+      ? "bg-accent/[0.13] font-bold text-accent before:absolute before:inset-y-2 before:-start-3 before:w-[3px] before:rounded-sm before:bg-accent"
+      : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
   );
 
 type Drill = "main" | "sites" | string; // string = site id
@@ -179,7 +182,7 @@ export function WorkspaceSidebar({
             onClick={() => setDrill(s.id)}
             className={cn(
               "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
-              urlSiteId === s.id || drill === s.id ? "bg-indigo-500/15 text-indigo-100" : "text-slate-300 hover:bg-white/[0.04] hover:text-white"
+              urlSiteId === s.id || drill === s.id ? "bg-accent/[0.13] font-bold text-accent" : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
             )}
           >
             <span
@@ -247,7 +250,7 @@ export function WorkspaceSidebar({
                   aria-current={toolActive ? "page" : undefined}
                   className={cn(
                     "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs transition-colors",
-                    toolActive ? "bg-indigo-500/15 font-medium text-indigo-100" : "text-slate-400 hover:bg-white/[0.04] hover:text-white"
+                    toolActive ? "bg-accent/[0.13] font-bold text-accent" : "text-slate-400 hover:bg-white/[0.05] hover:text-white"
                   )}
                 >
                   <ToolIcon className="h-3.5 w-3.5 shrink-0" />
@@ -295,9 +298,9 @@ export function WorkspaceSidebar({
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface/40 p-4 md:flex">
-        <div className="px-2 py-1">
-          <Logo />
+      <aside className="scroll-slim sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-e border-line bg-charcoal p-4 md:flex">
+        <div className="px-1 py-1">
+          <BrandLogo variant="chip" />
         </div>
         {badge ? (
           <span className="mx-2 mt-3 rounded-md border border-line bg-white/5 px-2 py-1 text-center text-[10px] font-semibold uppercase tracking-widest text-slate-400">
@@ -312,7 +315,7 @@ export function WorkspaceSidebar({
 
       <nav
         aria-label="Main navigation"
-        className="glass scroll-slim flex gap-2 overflow-x-auto border-b border-line px-3 py-2 md:hidden"
+        className="scroll-slim flex gap-2 overflow-x-auto border-b border-line bg-charcoal px-3 py-2 md:hidden"
       >
         {mobileItems.map((it) => {
           const active = pathname === it.href || (it.href !== "/dashboard" && pathname.startsWith(it.href + "/"));
@@ -322,7 +325,7 @@ export function WorkspaceSidebar({
               href={it.href}
               className={cn(
                 "flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors",
-                active ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"
+                active ? "bg-accent/[0.15] font-bold text-accent" : "text-slate-400 hover:text-white"
               )}
             >
               {it.label}
