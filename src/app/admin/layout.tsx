@@ -40,7 +40,7 @@ export default async function AdminLayout({
             {/* Build identity: which version/commit this server runs (roadmap V1). */}
             <div className="mt-2 border-t border-line/60 pt-2">
               <p className="text-[11px] font-semibold text-slate-400">
-                SiteForge {appVersion()}
+                SiteForge{appVersion() ? ` ${appVersion()}` : ""}
                 {gitCommit() ? (
                   <>
                     {" · "}

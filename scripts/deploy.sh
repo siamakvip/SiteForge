@@ -259,6 +259,17 @@ chmod 755 "$DOCROOT"
 echo "==> [4/10] environment — .env OK (single DATABASE_URL, PostgreSQL), schema provider = postgresql"
 echo "==> [4/10] permissions — app tree 711 (traverse-only), public/ 755, .env 600"
 
+# ---- stray placeholder guard ---------------------------------------------------
+# Plesk writes its "default page" index.html into the Document Root when the
+# Node.js app config is toggled or reset. If that file survives a deploy it
+# SHADOWS the app: nginx serves the static placeholder for "/" and the whole
+# site looks dead (incident on burya.ir, 2026-12-30). Next.js serves "/" from
+# the app itself — a static index.html inside public/ is ALWAYS stray here.
+if [ -f "$DOCROOT/index.html" ]; then
+  rm -f "$DOCROOT/index.html"
+  echo "==> [4/10] removed stray $DOCROOT/index.html (Plesk placeholder — it shadowed the app)"
+fi
+
 # ---- [5/10] dependencies ------------------------------------------------------
 STEP="5/10 npm ci"
 echo "==> [5/10] npm ci --include=dev (the app builds on the server)"
