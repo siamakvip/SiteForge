@@ -5,32 +5,35 @@ service is required: a **PostgreSQL** database (Phase 0 made it the only
 provider — the schema uses real enums, jsonb columns and a migration
 history). Create it via Plesk → Databases on the same subscription.
 
-## Security layout (v0.15.1)
+## Security layout (v0.15.2)
 
-The application root lives **outside the web-served tree**; the Document
-Root is a static-only directory that never contains source code:
+The application root lives **outside the legacy web root**, and the Plesk
+Document Root is the static-only `public/` directory **inside** it. This is
+forced by the Plesk Node.js panel itself: it validates that the Document
+Root is inside the Application Root and refuses anything else.
 
 ```
 /var/www/vhosts/<domain>/
-├── siteforge/              ← application root: repo, .env, .git, .next, storage
-│                             (deploy.sh enforces chmod 700 — only the domain user reads it)
-└── httpdocs/
-    └── public/             ← Document Root: static files only (may be empty)
+└── siteforge/          ← application root: repo, .env, .git, .next, storage
+│     mode 711 — the web server can only TRAVERSE it, never list or read it
+│     (deploy.sh enforces this; .env is chmod 600)
+└── public/             ← Document Root: static files only, mode 755
 ```
 
-nginx/Passenger serve ONLY the document root; every dynamic request is
+nginx serves ONLY what exists under `public/`; every dynamic request is
 handled by the Passenger app (`server.js`) running from the application
-root. Source, `.env`, `.git`, `prisma/` and `scripts/` are unreachable by
-URL even if the hosting settings are changed back by accident.
-`scripts/deploy.sh` refuses to run from inside `httpdocs` and requires
-`../httpdocs/public` to exist — the guards make the secure layout self-
-enforcing on every deployment.
+root. Source, `.env`, `.git`, `prisma/` and `scripts/` are never web-served:
+they are not under `public/`, and mode 711 on the app root means the web
+server cannot even list the directory — it can only descend into `public/`.
+`scripts/deploy.sh` refuses to run from inside `httpdocs` and enforces the
+modes on every deployment — the secure layout is self-enforcing.
 
-> Why the document root is `httpdocs/public` and not `siteforge/public`:
-> with a static-only webroot separate from the app, the whole source tree
-> can be locked down to `chmod 700` — not even the web server user needs
-> read access to it. A webroot inside the app directory would force the
-> web server to traverse the source tree.
+> Why the app root is 711 and not 700: Plesk's Node.js panel requires the
+> Document Root inside the Application Root, so the web server must be able
+> to traverse the app root to reach `public/`. 711 grants exactly that —
+> traverse-only access, no listing, no reading of anything else. The same
+> trade-off any standard Plesk Node.js deployment makes, with the app root
+> still outside the legacy `httpdocs` tree.
 
 ## 1. Get the code
 
@@ -70,7 +73,7 @@ In **Plesk → Node.js** for the subscription:
 | Setting | Value |
 |---|---|
 | Application Root | `siteforge` — a sibling of `httpdocs`, **never inside it** |
-| **Document Root** | `httpdocs/public` — static-only, never the app root |
+| **Document Root** | `siteforge/public` — inside the app root (a Plesk requirement), static-only |
 | Application Startup File | `server.js` |
 | Node.js version | 20+ (22 recommended) |
 | Environment | `NODE_ENV=production` |
@@ -78,10 +81,10 @@ In **Plesk → Node.js** for the subscription:
 Then click **NPM install** and **Restart app** in the Plesk Node.js panel.
 
 Why this split: Passenger serves only what exists in the Document Root
-(`httpdocs/public`) statically and hands every other request to the app;
+(`siteforge/public`) statically and hands every other request to the app;
 all source, `.env`, the PostgreSQL credentials and uploaded files
-(`storage/`) stay outside the web-served tree and are unreachable by URL.
-The app itself handles every request through `server.js`.
+(`storage/`) are outside `public/` and unreachable by URL. The app itself
+handles every request through `server.js`.
 
 ## 5. Verify
 
@@ -101,20 +104,20 @@ The production host was originally deployed with the repo cloned INTO
    git clone -b dev https://github.com/siamakvip/SiteForge.git siteforge
    cp httpdocs/.env siteforge/.env
    ```
-2. **Repoint the Plesk Node.js app**: Application Root → `siteforge`,
-   Document Root → `httpdocs/public` (create the empty folder first),
-   Startup File → `server.js` (unchanged). Then click **Restart app**.
-3. **Deploy + verify**: `cd siteforge && bash scripts/deploy.sh`, then check
-   the site, admin login and one site build. `deploy.sh` locks the app tree
-   to `chmod 700` and `.env` to `600` on every run.
-4. **Clean up**: once verified, remove the old copy from `httpdocs` (keep
-   the `httpdocs/public` directory — it is the Document Root). The script
-   warns if legacy files (`.env`, `server.js`, `src/`) are still found in
-   `httpdocs`.
+2. **Deploy**: `cd siteforge && bash scripts/deploy.sh` — builds the app and
+   locks the permissions (app root 711, `.env` 600, `public/` 755).
+3. **Repoint the Plesk Node.js app**: Application Root → `siteforge`,
+   Document Root → `siteforge/public` (Plesk requires the Document Root to
+   be inside the Application Root), Startup File → `server.js` (unchanged).
+   Then click **Restart app**.
+4. **Clean up**: once verified, remove the old copy from `httpdocs` — it is
+   no longer referenced (the Document Root now lives inside `siteforge`).
+   The script warns if legacy files (`.env`, `server.js`, `src/`) are still
+   found in `httpdocs`.
 5. If the Plesk Git integration is used, change its **target directory** to
    the `siteforge` folder (an existing directory outside `httpdocs`).
 
-Rollback: revert the three Plesk Node.js fields to the previous values and
+Rollback: revert the Plesk Node.js fields to the previous values and
 restart — the old copy in `httpdocs` still worked as before until step 4
 deleted it.
 
@@ -202,12 +205,14 @@ bash scripts/deploy.sh
 What it does (10 fail-fast steps, see the header of `scripts/deploy.sh`):
 
 1. Security layout guards: refuses to run from inside `httpdocs`, requires
-   `../httpdocs/public` as document root, warns about legacy files left in
-   `httpdocs`; pins Node.js 24 (`/opt/plesk/node/24`), re-executes as the
-   Plesk domain user — npm/prisma/next never run as root.
+   the `public/` directory (the Plesk Document Root) inside the app root,
+   warns about legacy files left in `httpdocs`; pins Node.js 24
+   (`/opt/plesk/node/24`), re-executes as the Plesk domain user —
+   npm/prisma/next never run as root.
 2. Validates `.env`: exactly one `DATABASE_URL`, **PostgreSQL only** (no
    SQLite fallback), committed schema must declare `provider = "postgresql"`;
-   locks the app tree to `chmod 700` and `.env` to `600`.
+   locks the app tree to `chmod 711` (traverse-only), `public/` to `755`,
+   and `.env` to `600`.
 3. `npm ci --include=dev`, `prisma generate` (the client is generated into
    `src/generated/prisma`, which is gitignored — every install must regenerate
    it; npm ≥ 11.5 runs the dependency install scripts approved in

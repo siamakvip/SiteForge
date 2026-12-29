@@ -1,12 +1,13 @@
 // SiteForge — Passenger/Plesk startup file (Application Startup File).
 //
-// Security layout (v0.15.1): the application root lives OUTSIDE the
-// web-served tree — /var/www/vhosts/<domain>/siteforge — while the Plesk
-// Document Root points to /var/www/vhosts/<domain>/httpdocs/public (a
-// static-only directory; it may even be empty). nginx and Passenger
-// therefore never web-serve source code, .env or .git: nginx serves only
-// what exists in the document root, and every other request is handled by
-// this process, running from the application root.
+// Security layout (v0.15.2): the application root lives outside the legacy
+// web root — /var/www/vhosts/<domain>/siteforge — while the Plesk Document
+// Root points to public/ INSIDE it (the Plesk Node.js panel requires the
+// Document Root to be inside the Application Root). The app root is mode
+// 711 — traverse-only: nginx can descend into public/ to serve static
+// files but cannot list the app root or read anything else. Source code,
+// .env and .git are therefore never web-served; every other request is
+// handled by this process, running from the application root.
 //
 // Passenger sets PORT; we honour it and fall back to 3000.
 const { createServer } = require("http");
