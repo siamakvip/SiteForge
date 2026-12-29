@@ -2,10 +2,21 @@
 # SiteForge — Plesk Git Deployment post-deployment script (production).
 #
 # ROLE
-#   Runs as a Plesk "Additional deployment action". Plesk owns ALL git
-#   operations (clone/pull/checkout). This script contains NO git commands
-#   and does not need a .git directory — it only builds and restarts the
-#   files Plesk placed into the document root.
+#   Runs as a Plesk "Additional deployment action" (or from SSH). Plesk owns
+#   ALL git operations (clone/pull/checkout). This script contains NO git
+#   commands — it only builds and restarts the files Plesk placed into the
+#   application root.
+#
+# SECURITY LAYOUT (v0.15.1)
+#   The application root lives OUTSIDE the web-served tree:
+#     app root  /var/www/vhosts/burya.ir/siteforge       (locked down, never web-served)
+#     docroot   /var/www/vhosts/burya.ir/httpdocs/public (static files only, can be empty)
+#   nginx/Passenger serve ONLY the document root; every dynamic request is
+#   handled by the Passenger app running from the application root. Source,
+#   .env, .git, prisma/ and scripts/ are unreachable by URL even if hosting
+#   settings are changed later. Step 1 enforces this: the script REFUSES to
+#   run from inside httpdocs and requires ../httpdocs/public as document
+#   root. Step 4 locks the app tree down (chmod 700) and .env (chmod 600).
 #
 # DATABASE
 #   PostgreSQL ONLY. prisma/schema.prisma (provider = "postgresql") is the
@@ -30,10 +41,12 @@
 #   uploaded data.
 #
 # STEPS (fail fast — the first failing step aborts)
-#   1/10  project directory (fixed Plesk document root)
+#   1/10  project directory + security layout guards (app root outside
+#         httpdocs, document root = ../httpdocs/public)
 #   2/10  Node.js 24 (pinned /opt/plesk/node/24/bin)
 #   3/10  execution user (burya, never root)
-#   4/10  environment validation (.env, single DATABASE_URL, PostgreSQL)
+#   4/10  environment validation (.env, single DATABASE_URL, PostgreSQL) +
+#         permissions hardening (app tree 700, .env 600)
 #   5/10  npm ci (includes devDependencies — the app builds on the server)
 #   6/10  prisma generate (PostgreSQL client)
 #   7/10  schema sync via scripts/db-sync.ts (additive-only, P2022 gate)
@@ -53,12 +66,13 @@ while [ -L "$SOURCE" ]; do
   case "$SOURCE" in /*) ;; *) SOURCE="$DIR/$SOURCE" ;; esac
 done
 APP_DIR="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
-EXPECTED_APP_DIR="/var/www/vhosts/burya.ir/httpdocs"
+EXPECTED_APP_DIR="/var/www/vhosts/burya.ir/siteforge"
 if [ "${DEPLOY_APP_DIR:-}" != "$APP_DIR" ] && [ "$APP_DIR" != "$EXPECTED_APP_DIR" ]; then
   echo "!! DEPLOYMENT FAILED — step: 1/10 project directory" >&2
-  echo "   this script lives in $APP_DIR but the Plesk document root is" >&2
-  echo "   $EXPECTED_APP_DIR. Run it from the deployed copy, or set" >&2
-  echo "   DEPLOY_APP_DIR=$APP_DIR explicitly if the path really changed." >&2
+  echo "   this script lives in $APP_DIR but the Plesk application root is" >&2
+  echo "   $EXPECTED_APP_DIR (a sibling of httpdocs — see SECURITY LAYOUT). Run" >&2
+  echo "   it from the deployed copy, or set DEPLOY_APP_DIR=$APP_DIR explicitly" >&2
+  echo "   if the path really changed." >&2
   exit 1
 fi
 cd "$APP_DIR"
@@ -79,6 +93,40 @@ ok() { echo "   ✓ $1"; }
 redact() { sed -E 's#(postgres(ql)?://)[^@[:space:]]+@#\1***@#g'; }
 
 trap 'fail "command failed (line $LINENO). Fix the cause above and re-run: bash scripts/deploy.sh"' ERR
+
+# ---- [1b/10] security layout guards (see SECURITY LAYOUT in the header) -----
+# The app root must live OUTSIDE the web-served tree and the document root
+# must be the static-only public directory next to it. These checks are cheap
+# and prevent the historical "repo cloned into httpdocs" exposure from ever
+# coming back through a config regression.
+STEP="1/10 security layout guards"
+case "$APP_DIR" in
+  */httpdocs|*/httpdocs/*)
+    fail "the application root lives inside httpdocs ($APP_DIR).
+   Source code, .env and .git must never sit in the web-served tree — that
+   layout made every file one misconfiguration away from a full source leak.
+   Move the checkout to a SIBLING of httpdocs (e.g.
+   /var/www/vhosts/<domain>/siteforge), set Plesk Document Root to
+   /httpdocs/public, and re-run. See docs/DEPLOYMENT.md → migration section." ;;
+esac
+DOCROOT="$(dirname "$APP_DIR")/httpdocs/public"
+if [ ! -d "$DOCROOT" ]; then
+  fail "document root $DOCROOT not found.
+   The web-served directory must be a static-only folder OUTSIDE the
+   application root (an empty one is fine — the app serves everything
+   dynamically). Create it and set Plesk Document Root to it:
+   Websites & Domains → Hosting Settings → Document Root."
+fi
+LEGACY=""
+[ -e "$(dirname "$APP_DIR")/httpdocs/.env" ] && LEGACY=".env"
+[ -e "$(dirname "$APP_DIR")/httpdocs/server.js" ] && LEGACY="${LEGACY:+$LEGACY, }server.js"
+[ -e "$(dirname "$APP_DIR")/httpdocs/src" ] && LEGACY="${LEGACY:+$LEGACY, }src/"
+if [ -n "$LEGACY" ]; then
+  echo "   ⚠ legacy deployment files found inside httpdocs: $LEGACY" >&2
+  echo "     remove the old copy once the new location is verified — it keeps the" >&2
+  echo "     exposure this layout is meant to eliminate." >&2
+fi
+STEP=""
 
 # ---- [2/10] Node.js 24 (pinned) ---------------------------------------------
 STEP="2/10 Node.js 24"
@@ -137,8 +185,8 @@ if [ "$(id -gn)" != "$DOMAIN_GROUP" ]; then
   echo "   note: primary group is $(id -gn), expected $DOMAIN_GROUP — continuing" >&2
 fi
 
-# ---- [4/10] environment validation (PostgreSQL only, no fallback) ------------
-STEP="4/10 environment validation"
+# ---- [4/10] environment validation + permissions hardening -----------------
+STEP="4/10 environment validation & permissions"
 ENV_FILE="$APP_DIR/.env"
 [ -f "$ENV_FILE" ] || fail ".env not found in $APP_DIR.
    Create it from .env.example (PostgreSQL DATABASE_URL + AUTH_SECRET)."
@@ -190,7 +238,17 @@ grep -Eq '^[[:space:]]*provider[[:space:]]*=[[:space:]]*"postgresql"' "$SCHEMA" 
 # Plesk Node.js panel can inject app env vars into the action's shell). All
 # prisma/seed steps MUST see exactly the validated .env value:
 export DATABASE_URL="$DBURL"
+
+# Permissions hardening (matches the SECURITY LAYOUT): the application tree
+# is never web-served — nginx only reads ../httpdocs/public and the Passenger
+# workers run as this user — so nothing outside the subscription user needs
+# any access to it. .env holds the database credentials.
+if ! chmod 700 "$APP_DIR"; then
+  fail "cannot lock down the application root ($APP_DIR) — is it owned by $DOMAIN_USER?"
+fi
+chmod 600 "$ENV_FILE"
 echo "==> [4/10] environment — .env OK (single DATABASE_URL, PostgreSQL), schema provider = postgresql"
+echo "==> [4/10] permissions — app tree 700, .env 600 (web server cannot read the source tree)"
 
 # ---- [5/10] dependencies ------------------------------------------------------
 STEP="5/10 npm ci"

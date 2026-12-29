@@ -1,9 +1,36 @@
-# Deployment — test server (Plesk + Node.js/Passenger)
+# Deployment — Plesk + Node.js/Passenger
 
-This guide sets the `dev` branch up on a Plesk test server. One external
+This guide sets the `dev` branch up on a Plesk server. One external
 service is required: a **PostgreSQL** database (Phase 0 made it the only
 provider — the schema uses real enums, jsonb columns and a migration
 history). Create it via Plesk → Databases on the same subscription.
+
+## Security layout (v0.15.1)
+
+The application root lives **outside the web-served tree**; the Document
+Root is a static-only directory that never contains source code:
+
+```
+/var/www/vhosts/<domain>/
+├── siteforge/              ← application root: repo, .env, .git, .next, storage
+│                             (deploy.sh enforces chmod 700 — only the domain user reads it)
+└── httpdocs/
+    └── public/             ← Document Root: static files only (may be empty)
+```
+
+nginx/Passenger serve ONLY the document root; every dynamic request is
+handled by the Passenger app (`server.js`) running from the application
+root. Source, `.env`, `.git`, `prisma/` and `scripts/` are unreachable by
+URL even if the hosting settings are changed back by accident.
+`scripts/deploy.sh` refuses to run from inside `httpdocs` and requires
+`../httpdocs/public` to exist — the guards make the secure layout self-
+enforcing on every deployment.
+
+> Why the document root is `httpdocs/public` and not `siteforge/public`:
+> with a static-only webroot separate from the app, the whole source tree
+> can be locked down to `chmod 700` — not even the web server user needs
+> read access to it. A webroot inside the app directory would force the
+> web server to traverse the source tree.
 
 ## 1. Get the code
 
@@ -42,24 +69,54 @@ In **Plesk → Node.js** for the subscription:
 
 | Setting | Value |
 |---|---|
-| Application Root | `siteforge` (the clone directory) |
-| **Document Root** | `siteforge/public` — never the project root |
+| Application Root | `siteforge` — a sibling of `httpdocs`, **never inside it** |
+| **Document Root** | `httpdocs/public` — static-only, never the app root |
 | Application Startup File | `server.js` |
 | Node.js version | 20+ (22 recommended) |
 | Environment | `NODE_ENV=production` |
 
 Then click **NPM install** and **Restart app** in the Plesk Node.js panel.
 
-Why Document Root must be `public`: Passenger then serves only static assets
-from `public/`; all source, `.env`, the PostgreSQL credentials and uploaded
-files (`storage/`) stay outside the webroot and are unreachable by URL. The
-app itself handles every request through `server.js`.
+Why this split: Passenger serves only what exists in the Document Root
+(`httpdocs/public`) statically and hands every other request to the app;
+all source, `.env`, the PostgreSQL credentials and uploaded files
+(`storage/`) stay outside the web-served tree and are unreachable by URL.
+The app itself handles every request through `server.js`.
 
 ## 5. Verify
 
 - App URL shows the landing page.
 - Log in with the seeded admin → `/admin/health` shows DB + storage OK.
 - Create a test user, run the wizard, build a site, open the preview link.
+
+## Migrating the production host out of httpdocs (burya.ir)
+
+The production host was originally deployed with the repo cloned INTO
+`httpdocs`. Since v0.15.1 the secure layout above is mandatory
+(`deploy.sh` enforces it). Migration, without downtime:
+
+1. **Clone to the new application root** (sibling of `httpdocs`):
+   ```bash
+   cd /var/www/vhosts/burya.ir
+   git clone -b dev https://github.com/siamakvip/SiteForge.git siteforge
+   cp httpdocs/.env siteforge/.env
+   ```
+2. **Repoint the Plesk Node.js app**: Application Root → `siteforge`,
+   Document Root → `httpdocs/public` (create the empty folder first),
+   Startup File → `server.js` (unchanged). Then click **Restart app**.
+3. **Deploy + verify**: `cd siteforge && bash scripts/deploy.sh`, then check
+   the site, admin login and one site build. `deploy.sh` locks the app tree
+   to `chmod 700` and `.env` to `600` on every run.
+4. **Clean up**: once verified, remove the old copy from `httpdocs` (keep
+   the `httpdocs/public` directory — it is the Document Root). The script
+   warns if legacy files (`.env`, `server.js`, `src/`) are still found in
+   `httpdocs`.
+5. If the Plesk Git integration is used, change its **target directory** to
+   the `siteforge` folder (an existing directory outside `httpdocs`).
+
+Rollback: revert the three Plesk Node.js fields to the previous values and
+restart — the old copy in `httpdocs` still worked as before until step 4
+deleted it.
 
 ## Migrating data from a Phase-A SQLite install
 
@@ -134,7 +191,8 @@ then restart the app in Plesk (or `touch tmp/restart.txt`).
 ## Production deploy (Plesk Git + scripts/deploy.sh)
 
 The production host uses **Plesk's Git integration**: Plesk owns all git
-operations (clone/pull into the document root) and the **Additional
+operations (clone/pull into the application root — the target directory
+must be `siteforge`, outside the web-served tree) and the **Additional
 deployment action** runs the committed script:
 
 ```bash
@@ -143,10 +201,13 @@ bash scripts/deploy.sh
 
 What it does (10 fail-fast steps, see the header of `scripts/deploy.sh`):
 
-1. Pins Node.js 24 (`/opt/plesk/node/24`) and re-executes as the Plesk
-   domain user — npm/prisma/next never run as root.
+1. Security layout guards: refuses to run from inside `httpdocs`, requires
+   `../httpdocs/public` as document root, warns about legacy files left in
+   `httpdocs`; pins Node.js 24 (`/opt/plesk/node/24`), re-executes as the
+   Plesk domain user — npm/prisma/next never run as root.
 2. Validates `.env`: exactly one `DATABASE_URL`, **PostgreSQL only** (no
-   SQLite fallback), committed schema must declare `provider = "postgresql"`.
+   SQLite fallback), committed schema must declare `provider = "postgresql"`;
+   locks the app tree to `chmod 700` and `.env` to `600`.
 3. `npm ci --include=dev`, `prisma generate` (the client is generated into
    `src/generated/prisma`, which is gitignored — every install must regenerate
    it; npm ≥ 11.5 runs the dependency install scripts approved in
