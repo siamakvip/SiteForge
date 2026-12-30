@@ -376,6 +376,10 @@ export type SweepResult = {
   domainScanned?: number;
   domainRetried?: number;
   domainFailed?: number;
+  /** Finance-job sweep extension (Financial Core). */
+  financeScanned?: number;
+  financeRetried?: number;
+  financeFailed?: number;
 };
 
 /**
@@ -449,6 +453,37 @@ export async function sweepOrphans(): Promise<SweepResult> {
         data: { status: "FAILED", resultJson: { error: "ORPHAN_SWEPT", note: "worker lost heartbeat; order state preserved for admin retry/reconcile" } },
       });
       result.domainFailed += 1;
+    }
+  }
+
+  // ---- FinanceJob orphan sweep (same stale-heartbeat rule) ----
+  // A worker killed mid-job leaves the row RUNNING forever; without this
+  // sweep the finance sweep's dedupe (QUEUED|RUNNING) would PERMANENTLY
+  // block new PAYMENT_SYNC jobs for that transaction (audit hardening).
+  const fRunning = await db.financeJob.findMany({
+    where: { status: "RUNNING" },
+    select: { id: true, attempts: true, maxAttempts: true, heartbeatAt: true, lockedAt: true, type: true },
+  });
+  result.financeScanned = fRunning.length;
+  result.financeRetried = 0;
+  result.financeFailed = 0;
+  for (const row of fRunning) {
+    if (!isStaleHeartbeat({ heartbeatAt: row.heartbeatAt, lockedAt: row.lockedAt, staleMs: queueConfig.staleMs, now })) continue;
+    if (row.attempts < row.maxAttempts) {
+      const delay = backoffMs(row.attempts, queueConfig.backoffMs);
+      await db.financeJob.update({
+        where: { id: row.id },
+        data: { status: "QUEUED", runAfter: new Date(Date.now() + delay), lockedAt: null, lockedBy: null, heartbeatAt: null },
+      });
+      result.financeRetried += 1;
+      log.warn("queue", "finance job orphan swept → retry", { jobId: row.id, type: row.type });
+    } else {
+      await db.financeJob.update({
+        where: { id: row.id },
+        data: { status: "FAILED", resultJson: { error: "ORPHAN_SWEPT", note: "worker lost heartbeat; payment/refund state preserved for admin reconcile" } },
+      });
+      result.financeFailed += 1;
+      log.error("queue", "finance job orphan swept → failed", { jobId: row.id, type: row.type });
     }
   }
 

@@ -238,10 +238,14 @@ export async function cancelOrder(orderId: string, userId: string, role: string)
   assertOrderAccess(order, { id: userId, role });
   if (!order || order.paidMinor > 0n) throw finErr.orderNotPayable();
   assertTransition("order", order.status, "CANCELLED");
-  await db.order.update({
-    where: { id: order.id },
+  // Conditional write: a settlement committing between the read above and the
+  // update must win — the cancel applies ONLY to still-unpaid orders (a
+  // paid+cancelled order would strand real money with no reconciliation flag).
+  const cancelled = await db.order.updateMany({
+    where: { id: order.id, status: "PENDING_PAYMENT", paidMinor: 0n },
     data: { status: "CANCELLED", cancelledAt: new Date() },
   });
+  if (cancelled.count === 0) throw finErr.orderNotPayable();
   await recordFinEvent({
     type: FIN_EVENT_TYPES.ORDER_CANCELLED,
     userId,

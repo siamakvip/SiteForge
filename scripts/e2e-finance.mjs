@@ -361,6 +361,40 @@ async function main() {
   const raceDetail = await A("GET", `/api/billing/v2/orders/${raceOrder.json.id}`);
   check("race order paid exactly once (500 minor)", raceDetail.json.order.paidMinor === "500", raceDetail.json.order.paidMinor);
 
+  // ---------- N. concurrent refund race (advisory lock + bound) ----------
+  const refundRaceOrder = await A("POST", "/api/billing/v2/orders", {
+    items: [{ sku: "ai-credit.small", quantity: 1 }],
+    currency: "USD",
+    idempotencyKey: `ord-${stamp}-refrace`,
+  });
+  const refundRaceCheckout = await A("POST", `/api/billing/v2/orders/${refundRaceOrder.json.id}/checkout`, { method: "provider", providerKey: "mock" });
+  const refundRaceTx = refundRaceCheckout.json.txId;
+  const refundRaceHook = await fetch(`${BASE}/api/webhooks/payments/mock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      eventId: `evt-e2e-refrace-${stamp}`,
+      type: "mock.payment",
+      outcome: "succeed",
+      txId: refundRaceTx,
+      providerRef: `mock_${refundRaceTx}`,
+      amountMinor: "500",
+      currency: "USD",
+    }),
+  });
+  const refundRaceHookJson = await refundRaceHook.json();
+  check("refund-race payment settled", refundRaceHook.status === 200 && refundRaceHookJson.handled === "settled", JSON.stringify(refundRaceHookJson));
+  const [rref1, rref2] = await Promise.all([
+    admin("POST", "/api/admin/finance/refunds", { txId: refundRaceTx, destination: "WALLET", reason: "e2e race A" }),
+    admin("POST", "/api/admin/finance/refunds", { txId: refundRaceTx, destination: "WALLET", reason: "e2e race B" }),
+  ]);
+  const refundSuccesses = [rref1, rref2].filter((r) => r.status === 200).length;
+  check("concurrent double-refund: exactly ONE succeeds", refundSuccesses === 1, `${rref1.status}/${rref2.status}`);
+  const refundRows = await pdb.refundRecord.findMany({ where: { txId: refundRaceTx, status: "SUCCEEDED" }, select: { amountMinor: true } });
+  check("refund race: exactly ONE SUCCEEDED record", refundRows.length === 1 && refundRows[0].amountMinor === 500n, JSON.stringify(refundRows.map((r) => r.amountMinor.toString())));
+  const refundRaceDetail = await A("GET", `/api/billing/v2/orders/${refundRaceOrder.json.id}`);
+  check("refund race: order refunded exactly once (500)", refundRaceDetail.json.order.refundedMinor === "500", refundRaceDetail.json.order.refundedMinor);
+
   // ---------- M. reconciliation + admin surfaces ----------
   const recon = await admin("GET", "/api/admin/finance/reconciliation");
   check("reconciliation runs", recon.status === 200 && Array.isArray(recon.json?.findings), recon.status);

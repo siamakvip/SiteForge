@@ -390,6 +390,19 @@ export async function settleTransaction(
     return { status: "needs_reconciliation", txId, reason: `order ${targetOrder.status}` };
   }
 
+  // Currency proof: a settlement in a different currency than the checkout
+  // request is a provider-side anomaly — never absorb it silently.
+  if (normalized.currency !== undefined && normalized.currency.toUpperCase() !== txRow.currency.toUpperCase()) {
+    await recordFinEvent({
+      type: FIN_EVENT_TYPES.RECON_DIFFERENCE,
+      userId: txRow.userId,
+      orderId: txRow.orderId,
+      txId,
+      detail: { reason: "currency mismatch", expected: txRow.currency, received: normalized.currency, source: normalized.source },
+    });
+    return { status: "needs_reconciliation", txId, reason: "currency mismatch" };
+  }
+
   // Amount proof: the provider must confirm what we asked for.
   if (normalized.paidAmountMinor !== undefined && normalized.paidAmountMinor !== txRow.amountMinor) {
     await recordFinEvent({
@@ -584,11 +597,47 @@ export type RefundInput = {
 };
 
 /**
+ * Serialize refund initiation per payment transaction (same advisory-lock
+ * idiom as the wallet): two concurrent admin refunds must not both pass the
+ * aggregate bound check.
+ */
+async function withRefundLock<T>(txId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`refund:${txId}`}))`;
+    return fn(tx);
+  });
+}
+
+/** Bound check INSIDE the lock: amount ≤ paid − (PENDING + SUCCEEDED refunds). */
+async function refundableAmount(
+  tx: Tx,
+  txRow: { id: string; paidMinor: bigint },
+  requested: bigint | undefined
+): Promise<bigint> {
+  const existing = await tx.refundRecord.aggregate({
+    where: { txId: txRow.id, status: { in: ["PENDING", "SUCCEEDED"] } },
+    _sum: { amountMinor: true },
+  });
+  const alreadyOut = existing._sum.amountMinor ?? 0n;
+  const amount = requested ?? txRow.paidMinor - alreadyOut;
+  if (amount <= 0n) throw finErr.invalid("AMOUNT");
+  assertRefundAllowed(txRow.paidMinor, alreadyOut, amount);
+  return amount;
+}
+
+/**
  * Admin refund initiation. Wallet destination is INSTANT (internal credit);
  * original-method refunds go to the provider and settle via webhook/sync.
- * Refunds can never exceed the paid amount (assertRefundAllowed); duplicate
- * refunds are impossible (PENDING refunds block re-initiation per provider
- * and the aggregate bound here).
+ *
+ * Safety contract (audit hardening):
+ *  - Refunds can never exceed the paid amount — the aggregate bound
+ *    (PENDING + SUCCEEDED) is re-checked INSIDE the per-tx advisory lock.
+ *  - INTENT RECORD FIRST: an ORIGINAL_METHOD refund creates its PENDING
+ *    RefundRecord BEFORE the provider network call, so a crash after the
+ *    provider accepted the refund still leaves an auditable row (and the
+ *    bound correctly counts the money that may already be on its way back).
+ *    The provider idempotency key is derived from the record id — retries of
+ *    the SAME record are deduplicated provider-side.
  */
 export async function initiateRefund(
   actor: { id: string; role: string },
@@ -599,17 +648,9 @@ export async function initiateRefund(
   if (!txRow) throw finErr.notFound("TXN");
   if (txRow.status !== "SUCCEEDED") throw finErr.conflict("TXN_NOT_SETTLED");
 
-  const existing = await db.refundRecord.aggregate({
-    where: { txId: input.txId, status: { in: ["PENDING", "SUCCEEDED"] } },
-    _sum: { amountMinor: true },
-  });
-  const alreadyOut = existing._sum.amountMinor ?? 0n;
-  const amount = input.amountMinor ?? txRow.paidMinor - alreadyOut;
-  if (amount <= 0n) throw finErr.invalid("AMOUNT");
-  assertRefundAllowed(txRow.paidMinor, alreadyOut, amount);
-
   if (input.destination === "WALLET") {
-    const refund = await db.$transaction(async (tx) => {
+    const refundId = await withRefundLock(input.txId, async (tx) => {
+      const amount = await refundableAmount(tx, txRow, input.amountMinor);
       const record = await tx.refundRecord.create({
         data: {
           txId: input.txId,
@@ -645,9 +686,9 @@ export async function initiateRefund(
       txId: input.txId,
       actorId: actor.id,
       actorRole: "ADMIN",
-      detail: { refundId: refund, destination: "WALLET", amountMinor: amount.toString(), reason: input.reason },
+      detail: { refundId, destination: "WALLET", reason: input.reason },
     });
-    return { refundId: refund, status: "SUCCEEDED" };
+    return { refundId, status: "SUCCEEDED" };
   }
 
   // Original method — provider path (adapter capability-gated).
@@ -655,40 +696,71 @@ export async function initiateRefund(
   const resolution = txRow.provider === "mock" ? resolveMockProvider() : await resolveProvider(txRow.provider);
   if (!resolution.adapter.capabilities.refund) throw finErr.providerFailed("provider does not support refunds");
 
-  const idempotencyKey = `ref_${input.txId}_${amount}_${Date.now()}`;
+  // 1. PENDING intent row (bound-checked under the lock) BEFORE any network I/O.
+  const intent = await withRefundLock(input.txId, async (tx) => {
+    const amount = await refundableAmount(tx, txRow, input.amountMinor);
+    const record = await tx.refundRecord.create({
+      data: {
+        txId: input.txId,
+        userId: txRow.userId,
+        orderId: txRow.orderId,
+        amountMinor: amount,
+        currency: txRow.currency,
+        destination: "ORIGINAL_METHOD",
+        status: "PENDING",
+        reason: input.reason?.slice(0, 500),
+      },
+      select: { id: true, amountMinor: true },
+    });
+    return { id: record.id, amount: record.amountMinor };
+  });
+
+  // 2. Provider call — idempotency key is STABLE per refund record, so a
+  //    retry of the same record can never double-refund provider-side.
   let normalized: NormalizedRefund;
   try {
     normalized = await resolution.adapter.refundPayment({
       providerPaymentRef: txRow.providerPaymentRef,
-      amountMinor: amount === txRow.paidMinor - alreadyOut ? undefined : amount,
+      amountMinor: intent.amount === txRow.paidMinor ? undefined : intent.amount,
       currency: txRow.currency,
       reason: input.reason,
-      idempotencyKey,
+      idempotencyKey: `ref_${intent.id}`,
     });
   } catch (e) {
-    throw finErr.providerFailed(e instanceof Error ? e.message.slice(0, 200) : "refund rejected");
-  }
-
-  const refund = await db.refundRecord.create({
-    data: {
-      txId: input.txId,
+    const message = e instanceof Error ? e.message.slice(0, 300) : "refund rejected";
+    // Deterministic provider rejections release the bound; the RECON event
+    // flags the ambiguity window (a timeout MAY still have succeeded).
+    await db.refundRecord.update({
+      where: { id: intent.id },
+      data: { status: "FAILED", reason: input.reason?.slice(0, 500) },
+    }).catch(() => undefined);
+    await recordFinEvent({
+      type: FIN_EVENT_TYPES.RECON_DIFFERENCE,
       userId: txRow.userId,
       orderId: txRow.orderId,
-      amountMinor: amount,
-      currency: txRow.currency,
-      destination: "ORIGINAL_METHOD",
-      status: normalized.status === "succeeded" ? "SUCCEEDED" : normalized.status === "failed" ? "FAILED" : "PENDING",
-      reason: input.reason?.slice(0, 500),
-      providerRefundRef: normalized.providerRefundRef,
-      feeMinor: normalized.feeMinor ?? 0n,
-    },
-    select: { id: true, status: true },
-  });
-  if (refund.status === "SUCCEEDED") {
-    await db.$transaction(async (tx) => {
-      await applyRefundToOrder(tx, { orderId: txRow.orderId, amountMinor: amount });
-    });
+      txId: input.txId,
+      actorId: actor.id,
+      actorRole: "ADMIN",
+      detail: { refundId: intent.id, reason: "refund provider call failed — verify provider side", error: message },
+    }).catch(() => undefined);
+    throw finErr.providerFailed(message);
   }
+
+  // 3. Settle the intent row from the provider truth.
+  const nextStatus = normalized.status === "succeeded" ? "SUCCEEDED" : normalized.status === "failed" ? "FAILED" : "PENDING";
+  await db.$transaction(async (tx) => {
+    await tx.refundRecord.update({
+      where: { id: intent.id },
+      data: {
+        status: nextStatus,
+        providerRefundRef: normalized.providerRefundRef,
+        feeMinor: normalized.feeMinor ?? 0n,
+      },
+    });
+    if (nextStatus === "SUCCEEDED") {
+      await applyRefundToOrder(tx, { orderId: txRow.orderId, amountMinor: intent.amount });
+    }
+  });
   await recordFinEvent({
     type: FIN_EVENT_TYPES.REFUND_CREATED,
     userId: txRow.userId,
@@ -697,14 +769,14 @@ export async function initiateRefund(
     actorId: actor.id,
     actorRole: "ADMIN",
     detail: {
-      refundId: refund.id,
+      refundId: intent.id,
       providerRefundRef: normalized.providerRefundRef,
-      amountMinor: amount.toString(),
-      status: refund.status,
+      amountMinor: intent.amount.toString(),
+      status: nextStatus,
       destination: "ORIGINAL_METHOD",
     },
   });
-  return { refundId: refund.id, status: refund.status };
+  return { refundId: intent.id, status: nextStatus };
 }
 
 /** Refund settlement from webhook/sync — applies to the order once. */

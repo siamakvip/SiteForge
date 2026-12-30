@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { creditTopup } from "./wallet";
 import { withWalletLock } from "./wallet";
-import { recordFinEvent } from "./events";
+import { recordFinEvent, FIN_EVENT_TYPES } from "./events";
 import { setFulfillment } from "./orders";
 import { activateSubscription } from "@/modules/billing/billing-service";
 
@@ -32,6 +32,14 @@ const handlers: Record<string, ProvisionHandler> = {
     // Top-up: credit the CASH wallet. Runs under the wallet lock (atomic
     // with the settlement transaction it is called in).
     return withWalletLock(input.userId, input.item.currency, async (wtx) => {
+      // Idempotency: a crash between crediting and marking fulfillment
+      // SUCCEEDED must not double-credit on retry — the journal reference
+      // (order id) is the receipt. One top-up item per order (phase 1).
+      const existing = await wtx.journalEntry.findFirst({
+        where: { kind: "TOPUP", referenceType: "payment", referenceId: input.orderId },
+        select: { id: true },
+      });
+      if (existing) return { entryId: existing.id, alreadyCredited: true };
       const result = await creditTopup(wtx, {
         userId: input.userId,
         currency: input.item.currency,
@@ -72,6 +80,19 @@ export async function runOrderProvisioning(orderId: string): Promise<{ ok: boole
   const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true } });
   if (!order) return { ok: false, detail: "order missing" };
   if (order.fulfillmentStatus === "SUCCEEDED") return { ok: true, detail: "already fulfilled" };
+
+  // Crash-window guard: a process killed between the last handler succeeding
+  // and setFulfillment(SUCCEEDED) leaves the order IN_PROGRESS with the work
+  // already done. The completion event is the durable receipt — never run the
+  // handlers twice for one order.
+  const completedEvent = await db.billingEvent.findFirst({
+    where: { orderId, type: FIN_EVENT_TYPES.ORDER_COMPLETED },
+    select: { id: true },
+  });
+  if (completedEvent) {
+    await setFulfillment(orderId, "SUCCEEDED", { recoveredBy: "fulfillment-crash-guard" });
+    return { ok: true, detail: "already fulfilled (recovered from completion event)" };
+  }
 
   await setFulfillment(orderId, "IN_PROGRESS");
   try {

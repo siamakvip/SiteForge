@@ -114,6 +114,37 @@ async function runFinanceSweepIfDue(): Promise<boolean> {
     }).catch(() => undefined);
   }
 
+  // Stuck fulfillment recovery: a crash between settlement commit and the
+  // provisioning handlers finishing leaves the order PAID + IN_PROGRESS with
+  // NO retry job (the retry job only exists for CAUGHT handler errors). The
+  // sweep re-drives provisioning; handlers are idempotent (journal receipt +
+  // completion-event guard), so money can never be applied twice.
+  const stuckFulfillment = await db.order
+    .findMany({
+      where: {
+        fulfillmentStatus: "IN_PROGRESS",
+        status: { in: ["PAID", "PROCESSING"] },
+        updatedAt: { lt: new Date(Date.now() - 15 * 60 * 1000) },
+      },
+      select: { id: true },
+      take: 50,
+    })
+    .catch(() => []);
+  if (stuckFulfillment.length > 0) {
+    const existingRetries = await db.financeJob.findMany({
+      where: { type: "ORDER_FULFILL_RETRY", status: { in: ["QUEUED", "RUNNING"] }, refId: { in: stuckFulfillment.map((o) => o.id) } },
+      select: { refId: true },
+    });
+    const alreadyRetrying = new Set(existingRetries.map((j) => j.refId));
+    for (const o of stuckFulfillment) {
+      if (alreadyRetrying.has(o.id)) continue;
+      log.warn("finance", "stuck IN_PROGRESS fulfillment detected — scheduling ORDER_FULFILL_RETRY", { orderId: o.id });
+      await db.financeJob
+        .create({ data: { type: "ORDER_FULFILL_RETRY", refId: o.id, payloadJson: { orderId: o.id } as never, maxAttempts: 5 } })
+        .catch(() => undefined);
+    }
+  }
+
   // Once-per-day heavy part.
   const settings = await db.setting.findUnique({ where: { id: "system" }, select: { financeSweepAt: true } }).catch(() => null);
   const last = settings?.financeSweepAt;
