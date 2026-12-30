@@ -597,7 +597,7 @@ async function main() {
     placements: string[]; audience: unknown;
     ctaEn?: string; ctaFa?: string; ctaHref?: string;
     conversionGoal: string; priority: number;
-    essential?: boolean; maxImpressions?: number | null;
+    essential?: boolean; essentialReason?: string; maxImpressions?: number | null;
   };
 
   const starterOffers: StarterOffer[] = [
@@ -684,6 +684,10 @@ async function main() {
         rules: { all: [ { cond: { field: "context.domainExpiresInDays", op: "lte", value: 30 } } ] },
       },
       essential: true,
+      // 0.18.0 Essential control: the justification is documented at seed time
+      // and audited whenever an admin touches the flag (validation.ts requires
+      // a reason for every essential=true offer).
+      essentialReason: "Domain expiry warning — a required service notice the customer needs to keep their domain online (renewal reminders bypass marketing consent by design)",
       priority: 50,
       maxImpressions: null,
       conversionGoal: "PURCHASE_DOMAIN",
@@ -728,6 +732,7 @@ async function main() {
         placements: offer.placements,
         audienceJson: asJson(offer.audience),
         essential: offer.essential ?? false,
+        essentialReason: offer.essentialReason ?? null,
         priority: offer.priority,
         maxImpressions: offer.maxImpressions ?? null,
         ctaEn: offer.ctaEn ?? null,

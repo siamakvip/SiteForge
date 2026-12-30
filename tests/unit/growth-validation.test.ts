@@ -19,13 +19,44 @@ const baseOffer = {
 };
 
 test("valid offer payload passes with normalized values", () => {
-  const r = validateOfferInput({ ...baseOffer, priority: 5, essential: true, audienceJson: { segments: ["free-users"] } });
+  const r = validateOfferInput({ ...baseOffer, priority: 5, audienceJson: { segments: ["free-users"] } });
   assert.equal(r.ok, true);
   if (r.ok) {
     assert.deepEqual(r.value.placements, baseOffer.placements);
-    assert.equal(r.value.essential, true);
     assert.deepEqual((r.value.audienceJson as { segments: string[] }).segments, ["free-users"]);
   }
+});
+
+test("essential gate (0.18.0): type-restricted + documented reason required", () => {
+  // A marketing offer can NEVER become essential — that would ride the
+  // consent/global-cap bypass (essential control).
+  const marketing = validateOfferInput({ ...baseOffer, essential: true });
+  assert.equal(marketing.ok, false, "UPGRADE + essential=true must be rejected");
+  if (!marketing.ok) {
+    assert.ok(marketing.errors.essential, "type-gate error present");
+    assert.ok(marketing.errors.essentialReason, "reason required");
+  }
+  // The allowed essential type still needs a documented justification.
+  const noReason = validateOfferInput({
+    ...baseOffer,
+    type: "RENEWAL_REMINDER",
+    essential: true,
+  });
+  assert.equal(noReason.ok, false, "essential=true without reason must be rejected");
+  const okEssential = validateOfferInput({
+    ...baseOffer,
+    type: "RENEWAL_REMINDER",
+    essential: true,
+    essentialReason: "Domain expiry warning — required service notice",
+  });
+  assert.equal(okEssential.ok, true, "RENEWAL_REMINDER + reason passes");
+  if (okEssential.ok) {
+    assert.equal(okEssential.value.essential, true);
+    assert.equal(okEssential.value.essentialReason, "Domain expiry warning — required service notice");
+  }
+  // Turning essential OFF never requires a reason.
+  const off = validateOfferInput({ ...baseOffer, type: "RENEWAL_REMINDER", essential: false });
+  assert.equal(off.ok, true);
 });
 
 test("invalid offers are rejected with per-field errors", () => {

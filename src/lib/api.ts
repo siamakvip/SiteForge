@@ -183,6 +183,14 @@ const STATUS_BY_ERROR: Record<string, number> = {
   GROWTH_OFFER_HAS_EVENTS: 409,
   GROWTH_OFFER_ARCHIVED_CONFLICT: 409,
   GROWTH_RATE_LIMITED: 429,
+  // Growth promotions (0.18.0) — order-creation rejections carry the reason
+  // in `detail` (code_not_found / min_subtotal / cap_total / …).
+  GROWTH_PROMO_INVALID: 400,
+  GROWTH_PROMO_CODE_INVALID: 400,
+  GROWTH_PROMO_NOT_FOUND: 404,
+  GROWTH_PROMO_SLUG_TAKEN: 409,
+  GROWTH_PROMO_HAS_REDEMPTIONS: 409,
+  GROWTH_PROMO_ARCHIVED_CONFLICT: 409,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */

@@ -12,6 +12,14 @@ export const OFFER_TYPES = [
   "TRIAL", "FEATURE_DISCOVERY", "RETENTION", "RENEWAL_REMINDER", "USAGE_UPGRADE",
 ] as const;
 
+/**
+ * Offer types that may be flagged ESSENTIAL (0.18.0 control). Essential
+ * offers bypass marketing consent AND the global daily cap — that bypass is
+ * exactly the marketing-bypass hole the Essential control closes: only
+ * genuinely-necessary product notices (renewal/expiry reminders) qualify.
+ */
+export const ESSENTIAL_TYPES: readonly string[] = ["RENEWAL_REMINDER"];
+
 export const OFFER_STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"] as const;
 
 export const CONVERSION_GOALS = [
@@ -199,6 +207,26 @@ export function validateOfferInput(
   if (raw.essential !== undefined) {
     if (typeof raw.essential !== "boolean") errors.essential = "must be a boolean";
     else value.essential = raw.essential;
+  }
+  if (raw.essentialReason !== undefined) {
+    const reason = optionalTrimmed(raw.essentialReason, 500);
+    if (reason === null && raw.essentialReason !== null) errors.essentialReason = "must be a non-empty string or null";
+    else value.essentialReason = reason;
+  }
+  // Essential control (0.18.0): turning essential ON requires BOTH an
+  // allowed offer type and a documented, audited justification. Marketing
+  // offers can never ride the essential bypass.
+  if ((value.essential as boolean | undefined) === true) {
+    const type = (value.type as string | undefined) ?? (partial ? undefined : undefined);
+    if (type && !ESSENTIAL_TYPES.includes(type)) {
+      errors.essential = `essential is reserved for ${ESSENTIAL_TYPES.join("|")} offers (marketing offers must never bypass consent/caps)`;
+    }
+    const reason = (value.essentialReason as string | undefined) ?? optionalTrimmed(raw.essentialReason, 500);
+    if (!reason) {
+      errors.essentialReason = "required when essential=true (documented justification, audited)";
+    } else if (value.essentialReason === undefined) {
+      value.essentialReason = reason;
+    }
   }
   if (raw.startAt !== undefined) {
     const d = optionalDate(raw.startAt);

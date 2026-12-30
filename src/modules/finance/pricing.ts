@@ -67,6 +67,64 @@ export function computeTotals(lines: ComputedLine[]): ComputedTotals {
   return { subtotalMinor: subtotal, discountMinor: discount, taxMinor: tax, totalMinor: total };
 }
 
+// ---- Promotion discount allocation (0.18.0 — Finance owns discount math) ----
+//
+// Growth decides WHICH promotion applies (eligibility, scopes, caps — see
+// growth/promotions.ts); Finance decides HOW MUCH money comes off and
+// snapshots it on the order/invoice. Pure BigInt math, half-up rounding,
+// per-line bound: a line can never be discounted below zero.
+
+export type DiscountSpec =
+  | { type: "percent"; percentBps: number }
+  | { type: "fixed"; amountMinor: bigint };
+
+/**
+ * Allocate a promotion across order lines (pure).
+ *
+ * @param lines order lines in snapshot order (gross = unit × qty).
+ * @param eligibleSkus null = every line is eligible; otherwise only lines
+ *        whose SKU is listed participate (product-scope promotions).
+ * @returns one discountMinor per input line (same order), each ≥ 0 and ≤ the
+ *          line's gross. percent: floor per line (bps of the line gross).
+ *          fixed: spread left→right, capped per line, remainder stays with
+ *          the last eligible line; never exceeds the eligible gross total.
+ * @throws FIN_DISCOUNT_INVALID when the fixed amount exceeds the eligible
+ *          subtotal (caller refuses the order — Growth's min-subtotal check
+ *          should have caught this; the guard is defense in depth).
+ */
+export function allocateLineDiscount(
+  lines: Array<{ sku: string; grossMinor: bigint }>,
+  spec: DiscountSpec,
+  eligibleSkus: string[] | null
+): bigint[] {
+  const eligibleIdx = lines.map((l, i) => (eligibleSkus === null || eligibleSkus.includes(l.sku) ? i : -1)).filter((i) => i >= 0);
+  const result = lines.map(() => 0n);
+
+  if (spec.type === "percent") {
+    if (!Number.isInteger(spec.percentBps) || spec.percentBps < 0 || spec.percentBps > 10_000) {
+      throw new Error("FIN_DISCOUNT_INVALID");
+    }
+    for (const i of eligibleIdx) {
+      const gross = lines[i].grossMinor;
+      if (gross <= 0n) continue;
+      result[i] = (gross * BigInt(spec.percentBps)) / 10_000n;
+    }
+    return result;
+  }
+
+  // fixed — spread across eligible lines, per-line cap at the line gross.
+  const eligibleTotal = eligibleIdx.reduce((s, i) => s + lines[i].grossMinor, 0n);
+  if (spec.amountMinor < 0n || spec.amountMinor > eligibleTotal) throw new Error("FIN_DISCOUNT_INVALID");
+  let remaining = spec.amountMinor;
+  for (const i of eligibleIdx) {
+    if (remaining <= 0n) break;
+    const take = remaining > lines[i].grossMinor ? lines[i].grossMinor : remaining;
+    result[i] = take;
+    remaining -= take;
+  }
+  return result;
+}
+
 // ---- Tax policy placeholder (Phase 3 replaces the resolver) ----------------
 //
 // Default: NO tax is invented. A seller in a jurisdiction with VAT/GST/Sales

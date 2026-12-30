@@ -23,6 +23,14 @@ export async function POST(req: NextRequest) {
   if (!items || items.length === 0) {
     return bad("items (at least one {sku}) are required.", 400, "FIN_ITEMS_INVALID");
   }
+  // Optional growth attribution + discount code. The client sends ONLY the
+  // code string (never amounts) — the server resolves eligibility, computes
+  // the discount and snapshots it (GROWTH-FINANCE-INTEGRATION.md).
+  const growthEventId =
+    typeof body?.growthEventId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.growthEventId)
+      ? body.growthEventId
+      : undefined;
+  const discountCode = typeof body?.discountCode === "string" && body.discountCode.trim() !== "" ? body.discountCode : undefined;
 
   try {
     const order = await createOrder({
@@ -36,8 +44,15 @@ export async function POST(req: NextRequest) {
       idempotencyKey: typeof body?.idempotencyKey === "string" ? body.idempotencyKey : undefined,
       relatedType: body?.relatedType === "site" || body?.relatedType === "domain" || body?.relatedType === "subscription" ? body.relatedType : undefined,
       relatedId: typeof body?.relatedId === "string" ? body.relatedId : undefined,
+      growthEventId,
+      discountCode,
     });
-    return ok({ id: order.id, orderNumber: order.orderNumber });
+    return ok({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      ...(order.attribution ? { attribution: order.attribution } : {}),
+      ...(order.discount ? { discount: order.discount } : {}),
+    });
   } catch (e) {
     return errorResponse(e);
   }

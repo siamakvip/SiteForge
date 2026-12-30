@@ -75,6 +75,8 @@ type OfferRow = {
   repurchasable: boolean; placements: string[];
   audienceJson: { segments?: string[]; rules?: unknown } | null;
   exclusionJson: unknown; priority: number; essential: boolean;
+  essentialReason: string | null;
+  ruleValid: boolean; ruleError: string | null;
   startAt: string | null; endAt: string | null; maxImpressions: number | null;
   frequencyJson: Record<string, number> | null;
   ctaEn: string | null; ctaFa: string | null; ctaHref: string | null;
@@ -103,9 +105,9 @@ type AnalyticsData = {
 
 // ─── root panel ──────────────────────────────────────────────────────────────
 
-type Tab = "overview" | "offers" | "segments" | "campaigns" | "analytics" | "placements" | "settings";
+type Tab = "overview" | "offers" | "segments" | "campaigns" | "promotions" | "essential" | "analytics" | "placements" | "settings";
 
-const TABS: Tab[] = ["overview", "offers", "segments", "campaigns", "analytics", "placements", "settings"];
+const TABS: Tab[] = ["overview", "offers", "segments", "campaigns", "promotions", "essential", "analytics", "placements", "settings"];
 
 export function AdminGrowthPanel() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -156,6 +158,8 @@ export function AdminGrowthPanel() {
       {tab === "offers" && <OffersTab placements={placements} reloadKey={reloadKey} onSaved={() => setReloadKey((k) => k + 1)} />}
       {tab === "segments" && <SegmentsTab reloadKey={reloadKey} onSaved={() => setReloadKey((k) => k + 1)} />}
       {tab === "campaigns" && <CampaignsTab reloadKey={reloadKey} onSaved={() => setReloadKey((k) => k + 1)} />}
+      {tab === "promotions" && <PromotionsTab reloadKey={reloadKey} onSaved={() => setReloadKey((k) => k + 1)} />}
+      {tab === "essential" && <EssentialTab reloadKey={reloadKey} />}
       {tab === "analytics" && <AnalyticsTab reloadKey={reloadKey} />}
       {tab === "placements" && <PlacementsTab placements={placements} />}
       {tab === "settings" && <SettingsTab />}
@@ -240,7 +244,7 @@ type OfferForm = {
   titleEn: string; titleFa: string; descEn: string; descFa: string;
   internalNote: string; icon: string;
   productKind: string; productSku: string; productRef: string;
-  repurchasable: boolean; essential: boolean;
+  repurchasable: boolean; essential: boolean; essentialReason: string;
   placements: string[];
   audienceSegments: string[];
   audienceRules: string; exclusionRules: string;
@@ -257,7 +261,7 @@ const emptyOffer: OfferForm = {
   titleEn: "", titleFa: "", descEn: "", descFa: "",
   internalNote: "", icon: "sparkles",
   productKind: "none", productSku: "", productRef: "",
-  repurchasable: false, essential: false,
+  repurchasable: false, essential: false, essentialReason: "",
   placements: ["dashboard"],
   audienceSegments: [], audienceRules: "", exclusionRules: "",
   priority: 0, startAt: "", endAt: "",
@@ -279,6 +283,7 @@ function offerToForm(o: OfferRow, segments: SegmentRow[]): OfferForm {
     internalNote: o.internalNote ?? "", icon: o.icon ?? "",
     productKind: o.productKind, productSku: o.productSku ?? "", productRef: o.productRef ?? "",
     repurchasable: o.repurchasable, essential: o.essential,
+    essentialReason: o.essentialReason ?? "",
     placements: o.placements,
     audienceSegments: (o.audienceJson?.segments ?? []).filter((s) => known.has(s)),
     audienceRules: o.audienceJson?.rules ? JSON.stringify(o.audienceJson.rules, null, 2) : "",
@@ -324,6 +329,7 @@ function formToPayload(f: OfferForm): Record<string, unknown> {
     productSku: f.productSku.trim() || null,
     productRef: f.productRef.trim() || null,
     repurchasable: f.repurchasable, essential: f.essential,
+    essentialReason: f.essential === true && f.essentialReason.trim() !== "" ? f.essentialReason.trim() : null,
     placements: f.placements,
     audienceJson: Object.keys(audience).length > 0 ? audience : null,
     exclusionJson: f.exclusionRules.trim() ? safeJson(f.exclusionRules, "INVALID_JSON_MARKER") : null,
@@ -497,16 +503,29 @@ function OffersTab({ placements, reloadKey, onSaved }: { placements: PlacementIn
               </select>
             </Field>
           </div>
-          <div className="mt-3 flex gap-6 text-xs text-slate-300">
+          <div className="mt-3 flex flex-wrap gap-6 text-xs text-slate-300">
             <label className="inline-flex items-center gap-2">
               <input type="checkbox" checked={form.repurchasable} onChange={(e) => set({ repurchasable: e.target.checked })} />
               Repurchasable (offer even when already owned)
             </label>
             <label className="inline-flex items-center gap-2">
               <input type="checkbox" checked={form.essential} onChange={(e) => set({ essential: e.target.checked })} />
-              Essential (bypasses marketing consent + global cap)
+              Essential (bypasses marketing consent + global cap — RENEWAL_REMINDER only, reason required, audited)
             </label>
           </div>
+          {form.essential ? (
+            <div className="mt-2">
+              <Field label="Essential justification (audited, required)">
+                <textarea
+                  className={inputCls}
+                  rows={2}
+                  value={form.essentialReason}
+                  onChange={(e) => set({ essentialReason: e.target.value })}
+                  placeholder="Why must this notice bypass marketing consent? e.g. domain expiry warning"
+                />
+              </Field>
+            </div>
+          ) : null}
 
           <div className="mt-4">
             <p className={labelCls}>Placements (at least one)</p>
@@ -661,6 +680,11 @@ function OffersTab({ placements, reloadKey, onSaved }: { placements: PlacementIn
                       {o.essential ? "essential " : ""}
                       {o.repurchasable ? "repurch " : ""}
                       {o.campaignSlug ? `camp:${o.campaignSlug}` : ""}
+                      {o.ruleValid === false ? (
+                        <span className="ml-1 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-300" title={o.ruleError ?? "invalid rule JSON"}>
+                          rule-error
+                        </span>
+                      ) : null}
                     </td>
                     <td className={cn(tdCls, "text-xs")}>
                       {o.metrics.served ?? 0} / {o.metrics.impression ?? 0} / {ctr === null ? "—" : `${Math.round(ctr * 100)}%`}
@@ -1197,11 +1221,382 @@ function SettingsTab() {
         <li>Default essential frequency (renewal reminders) — 2/day, 14/week, 20h cooldown, 3-day dismiss.</li>
         <li>Impression counting — a card counts when ≥50% visible for ≥800ms; double posts are deduplicated server-side.</li>
         <li>Marketing consent — offers respect the customer opt-out flag; essential product notices do not.</li>
-        <li>Discounts — phase 2 (promotion engine); offers only store a validated discount shape, never applied at serve time.</li>
+        <li>Attribution window — a clicked offer stays claimable for <b>72h</b> (Setting.growthAttributionWindowHours); conversion finalizes only on a fully paid order; full refunds revert it. Recovery: <code>POST /api/admin/growth/attributions/reclaim</code>.</li>
+        <li>Discounts — the promotion engine (Promotions tab) applies codes at order time server-side; amounts snapshot on the Finance order/invoice. One discount per order.</li>
       </ul>
       <p className="text-xs text-slate-500">
         Every admin mutation here lands in the Growth audit trail (actor, action, target).
       </p>
+    </div>
+  );
+}
+
+// ─── promotions (0.18.0) ─────────────────────────────────────────────────────
+
+const PROMO_STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"];
+
+type PromotionRow = {
+  id: string; slug: string; nameEn: string; nameFa: string; status: string;
+  offerId: string | null; discountType: string; percentBps: number | null;
+  amountMinor: string | null; currency: string | null; minOrderSubtotalMinor: string | null;
+  appliesTo: string; productSkus: string[]; category: string | null;
+  customerScope: string; customerUserIds: string[]; segmentSlug: string | null;
+  startsAt: string | null; endsAt: string | null;
+  maxRedemptions: number | null; maxRedemptionsPerCustomer: number | null;
+  codeMode: string; code: string | null; combinable: boolean;
+  redemptions: number;
+};
+
+type PromotionForm = {
+  id?: string;
+  slug: string; nameEn: string; nameFa: string; status: string;
+  discountType: string; percentBps: string; amountMinor: string; currency: string;
+  minOrderSubtotalMinor: string;
+  appliesTo: string; productSkus: string; category: string;
+  customerScope: string; customerUserIds: string; segmentSlug: string;
+  startsAt: string; endsAt: string;
+  maxRedemptions: string; maxRedemptionsPerCustomer: string;
+  codeMode: string; code: string;
+};
+
+const emptyPromotion: PromotionForm = {
+  slug: "", nameEn: "", nameFa: "", status: "DRAFT",
+  discountType: "percent", percentBps: "", amountMinor: "", currency: "USD",
+  minOrderSubtotalMinor: "",
+  appliesTo: "all", productSkus: "", category: "",
+  customerScope: "all", customerUserIds: "", segmentSlug: "",
+  startsAt: "", endsAt: "",
+  maxRedemptions: "", maxRedemptionsPerCustomer: "",
+  codeMode: "public", code: "",
+};
+
+function promoToForm(p: PromotionRow): PromotionForm {
+  return {
+    id: p.id, slug: p.slug, nameEn: p.nameEn, nameFa: p.nameFa, status: p.status,
+    discountType: p.discountType, percentBps: p.percentBps === null ? "" : String(p.percentBps),
+    amountMinor: p.amountMinor ?? "", currency: p.currency ?? "USD",
+    minOrderSubtotalMinor: p.minOrderSubtotalMinor ?? "",
+    appliesTo: p.appliesTo, productSkus: p.productSkus.join(", "), category: p.category ?? "",
+    customerScope: p.customerScope, customerUserIds: p.customerUserIds.join(", "), segmentSlug: p.segmentSlug ?? "",
+    startsAt: p.startsAt ? p.startsAt.slice(0, 16) : "", endsAt: p.endsAt ? p.endsAt.slice(0, 16) : "",
+    maxRedemptions: p.maxRedemptions === null ? "" : String(p.maxRedemptions),
+    maxRedemptionsPerCustomer: p.maxRedemptionsPerCustomer === null ? "" : String(p.maxRedemptionsPerCustomer),
+    codeMode: p.codeMode, code: p.code ?? "",
+  };
+}
+
+function promoToPayload(f: PromotionForm): Record<string, unknown> {
+  const optInt = (v: string) => (v.trim() === "" ? null : Number(v));
+  const dateOrNull = (v: string) => (v.trim() === "" ? null : new Date(v).toISOString());
+  return {
+    slug: f.slug.trim(), nameEn: f.nameEn.trim(), nameFa: f.nameFa.trim(), status: f.status,
+    discountType: f.discountType,
+    percentBps: f.discountType === "percent" ? optInt(f.percentBps) : null,
+    amountMinor: f.discountType === "fixed" && f.amountMinor.trim() !== "" ? f.amountMinor.trim() : null,
+    currency: f.discountType === "fixed" ? f.currency.trim().toUpperCase() : null,
+    minOrderSubtotalMinor: f.minOrderSubtotalMinor.trim() !== "" ? f.minOrderSubtotalMinor.trim() : null,
+    appliesTo: f.appliesTo,
+    productSkus: f.appliesTo === "products" ? f.productSkus.split(",").map((s) => s.trim()).filter(Boolean) : [],
+    category: f.appliesTo === "category" ? f.category.trim() || null : null,
+    customerScope: f.customerScope,
+    customerUserIds: f.customerScope !== "all" ? f.customerUserIds.split(",").map((s) => s.trim()).filter(Boolean) : [],
+    segmentSlug: f.customerScope === "segment" ? f.segmentSlug.trim() || null : null,
+    startsAt: dateOrNull(f.startsAt), endsAt: dateOrNull(f.endsAt),
+    maxRedemptions: optInt(f.maxRedemptions), maxRedemptionsPerCustomer: optInt(f.maxRedemptionsPerCustomer),
+    codeMode: f.codeMode,
+    code: f.code.trim() !== "" ? f.code.trim() : null,
+  };
+}
+
+function PromotionsTab({ reloadKey, onSaved }: { reloadKey: number; onSaved: () => void }) {
+  const [rows, setRows] = useState<PromotionRow[] | null>(null);
+  const [form, setForm] = useState<PromotionForm | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    return api("GET", "/api/admin/growth/promotions");
+  }, []);
+
+  useEffect(() => {
+    load().then((r) => setRows(r.status === 200 && Array.isArray(r.json?.promotions) ? r.json.promotions : []));
+  }, [load, reloadKey]);
+
+  const save = async () => {
+    if (!form) return;
+    setBusy(true); setErrors({}); setMessage("");
+    const payload = promoToPayload(form);
+    const res = form.id
+      ? await api("PATCH", `/api/admin/growth/promotions/${form.id}`, payload)
+      : await api("POST", "/api/admin/growth/promotions", payload);
+    setBusy(false);
+    if (res.status === 200 || res.status === 201) {
+      setForm(null);
+      setMessage(form.id ? "Promotion updated." : "Promotion created (DRAFT until you activate it).");
+      onSaved();
+      const fresh = await load();
+      if (fresh.status === 200) setRows(fresh.json?.promotions ?? []);
+    } else {
+      if (res.json?.fieldErrors) setErrors(res.json.fieldErrors);
+      else setMessage(res.json?.error ?? res.json?.code ?? "Save failed.");
+    }
+  };
+
+  const quickStatus = async (p: PromotionRow, status: string) => {
+    setBusy(true);
+    const res = await api("PATCH", `/api/admin/growth/promotions/${p.id}`, { status });
+    setBusy(false);
+    if (res.status === 200) {
+      const fresh = await load();
+      if (fresh.status === 200) setRows(fresh.json?.promotions ?? []);
+    } else {
+      setMessage(res.json?.error ?? res.json?.code ?? "Status change failed.");
+    }
+  };
+
+  const remove = async (p: PromotionRow) => {
+    setBusy(true);
+    const res = await api("DELETE", `/api/admin/growth/promotions/${p.id}`);
+    setBusy(false);
+    if (res.status === 200) {
+      const fresh = await load();
+      if (fresh.status === 200) setRows(fresh.json?.promotions ?? []);
+      setMessage("Promotion deleted.");
+    } else {
+      setMessage(res.json?.error ?? res.json?.code ?? "Delete failed (promotions with redemptions are archived instead).");
+    }
+  };
+
+  const f = form;
+  const set = (patch: Partial<PromotionForm>) => setForm({ ...(f as PromotionForm), ...patch });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Promotions</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Discount codes & eligibility. Money math and order/invoice snapshots stay in Finance — one discount per order, caps hold under concurrency.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {message ? <span className="text-xs text-slate-400">{message}</span> : null}
+          <button type="button" className="btn-grad inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-white" onClick={() => { setForm({ ...emptyPromotion }); setErrors({}); }}>
+            <Plus className="h-3.5 w-3.5" /> New promotion
+          </button>
+        </div>
+      </div>
+
+      {f ? (
+        <div className={cardCls}>
+          <ErrorList errors={errors} />
+          <div className="grid gap-3 md:grid-cols-4">
+            <Field label="Slug"><input className={inputCls} value={f.slug} onChange={(e) => set({ slug: e.target.value })} placeholder="welcome-10" /></Field>
+            <Field label="Name (EN)"><input className={inputCls} value={f.nameEn} onChange={(e) => set({ nameEn: e.target.value })} /></Field>
+            <Field label="Name (FA)"><input className={inputCls} value={f.nameFa} onChange={(e) => set({ nameFa: e.target.value })} dir="rtl" /></Field>
+            <Field label="Status">
+              <select className={inputCls} value={f.status} onChange={(e) => set({ status: e.target.value })}>
+                {PROMO_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="Discount type">
+              <select className={inputCls} value={f.discountType} onChange={(e) => set({ discountType: e.target.value })}>
+                <option value="percent">percent</option>
+                <option value="fixed">fixed amount</option>
+              </select>
+            </Field>
+            {f.discountType === "percent" ? (
+              <Field label="Percent (basis points — 1500 = 15%)"><input type="number" className={inputCls} value={f.percentBps} onChange={(e) => set({ percentBps: e.target.value })} placeholder="1500" /></Field>
+            ) : (
+              <>
+                <Field label="Fixed amount (minor units)"><input type="number" className={inputCls} value={f.amountMinor} onChange={(e) => set({ amountMinor: e.target.value })} placeholder="500" /></Field>
+                <Field label="Currency"><input className={inputCls} value={f.currency} onChange={(e) => set({ currency: e.target.value })} placeholder="USD" /></Field>
+              </>
+            )}
+            <Field label="Min order subtotal (minor, optional)"><input type="number" className={inputCls} value={f.minOrderSubtotalMinor} onChange={(e) => set({ minOrderSubtotalMinor: e.target.value })} placeholder="—" /></Field>
+            <Field label="Applies to">
+              <select className={inputCls} value={f.appliesTo} onChange={(e) => set({ appliesTo: e.target.value })}>
+                <option value="all">all products</option>
+                <option value="products">specific SKUs</option>
+                <option value="category">category</option>
+              </select>
+            </Field>
+            {f.appliesTo === "products" ? <Field label="SKUs (comma-separated)"><input className={inputCls} value={f.productSkus} onChange={(e) => set({ productSkus: e.target.value })} placeholder="ai-credit.small, ssl.tls" /></Field> : null}
+            {f.appliesTo === "category" ? <Field label="Category"><input className={inputCls} value={f.category} onChange={(e) => set({ category: e.target.value })} placeholder="ai-credit" /></Field> : null}
+            <Field label="Customer scope">
+              <select className={inputCls} value={f.customerScope} onChange={(e) => set({ customerScope: e.target.value })}>
+                <option value="all">everyone</option>
+                <option value="customers">user-id allow-list</option>
+                <option value="segment">segment</option>
+              </select>
+            </Field>
+            {f.customerScope === "customers" ? <Field label="User ids (comma-separated)"><input className={inputCls} value={f.customerUserIds} onChange={(e) => set({ customerUserIds: e.target.value })} /></Field> : null}
+            {f.customerScope === "segment" ? <Field label="Segment slug"><input className={inputCls} value={f.segmentSlug} onChange={(e) => set({ segmentSlug: e.target.value })} placeholder="free-users" /></Field> : null}
+            <Field label="Starts at (optional)"><input type="datetime-local" className={inputCls} value={f.startsAt} onChange={(e) => set({ startsAt: e.target.value })} /></Field>
+            <Field label="Ends at (optional)"><input type="datetime-local" className={inputCls} value={f.endsAt} onChange={(e) => set({ endsAt: e.target.value })} /></Field>
+            <Field label="Max total redemptions"><input type="number" className={inputCls} value={f.maxRedemptions} onChange={(e) => set({ maxRedemptions: e.target.value })} placeholder="unlimited" /></Field>
+            <Field label="Max per customer"><input type="number" className={inputCls} value={f.maxRedemptionsPerCustomer} onChange={(e) => set({ maxRedemptionsPerCustomer: e.target.value })} placeholder="unlimited" /></Field>
+            <Field label="Code mode">
+              <select className={inputCls} value={f.codeMode} onChange={(e) => set({ codeMode: e.target.value })}>
+                <option value="public">public code</option>
+                <option value="single">dedicated (bound to the customer list)</option>
+              </select>
+            </Field>
+            <Field label="Code (stored uppercase, unique)"><input className={inputCls} value={f.code} onChange={(e) => set({ code: e.target.value })} placeholder="WELCOME10" /></Field>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button type="button" disabled={busy} className="btn-grad inline-flex h-8 items-center rounded-lg px-4 text-xs font-semibold text-white disabled:opacity-50" onClick={() => void save()}>
+              {busy ? "Saving…" : f.id ? "Save changes" : "Create promotion"}
+            </button>
+            <button type="button" className="text-xs text-slate-400 hover:text-white" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
+
+      {rows === null ? (
+        <p className="text-sm text-slate-400">Loading…</p>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-slate-500">No promotions yet.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-line">
+          <table className="w-full min-w-[860px]">
+            <thead>
+              <tr>
+                <th className={thCls}>Slug / Code</th>
+                <th className={thCls}>Discount</th>
+                <th className={thCls}>Scope</th>
+                <th className={thCls}>Caps</th>
+                <th className={thCls}>Redemptions</th>
+                <th className={thCls}>Status</th>
+                <th className={thCls}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={p.id}>
+                  <td className={cn(tdCls, "font-mono text-xs text-white")}>
+                    {p.slug}
+                    {p.code ? <span className="ml-1 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-300">{p.codeMode === "single" ? "single" : "code"}: {p.code}</span> : null}
+                  </td>
+                  <td className={cn(tdCls, "text-xs")}>
+                    {p.discountType === "percent" ? `${(p.percentBps ?? 0) / 100}%` : `${p.amountMinor ?? "0"} ${p.currency ?? ""}`}
+                    {p.minOrderSubtotalMinor ? <span className="text-slate-500"> · min {p.minOrderSubtotalMinor}</span> : null}
+                  </td>
+                  <td className={cn(tdCls, "text-xs")}>
+                    {p.appliesTo === "all" ? "all products" : p.appliesTo === "products" ? (p.productSkus.join(", ") || "no SKUs") : `category ${p.category}`}
+                    <span className="text-slate-500"> · {p.customerScope === "all" ? "everyone" : p.customerScope === "customers" ? `${p.customerUserIds.length} user(s)` : `segment ${p.segmentSlug}`}</span>
+                  </td>
+                  <td className={cn(tdCls, "text-xs")}>
+                    {p.maxRedemptions === null ? "∞" : p.maxRedemptions} total · {p.maxRedemptionsPerCustomer === null ? "∞" : p.maxRedemptionsPerCustomer} / customer
+                  </td>
+                  <td className={tdCls}>{p.redemptions}</td>
+                  <td className={tdCls}>
+                    <span className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                      p.status === "ACTIVE" ? "bg-emerald-500/15 text-emerald-300"
+                        : p.status === "PAUSED" ? "bg-amber-500/15 text-amber-300"
+                        : p.status === "ARCHIVED" ? "bg-slate-500/15 text-slate-400"
+                        : "bg-white/[0.06] text-slate-300"
+                    )}>
+                      {p.status}
+                    </span>
+                  </td>
+                  <td className={tdCls}>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <button type="button" className="text-indigo-300 hover:text-indigo-200" onClick={() => { setForm(promoToForm(p)); setErrors({}); }}>Edit</button>
+                      {p.status === "ACTIVE" ? (
+                        <button type="button" className="text-amber-300 hover:text-amber-200" onClick={() => void quickStatus(p, "PAUSED")}>Pause</button>
+                      ) : p.status !== "ARCHIVED" ? (
+                        <button type="button" className="text-emerald-300 hover:text-emerald-200" onClick={() => void quickStatus(p, "ACTIVE")}>Activate</button>
+                      ) : null}
+                      {p.status !== "ARCHIVED" ? (
+                        <button type="button" className="text-slate-400 hover:text-white" onClick={() => void quickStatus(p, "ARCHIVED")}>Archive</button>
+                      ) : null}
+                      {p.redemptions === 0 ? (
+                        <button type="button" className="text-red-300 hover:text-red-200" onClick={() => void remove(p)}>Delete</button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── essential offers oversight (0.18.0) ─────────────────────────────────────
+
+type EssentialData = {
+  windowDays: number;
+  totalServed7: number;
+  offers: Array<{
+    id: string; slug: string; type: string; status: string;
+    essentialReason: string | null; priority: number;
+    served7: number; sharePct: number;
+  }>;
+};
+
+function EssentialTab({ reloadKey }: { reloadKey: number }) {
+  const [data, setData] = useState<EssentialData | null>(null);
+
+  useEffect(() => {
+    api("GET", "/api/admin/growth/essential").then((r) => {
+      if (r.status === 200) setData(r.json as EssentialData);
+    });
+  }, [reloadKey]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-sm font-semibold text-white">Essential offers</h2>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Essential notices bypass marketing consent AND the global daily cap, so their footprint is controlled and audited:
+          only RENEWAL_REMINDER offers may be essential, each carries a documented justification, and every flag change is
+          written to the GrowthAudit trail. Disable unnecessary ones from the Offers tab.
+        </p>
+      </div>
+      {data === null ? (
+        <p className="text-sm text-slate-400">Loading…</p>
+      ) : data.offers.length === 0 ? (
+        <p className="text-sm text-slate-500">No essential offers.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-line">
+          <table className="w-full min-w-[760px]">
+            <thead>
+              <tr>
+                <th className={thCls}>Slug</th>
+                <th className={thCls}>Status</th>
+                <th className={thCls}>Reason (documented)</th>
+                <th className={thCls}>Served ({data.windowDays}d)</th>
+                <th className={thCls}>Share of all serves</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.offers.map((o) => (
+                <tr key={o.id}>
+                  <td className={cn(tdCls, "font-mono text-xs text-white")}>{o.slug}</td>
+                  <td className={tdCls}>
+                    <span className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                      o.status === "ACTIVE" ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.06] text-slate-300"
+                    )}>{o.status}</span>
+                  </td>
+                  <td className={cn(tdCls, "max-w-[380px] text-xs text-slate-400")}>{o.essentialReason ?? <span className="text-amber-300">⚠ not documented yet (required on next edit)</span>}</td>
+                  <td className={tdCls}>{o.served7}</td>
+                  <td className={tdCls}>{o.sharePct}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-line/60 px-3 py-2 text-[11px] text-slate-500">
+            Total serves across ALL offers in the window: {data.totalServed7}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

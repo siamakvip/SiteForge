@@ -6,9 +6,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Globe, Search, Sparkles, ExternalLink } from "lucide-react";
 import { makeT } from "@/i18n/client";
+import { captureGrowthAttributionFromUrl, getGrowthAttributionEventId } from "@/lib/growth-attribution";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -74,6 +75,11 @@ export function DomainsView({
   const router = useRouter();
   const [domains, setDomains] = useState(initialDomains);
   const [orders] = useState(pendingOrders);
+
+  // Capture `?growth=<eventId>` once (offer CTA landing) for this tab.
+  useEffect(() => {
+    captureGrowthAttributionFromUrl();
+  }, []);
 
   // search state
   const [query, setQuery] = useState("");
@@ -150,7 +156,7 @@ export function DomainsView({
       const res = await fetch("/api/domains/purchase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: buying.name, years, autoRenew: false, acceptTerms: terms, contact }),
+        body: JSON.stringify({ name: buying.name, years, autoRenew: false, acceptTerms: terms, contact, growthEventId: getGrowthAttributionEventId() }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.code ?? "error");

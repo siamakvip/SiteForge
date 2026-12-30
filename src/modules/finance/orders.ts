@@ -6,11 +6,13 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { normalizeCurrency } from "./currency";
 import { finErr } from "./errors";
-import { computeLine, computeTotals } from "./pricing";
+import { computeLine, computeTotals, allocateLineDiscount, type DiscountSpec } from "./pricing";
 import { assertTransition, deriveOrderPaymentStatus } from "./state";
 import { takeNumber } from "./numbering";
 import { recordFinEvent, FIN_EVENT_TYPES } from "./events";
 import { resolveSellPrice, getProductBySku } from "./catalog";
+import { claimAttribution, safeReleaseGrowthClaim, type ClaimAttributionResult } from "@/modules/growth/attribution";
+import { resolvePromotionForOrder, claimPromotionRedemption, safeVoidPromotionRedemptionsForOrder } from "@/modules/growth/promotions";
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,6 +27,12 @@ export type CreateOrderInput = {
   relatedId?: string;
   buyerCountry?: string;
   sellerCountry?: string;
+  /** SERVED growth event id from the offer CTA (`?growth=<eventId>`) —
+   *  ownership/window/product binding are validated server-side; an invalid
+   *  claim NEVER fails the order (it is skipped and reported). */
+  growthEventId?: string;
+  /** Discount CODE string (client sends ONLY the code — never amounts). */
+  discountCode?: string;
 };
 
 // ---- access (IDOR guard — spec §14) ----------------------------------------
@@ -68,13 +76,32 @@ async function billingSnapshot(userId: string): Promise<Record<string, unknown>>
  * FRESH from the catalog and SNAPSHOTTED on the items — later catalog edits
  * never rewrite the order. Idempotency: a retried request with the same key
  * returns the SAME order (spec §14 idempotency).
+ *
+ * 0.18.0 integrations (both fail-safe, both server-side):
+ *  - `discountCode` → Growth promotion eligibility resolved BEFORE the tx;
+ *    the per-line money allocation is computed here (Finance owns the math)
+ *    and the redemption row is written INSIDE the creating transaction under
+ *    a per-promotion advisory lock, so usage caps hold under concurrency.
+ *  - `growthEventId` → attribution claim INSIDE the creating transaction
+ *    (ownership / window / product binding validated in growth/attribution);
+ *    a rejected claim is reported, never a failed order.
  */
-export async function createOrder(input: CreateOrderInput): Promise<{ id: string; orderNumber: string }> {
+export async function createOrder(
+  input: CreateOrderInput
+): Promise<{ id: string; orderNumber: string; attribution?: ClaimAttributionResult; discount?: { code: string; slug: string; discountMinor: string } }> {
   if (!Array.isArray(input.items) || input.items.length === 0) throw finErr.invalid("ITEMS");
   if (input.items.length > 50) throw finErr.invalid("ITEMS");
 
   // Resolve catalog prices FIRST (before the transaction — pure reads).
-  const resolved = [];
+  const resolved: Array<{
+    product: { id: string; sku: string; name: string; category: string; provisioningRef: string | null; provisioningHandler: string };
+    price: { currency: string; unitAmountMinor: bigint; interval: string | null; taxBps: number; taxCategory: string };
+    quantity: number;
+    sku: string;
+    name: string;
+    provisioningRef: string | null;
+    handler: string;
+  }> = [];
   for (const item of input.items) {
     const product = await getProductBySku(item.sku.trim());
     if (!product || !product.active) throw finErr.notFound("PRODUCT");
@@ -113,61 +140,174 @@ export async function createOrder(input: CreateOrderInput): Promise<{ id: string
   const snapshot = await billingSnapshot(input.userId);
   const orderNumber = await takeNumber("order");
 
-  // Compute every line + totals BEFORE the create — the order row is born
-  // complete (no temporary zero-total state).
-  const itemCreates = resolved.map((r) => {
-    const line = computeLine({
-      unitAmountMinor: r.price.unitAmountMinor,
-      quantity: r.quantity,
-      taxBps: r.price.taxBps,
+  // ---- discount resolution (pre-tx, pure eligibility) -----------------------
+  const promoQuote = input.discountCode
+    ? await resolvePromotionForOrder({
+        code: input.discountCode,
+        userId: input.userId,
+        currency,
+        subtotalMinor: resolved.reduce((s, r) => s + r.price.unitAmountMinor * BigInt(r.quantity), 0n),
+        items: resolved.map((r) => ({ sku: r.sku, category: r.product.category })),
+      })
+    : null;
+  if (promoQuote && !promoQuote.ok) {
+    throw Object.assign(new Error("GROWTH_PROMO_CODE_INVALID"), {
+      code: "GROWTH_PROMO_CODE_INVALID",
+      detail: promoQuote.reason,
     });
-    return {
-      productId: r.product.id,
-      sku: r.sku,
-      name: r.name,
-      quantity: r.quantity,
-      unitAmountMinor: r.price.unitAmountMinor,
-      taxMinor: line.taxMinor,
-      totalMinor: line.totalMinor,
-      currency,
-      interval: r.price.interval,
-      provisioningRef: r.provisioningRef,
-      metadataJson: { handler: r.handler, taxCategory: r.price.taxCategory } as never,
-      _line: line,
-    };
-  });
-  const totals = computeTotals(itemCreates.map((i) => i._line));
-  const taxMinor = itemCreates.reduce((s, i) => s + i._line.taxMinor, 0n);
-  const discountMinor = itemCreates.reduce((s, i) => s + i._line.discountMinor, 0n);
+  }
+  const discountSpec: DiscountSpec | null =
+    promoQuote && promoQuote.ok
+      ? promoQuote.discountType === "percent"
+        ? { type: "percent", percentBps: promoQuote.percentBps ?? 0 }
+        : { type: "fixed", amountMinor: promoQuote.amountMinor ?? 0n }
+      : null;
 
-  const order = await db.order.create({
-    data: {
-      orderNumber,
-      userId: input.userId,
-      status: "PENDING_PAYMENT",
-      currency,
-      subtotalMinor: totals.subtotalMinor,
-      discountMinor,
-      taxMinor,
-      totalMinor: totals.subtotalMinor + taxMinor - discountMinor,
-      billingSnapshotJson: snapshot as never,
-      idempotencyKey: input.idempotencyKey ?? null,
-      relatedType: input.relatedType ?? null,
-      relatedId: input.relatedId ?? null,
-      items: {
-        create: itemCreates.map(({ _line, ...data }) => data),
+  // Compute every line + totals BEFORE the create — the order row is born
+  // complete (no temporary zero-total state). Discount lines are finalized
+  // INSIDE the transaction (after the cap re-check) when a promotion applies.
+  const buildItemCreates = (discounts: bigint[] | null) => {
+    const itemCreates = resolved.map((r, idx) => {
+      const line = computeLine({
+        unitAmountMinor: r.price.unitAmountMinor,
+        quantity: r.quantity,
+        taxBps: r.price.taxBps,
+        discountMinor: discounts?.[idx] ?? 0n,
+      });
+      return {
+        productId: r.product.id,
+        sku: r.sku,
+        name: r.name,
+        quantity: r.quantity,
+        unitAmountMinor: r.price.unitAmountMinor,
+        taxMinor: line.taxMinor,
+        totalMinor: line.totalMinor,
+        currency,
+        interval: r.price.interval,
+        provisioningRef: r.provisioningRef,
+        metadataJson: { handler: r.handler, taxCategory: r.price.taxCategory } as never,
+        _line: line,
+      };
+    });
+    return { itemCreates, totals: computeTotals(itemCreates.map((i) => i._line)) };
+  };
+  const noDiscount = buildItemCreates(null);
+
+  // ---- creating transaction -------------------------------------------------
+  // One transaction covers: promotion cap re-check + order rows + redemption
+  // claim + attribution claim. Advisory locks: per-promotion (caps) — the
+  // order-numbering sequence is atomic via takeNumber.
+  const { order, attribution, appliedDiscount } = await db.$transaction(async (tx) => {
+    let discounts: bigint[] | null = null;
+    let appliedDiscount: { code: string; slug: string; discountMinor: string } | undefined;
+    if (promoQuote && promoQuote.ok && discountSpec) {
+      // Serialize claims for THIS promotion (cap check + insert atomic).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`growth:promo:${promoQuote.promotionId}`}))`;
+      const lines = resolved.map((r) => ({ sku: r.sku, grossMinor: r.price.unitAmountMinor * BigInt(r.quantity) }));
+      const allocation = allocateLineDiscount(lines, discountSpec, promoQuote.eligibleSkus);
+      discounts = allocation;
+    }
+
+    const { itemCreates, totals } = discounts ? buildItemCreates(discounts) : noDiscount;
+    const taxMinor = itemCreates.reduce((s, i) => s + i._line.taxMinor, 0n);
+    const discountMinor = itemCreates.reduce((s, i) => s + i._line.discountMinor, 0n);
+
+    const order = await tx.order.create({
+      data: {
+        orderNumber,
+        userId: input.userId,
+        status: "PENDING_PAYMENT",
+        currency,
+        subtotalMinor: totals.subtotalMinor,
+        discountMinor,
+        taxMinor,
+        totalMinor: totals.subtotalMinor + taxMinor - discountMinor,
+        billingSnapshotJson: snapshot as never,
+        idempotencyKey: input.idempotencyKey ?? null,
+        relatedType: input.relatedType ?? null,
+        relatedId: input.relatedId ?? null,
+        items: {
+          create: itemCreates.map(({ _line, ...data }) => data),
+        },
       },
-    },
-    select: { id: true, orderNumber: true },
+      select: { id: true, orderNumber: true },
+    });
+
+    // Discount redemption — inside the same tx; a cap failure aborts the
+    // order creation entirely (client retries without the code).
+    if (promoQuote && promoQuote.ok) {
+      const claim = await claimPromotionRedemption({
+        tx,
+        promotionId: promoQuote.promotionId,
+        userId: input.userId,
+        orderType: "finance_order",
+        orderId: order.id,
+        discountMinor,
+        currency,
+      });
+      if (!claim.claimed) {
+        throw Object.assign(new Error("GROWTH_PROMO_CODE_INVALID"), {
+          code: "GROWTH_PROMO_CODE_INVALID",
+          detail: claim.reason,
+        });
+      }
+      appliedDiscount = {
+        code: normalizeCodeForReport(input.discountCode),
+        slug: promoQuote.slug,
+        discountMinor: discountMinor.toString(),
+      };
+    }
+
+    // Attribution claim — a rejected/failed claim NEVER fails the order.
+    let attribution: ClaimAttributionResult = { applied: false, reason: "event_not_found" };
+    if (input.growthEventId) {
+      try {
+        attribution = await claimAttribution(
+          {
+            userId: input.userId,
+            eventId: input.growthEventId,
+            orderType: "finance_order",
+            orderId: order.id,
+            itemSkus: itemCreates.map((i) => i.sku),
+          },
+          tx
+        );
+      } catch (e) {
+        // Infrastructure failure — skip attribution, keep the order (the
+        // settle-side sweeper recovers claims; a skipped claim is just
+        // unattributed analytics).
+        console.warn(`[growth] attribution claim error on order ${order.id}:`, e instanceof Error ? e.message : e);
+        attribution = { applied: false, reason: "event_not_found" };
+      }
+    }
+
+    return { order, attribution, appliedDiscount };
   });
 
   await recordFinEvent({
     type: FIN_EVENT_TYPES.ORDER_CREATED,
     userId: input.userId,
     orderId: order.id,
-    detail: { orderNumber, currency, items: resolved.length },
+    detail: {
+      orderNumber,
+      currency,
+      items: resolved.length,
+      ...(attribution.applied ? { growthAttributed: true } : {}),
+      ...(attribution.applied ? {} : input.growthEventId ? { growthAttributionRejected: attribution.reason } : {}),
+      ...(appliedDiscount ? { discountCode: appliedDiscount.code, discountMinor: appliedDiscount.discountMinor } : {}),
+    },
   });
-  return order;
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    ...(input.growthEventId ? { attribution } : {}),
+    ...(appliedDiscount ? { discount: appliedDiscount } : {}),
+  };
+}
+
+/** Codes are reported normalized-uppercase in events/responses. */
+function normalizeCodeForReport(code: string | undefined): string {
+  return (code ?? "").trim().toUpperCase();
 }
 
 async function orderTotals(tx: Tx, orderId: string): Promise<{ totalMinor: bigint; paidMinor: bigint; refundedMinor: bigint; currency: string; status: string; userId: string }> {
@@ -246,6 +386,12 @@ export async function cancelOrder(orderId: string, userId: string, role: string)
     data: { status: "CANCELLED", cancelledAt: new Date() },
   });
   if (cancelled.count === 0) throw finErr.orderNotPayable();
+  // Analytics-side releases (fail-safe, never affect the cancel outcome):
+  // a cancelled order frees its PENDING growth claim (the click stays
+  // claimable by a new order within the window) and VOIDs its discount
+  // redemption rows (a cancelled order must not burn a limited code).
+  await safeReleaseGrowthClaim({ orderType: "finance_order", orderId: order.id });
+  await safeVoidPromotionRedemptionsForOrder({ orderType: "finance_order", orderId: order.id });
   await recordFinEvent({
     type: FIN_EVENT_TYPES.ORDER_CANCELLED,
     userId,

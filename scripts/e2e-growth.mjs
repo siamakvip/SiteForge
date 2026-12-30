@@ -234,9 +234,10 @@ async function main() {
     titleEn: "Essential notice", titleFa: "اطلاعیه ضروری",
     placements: ["dashboard"],
     essential: true,
+    essentialReason: "e2e: consent-bypass control probe",
     status: "ACTIVE",
   });
-  check("G: essential offer created", essentialOffer.status === 201);
+  check("G: essential offer created", essentialOffer.status === 201, JSON.stringify(essentialOffer.json));
 
   const optedOut = await A("GET", "/api/growth/offers?placement=dashboard&limit=8");
   const slugs = optedOut.json.offers.map((o) => o.slug);
@@ -327,9 +328,21 @@ async function main() {
     titleEn: "Essential notice for debtor", titleFa: "اطلاعیه ضروری",
     placements: ["dashboard"],
     essential: true,
+    essentialReason: "e2e: essential notices must reach past-due customers",
     status: "ACTIVE",
   });
-  check("M: essential offer for debtor created", debtorEssential.status === 201);
+  check("M: essential offer for debtor created", debtorEssential.status === 201, JSON.stringify(debtorEssential.json));
+  // Essential control (0.18.0): a MARKETING offer can no longer ride the bypass.
+  const marketingEssential = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-marketing-essential-${stamp}`,
+    type: "UPSELL",
+    titleEn: "Marketing as essential", titleFa: "بازاریابی ضروری",
+    placements: ["dashboard"],
+    essential: true,
+    essentialReason: "bypass attempt",
+    status: "ACTIVE",
+  });
+  check("M: marketing offer marked essential is REJECTED", marketingEssential.status === 400, JSON.stringify(marketingEssential.json));
 
   await pdb.invoice.create({
     data: {
@@ -505,7 +518,235 @@ async function main() {
   const convRow = analyticsAfter.json?.rows?.find((r) => r.key === ordOffer.json.offer.id);
   check("R: analytics counts exactly 1 conversion + 500 revenue", (convRow?.conversions ?? 0) === 1 && convRow?.revenueMinor === "500", JSON.stringify(convRow));
 
+  // ---------- S. attribution + discount → conversion → refund (0.18.0) ----------
+  // The full Growth↔Finance bridge over REAL HTTP: claim at order creation,
+  // idempotent conversion on settlement, revert on full refund, per-customer
+  // promo caps, event reuse / foreign / mismatch guards, recovery sweep.
+  // Customer B is the primary actor here — customer A is already at the
+  // global daily cap (12 distinct marketing offers) from sections C–Q, which
+  // is exactly the enforced behavior.
+  const attrSku = `e2e.attr.${stamp}`;
+  const mismatchSku = `e2e.attr2.${stamp}`;
+  const attrProduct = await pdb.catalogProduct.create({
+    data: { sku: attrSku, name: "E2E attributed product", category: "ai-credit", saleType: "ONE_TIME" },
+  });
+  const mismatchProduct = await pdb.catalogProduct.create({
+    data: { sku: mismatchSku, name: "E2E mismatch product", category: "ssl", saleType: "ONE_TIME" },
+  });
+  await pdb.catalogPrice.createMany({
+    data: [
+      { productId: attrProduct.id, currency: "USD", unitAmountMinor: 1000n, active: true },
+      { productId: mismatchProduct.id, currency: "USD", unitAmountMinor: 500n, active: true },
+    ],
+  });
+
+  const promo = await admin("POST", "/api/admin/growth/promotions", {
+    slug: `e2e-promo-${stamp}`,
+    nameEn: "E2E promo", nameFa: "پروموی تست",
+    discountType: "percent", percentBps: 2000,
+    minOrderSubtotalMinor: "100",
+    code: `e2e${stamp}`,
+    status: "ACTIVE",
+  });
+  check("S: promotion created ACTIVE", promo.status === 201 && promo.json.promotion.status === "ACTIVE", JSON.stringify(promo.json));
+  const promoId = promo.json.promotion.id;
+  const badPromo = await admin("POST", "/api/admin/growth/promotions", {
+    slug: `e2e-promo-bad-${stamp}`, nameEn: "x", nameFa: "x",
+    discountType: "percent", percentBps: 20000,
+  });
+  check("S: promotion with >100% percent refused", badPromo.status === 400, JSON.stringify(badPromo.json));
+  const nonAdminPromo = await A("POST", "/api/admin/growth/promotions", {
+    slug: `e2e-promo-hax-${stamp}`, nameEn: "x", nameFa: "x", discountType: "percent", percentBps: 100,
+  });
+  check("S: non-admin cannot create promotions", nonAdminPromo.status === 403, nonAdminPromo.status);
+
+  const attrOffer = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-attr-${stamp}`,
+    type: "UPSELL",
+    titleEn: "Attributed", titleFa: "منتسب",
+    placements: ["profile_billing"],
+    productKind: "catalog",
+    productSku: attrSku,
+    ctaEn: "Buy now", ctaFa: "خرید",
+    ctaHref: "/dashboard/billing",
+    // repurchasable ON PURPOSE: section S re-purchases the same SKU several
+    // times (settle → refund → settle again); without it the ownership gate
+    // (correctly) stops serving the offer after the first purchase.
+    repurchasable: true,
+    status: "ACTIVE",
+    frequencyJson: { perDay: 50, perWeek: 100, cooldownHours: 0, dismissDays: 1 },
+  });
+  check("S: attributed offer created", attrOffer.status === 201, JSON.stringify(attrOffer.json));
+  const attrServe = await B("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const attrServed = attrServe.json.offers.find((o) => o.slug === `e2e-attr-${stamp}`);
+  check("S: attributed offer served (fresh-capped customer) with growth param", Boolean(attrServed) && attrServed.cta.href.includes("growth="), JSON.stringify(attrServe.json.offers.map((o) => o.slug)));
+  const attrEventId = attrServed.eventId;
+
+  // 1. Order WITH attribution + discount → both applied, snapshot frozen.
+  const ord1 = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-1`,
+    growthEventId: attrEventId,
+    discountCode: ` e2e${stamp} `, // client sends a RAW string — server normalizes
+  });
+  check("S: order with attribution + discount created", ord1.status === 200, JSON.stringify(ord1.json));
+  check("S: attribution applied", ord1.json?.attribution?.applied === true, JSON.stringify(ord1.json?.attribution));
+  check("S: discount applied (20% of 1000 = 200)", ord1.json?.discount?.discountMinor === "200", JSON.stringify(ord1.json?.discount));
+  const ord1Id = ord1.json.id;
+  const ord1Row = await pdb.order.findUnique({ where: { id: ord1Id }, select: { discountMinor: true, totalMinor: true, subtotalMinor: true } });
+  const big = (o) => JSON.stringify(o, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+  check("S: order snapshot frozen (subtotal 1000 / discount 200 / total 800)", ord1Row.subtotalMinor === 1000n && ord1Row.discountMinor === 200n && ord1Row.totalMinor === 800n, big(ord1Row));
+  const redemption1 = await pdb.growthPromotionRedemption.findFirst({ where: { promotionId: promoId, orderId: ord1Id }, select: { status: true, discountMinor: true } });
+  check("S: redemption row APPLIED with the discount copy", redemption1?.status === "APPLIED" && redemption1.discountMinor === 200n, big(redemption1));
+
+  // Idempotent replay: same idempotencyKey returns the SAME order (no double redemption).
+  const ord1Replay = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-1`,
+    growthEventId: attrEventId,
+    discountCode: `e2e${stamp}`,
+  });
+  check("S: order replay returns the same order id", ord1Replay.status === 200 && ord1Replay.json.id === ord1Id, JSON.stringify({ a: ord1Replay.json?.id, b: ord1Id }));
+
+  // 2. Foreign event: customer A uses B's eventId → order OK, attribution dropped.
+  const foreignOrd = await A("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-f`,
+    growthEventId: attrEventId,
+  });
+  check("S: foreign order still created (attribution never blocks purchase)", foreignOrd.status === 200, JSON.stringify(foreignOrd.json));
+  check("S: foreign attribution rejected (event_not_found)", foreignOrd.json?.attribution?.applied === false && foreignOrd.json?.attribution?.reason === "event_not_found", JSON.stringify(foreignOrd.json?.attribution));
+
+  // 3. Event reuse on a different order → event_consumed (one conversion per event).
+  const reuseOrd = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-2`,
+    growthEventId: attrEventId,
+  });
+  check("S: event reuse rejected (event_consumed)", reuseOrd.json?.attribution?.applied === false && reuseOrd.json?.attribution?.reason === "event_consumed", JSON.stringify(reuseOrd.json?.attribution));
+
+  // 4. Product mismatch: a fresh event claimed for an order of ANOTHER product.
+  const attrServe2 = await B("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const attrServed2 = attrServe2.json.offers.find((o) => o.slug === `e2e-attr-${stamp}`);
+  check("S: second serve produces a fresh event", Boolean(attrServed2) && attrServed2.eventId !== attrEventId, JSON.stringify({ id: attrServed2?.eventId }));
+  const mismatchOrd = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: mismatchSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-m`,
+    growthEventId: attrServed2.eventId,
+  });
+  check("S: product mismatch rejected (order content ≠ offer product)", mismatchOrd.json?.attribution?.applied === false && mismatchOrd.json?.attribution?.reason === "product_mismatch", JSON.stringify(mismatchOrd.json?.attribution));
+
+  // 5. Per-customer cap: cap the promotion to 1/customer → second redemption refused (order NOT created).
+  const capPromo = await admin("PATCH", `/api/admin/growth/promotions/${promoId}`, { maxRedemptionsPerCustomer: 1 });
+  check("S: promo cap updated", capPromo.status === 200 && capPromo.json.promotion.maxRedemptionsPerCustomer === 1, JSON.stringify(capPromo.json));
+  const cappedOrder = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-c`,
+    discountCode: `e2e${stamp}`,
+  });
+  check("S: per-customer cap refuses the second redemption (400)", cappedOrder.status === 400 && cappedOrder.json?.code === "GROWTH_PROMO_CODE_INVALID", JSON.stringify(cappedOrder.json));
+  const redemptionsForA = await pdb.growthPromotionRedemption.count({ where: { promotionId: promoId, userId: bUser.id, status: "APPLIED" } });
+  check("S: still exactly one APPLIED redemption for A", redemptionsForA === 1, String(redemptionsForA));
+  const uncapPromo = await admin("PATCH", `/api/admin/growth/promotions/${promoId}`, { maxRedemptionsPerCustomer: null });
+  check("S: promo cap lifted again", uncapPromo.status === 200, JSON.stringify(uncapPromo.json));
+
+  // 6. Settle ord1 via the mock provider → conversion finalizes exactly once.
+  const checkout1 = await B("POST", `/api/billing/v2/orders/${ord1Id}/checkout`, { method: "provider", providerKey: "mock" });
+  check("S: mock checkout started", checkout1.status === 200 && checkout1.json?.mode === "redirect", JSON.stringify(checkout1.json));
+  const payRes = await fetch(`${BASE}/api/billing/v2/mock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ tx: checkout1.json.txId, decision: "pay" }).toString(),
+    redirect: "manual",
+  });
+  check("S: mock payment confirmed", payRes.status === 303, String(payRes.status));
+  const attr1 = await pdb.growthAttribution.findUnique({ where: { servedEventId: attrEventId }, select: { status: true, valueMinor: true, currency: true } });
+  check("S: attribution ATTRIBUTED with the settled value", attr1?.status === "ATTRIBUTED" && attr1.valueMinor === 800n && attr1.currency === "USD", big(attr1));
+  const conv1 = await pdb.growthEvent.count({ where: { servedEventId: attrEventId, type: "CONVERTED" } });
+  check("S: exactly ONE conversion event", conv1 === 1, String(conv1));
+  // Re-finalize (duplicate webhook-style replay) → still one conversion.
+  const { finalizeAttribution } = await import("../src/modules/growth/attribution.ts");
+  const refinalize = await finalizeAttribution({ orderType: "finance_order", orderId: ord1Id, valueMinor: 800n, currency: "USD" });
+  const conv1b = await pdb.growthEvent.count({ where: { servedEventId: attrEventId, type: "CONVERTED" } });
+  check("S: re-finalize is idempotent (duplicate, still ONE conversion)", refinalize.finalized === true && refinalize.duplicate === true && conv1b === 1, JSON.stringify(refinalize));
+
+  // 7. Full refund → conversion REVERTED and excluded from analytics revenue.
+  const refund1 = await admin("POST", "/api/admin/finance/refunds", {
+    txId: checkout1.json.txId,
+    destination: "WALLET",
+    reason: "e2e: attribution revert",
+  });
+  check("S: admin full refund succeeded", refund1.status === 200 && refund1.json?.status === "SUCCEEDED", JSON.stringify(refund1.json));
+  const attr1b = await pdb.growthAttribution.findUnique({ where: { servedEventId: attrEventId }, select: { status: true, detailReason: true } });
+  check("S: attribution REVERTED after full refund", attr1b?.status === "REVERTED" && attr1b.detailReason === "full_refund", big(attr1b));
+  const revertedEvent = await pdb.growthEvent.findFirst({ where: { servedEventId: attrEventId, type: "CONVERTED" }, select: { detailReason: true } });
+  check("S: funnel row marked reverted:<reason> (analytics exclusion marker)", (revertedEvent?.detailReason ?? "").startsWith("reverted:"), big(revertedEvent));
+  const analyticsS = await admin("GET", `/api/admin/growth/analytics?groupBy=offer&from=${new Date(Date.now() - 86_400_000).toISOString()}`);
+  const convRowS = analyticsS.json?.rows?.find((r) => r.key === attrOffer.json.offer.id);
+  check("S: reverted conversion EXCLUDED from analytics conversions", Number(convRowS?.conversions ?? 0) === 0, JSON.stringify(convRowS));
+
+  // 8. Recovery sweep: a PAID order whose finalize write failed (simulated by
+  // flipping the attribution back to PENDING + deleting the funnel row) is
+  // re-registered by the reclaim sweep. NOTE: the refunded order above must
+  // stay PENDING/reverted — the sweeper correctly ignores REFUNDED orders.
+  const attrServe4 = await B("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const attrServed4 = attrServe4.json.offers.find((o) => o.slug === `e2e-attr-${stamp}`);
+  const ord4 = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-8`,
+    growthEventId: attrServed4.eventId,
+  });
+  check("S: recovery order claimed its event", ord4.json?.attribution?.applied === true, JSON.stringify(ord4.json?.attribution));
+  const checkout4 = await B("POST", `/api/billing/v2/orders/${ord4.json.id}/checkout`, { method: "provider", providerKey: "mock" });
+  const pay4 = await fetch(`${BASE}/api/billing/v2/mock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ tx: checkout4.json.txId, decision: "pay" }).toString(),
+    redirect: "manual",
+  });
+  check("S: recovery order paid", pay4.status === 303, String(pay4.status));
+  // Simulate the finalize write failing after settlement:
+  await pdb.growthAttribution.update({ where: { servedEventId: attrServed4.eventId }, data: { status: "PENDING", attributedAt: null } });
+  await pdb.growthEvent.deleteMany({ where: { servedEventId: attrServed4.eventId, type: "CONVERTED" } });
+  const reclaimRes = await admin("POST", "/api/admin/growth/attributions/reclaim", { scope: 100 });
+  check("S: reclaim sweep ran", reclaimRes.status === 200, JSON.stringify(reclaimRes.json));
+  const attr1c = await pdb.growthAttribution.findUnique({ where: { servedEventId: attrServed4.eventId }, select: { status: true } });
+  const conv1c = await pdb.growthEvent.count({ where: { servedEventId: attrServed4.eventId, type: "CONVERTED" } });
+  check("S: reclaim re-registered the conversion (recoverable mechanism)", attr1c?.status === "ATTRIBUTED" && conv1c === 1, JSON.stringify({ status: attr1c?.status, conv: conv1c }));
+
+  // 9. Cancel releases the PENDING claim — the event stays claimable.
+  const attrServe3 = await B("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const attrServed3 = attrServe3.json.offers.find((o) => o.slug === `e2e-attr-${stamp}`);
+  const ord3 = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-9`,
+    growthEventId: attrServed3.eventId,
+  });
+  check("S: third order claimed its fresh event", ord3.json?.attribution?.applied === true, JSON.stringify(ord3.json?.attribution));
+  const cancel3 = await B("POST", `/api/billing/v2/orders/${ord3.json.id}/cancel`);
+  check("S: order cancelled", cancel3.status === 200, JSON.stringify(cancel3.json));
+  const claim3 = await pdb.growthAttribution.findUnique({ where: { servedEventId: attrServed3.eventId } });
+  check("S: cancelled order RELEASED the claim (row deleted)", claim3 === null, JSON.stringify(claim3));
+  const reclaim2 = await B("POST", "/api/billing/v2/orders", {
+    items: [{ sku: attrSku, quantity: 1 }],
+    idempotencyKey: `e2e-attr-${stamp}-9b`,
+    growthEventId: attrServed3.eventId,
+  });
+  check("S: released event is claimable by a NEW order", reclaim2.json?.attribution?.applied === true, JSON.stringify(reclaim2.json?.attribution));
+
   // ---------- cleanup test rows ----------
+  await pdb.growthPromotionRedemption.deleteMany({ where: { promotionId: promoId } });
+  await pdb.growthPromotion.deleteMany({ where: { id: promoId } });
+  await pdb.growthAttribution.deleteMany({ where: { orderType: "finance_order", orderId: { in: [ord1Id, reclaim2.json?.id ?? "", ord4?.json?.id ?? ""].filter(Boolean) } } });
+  await pdb.growthEvent.deleteMany({ where: { servedEventId: { in: [attrEventId, attrServed2?.eventId ?? "", attrServed3?.eventId ?? "", attrServed4?.eventId ?? ""].filter(Boolean) } } });
+  await pdb.invoice.deleteMany({ where: { order: { id: { in: [ord1Id, reclaim2.json?.id ?? "", ord4?.json?.id ?? ""].filter(Boolean) } } } });
+  await pdb.paymentEvent.deleteMany({ where: { txId: { in: [checkout1.json?.txId ?? "", checkout4?.json?.txId ?? ""].filter(Boolean) } } });
+  await pdb.refundRecord.deleteMany({ where: { txId: { in: [checkout1.json?.txId ?? "", checkout4?.json?.txId ?? ""].filter(Boolean) } } });
+  await pdb.billingEvent.deleteMany({ where: { orderId: { in: [ord1Id, reclaim2.json?.id ?? "", ord4?.json?.id ?? ""].filter(Boolean) } } });
+  await pdb.paymentTransaction.deleteMany({ where: { orderId: { in: [ord1Id, reclaim2.json?.id ?? "", ord4?.json?.id ?? ""].filter(Boolean) } } });
+  await pdb.order.deleteMany({ where: { id: { in: [ord1Id, reclaim2.json?.id ?? "", ord4?.json?.id ?? ""].filter(Boolean) } } });
+  await pdb.catalogPrice.deleteMany({ where: { productId: { in: [attrProduct.id, mismatchProduct.id] } } });
+  await pdb.catalogProduct.deleteMany({ where: { sku: { in: [attrSku, mismatchSku] } } });
   await pdb.growthOffer.updateMany({
     where: { slug: { startsWith: "e2e-" } },
     data: { status: "ARCHIVED" },

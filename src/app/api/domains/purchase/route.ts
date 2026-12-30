@@ -23,6 +23,12 @@ export async function POST(req: NextRequest) {
   if (!body || typeof body.name !== "string" || body.acceptTerms !== true) {
     return bad("Domain name and terms acceptance are required.", 400, "DOMAIN_TERMS_REQUIRED");
   }
+  // Growth attribution (fail-safe server-side claim — an invalid id never
+  // blocks the purchase).
+  const growthEventId =
+    typeof body.growthEventId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.growthEventId)
+      ? body.growthEventId
+      : undefined;
 
   try {
     const outcome = await createRegisterOrder({
@@ -33,6 +39,7 @@ export async function POST(req: NextRequest) {
       autoRenew: typeof body.autoRenew === "boolean" ? body.autoRenew : undefined,
       acceptTerms: body.acceptTerms === true,
       languageCode: typeof body.languageCode === "string" ? body.languageCode : undefined,
+      growthEventId,
     });
     return ok(outcome);
   } catch (e) {

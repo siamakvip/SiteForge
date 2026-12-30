@@ -14,6 +14,7 @@ import { assembleOfferCounters, type ServedAgg, type WindowAgg } from "./counter
 import { recordGrowthAudit } from "./audit";
 import { writeServeOutcome, recordInteraction, type InteractionType } from "./tracking";
 import { validateOfferInput, validateSegmentInput, validateCampaignInput, canTransitionCampaign } from "./validation";
+import { validateRules } from "./rules";
 import { buildCustomerProfile, buildGrowthContext } from "./profile";
 import { GROWTH_PLACEMENTS, PLACEMENT_IDS } from "./types";
 
@@ -79,6 +80,71 @@ function isCampaignLive(c: { status: string; startAt: Date | null; endAt: Date |
   if (c.startAt && c.startAt.getTime() > now.getTime()) return false;
   if (c.endAt && c.endAt.getTime() <= now.getTime()) return false;
   return true;
+}
+
+// ─── serve-time defensive rule validation (0.18.0, fail-closed) ─────────────
+//
+// Admin input is validated at WRITE time, but DB rows can still hold broken
+// rule trees (older versions, manual edits, partial imports). Rules are
+// therefore re-validated at SERVE time:
+//   - an invalid audience/exclusion rule drops ONLY that candidate
+//     (`rule_error`) — never the whole placement (fail-closed per offer);
+//   - an invalid segment definition excludes just that segment;
+//   - each first occurrence is logged (once per offer/segment per process)
+//     and surfaced to admins via listOffersAdmin/listSegmentsAdmin
+//     (`ruleValid`/`ruleError`) and the preview drop reasons.
+
+const ruleWarned = new Set<string>();
+function warnRuleErrorOnce(kind: string, id: string, error: string): void {
+  const key = `${kind}:${id}`;
+  if (ruleWarned.has(key)) return;
+  ruleWarned.add(key);
+  console.warn(`[growth] rule_error on ${kind} ${id} — candidate dropped (fail-closed): ${error}`);
+}
+
+/** Structural check used at serve time — null/absent rules are valid (always-true). */
+function serveTimeRuleError(node: unknown): string | null {
+  if (node === null || node === undefined) return null;
+  const check = validateRules(node);
+  return check.ok ? null : check.error;
+}
+
+export type SanitizedServeInput = {
+  candidates: OfferCandidate[];
+  segments: EligibilitySegment[];
+  preDropped: Array<{ offer: OfferCandidate; reason: string; matchedSegments: string[] }>;
+};
+
+/**
+ * Drop candidates with structurally invalid rule JSON (fail-closed) and strip
+ * invalid segment definitions. Pure — unit-tested directly.
+ */
+export function sanitizeServeInput(
+  candidates: OfferCandidate[],
+  segments: EligibilitySegment[]
+): SanitizedServeInput {
+  const kept: OfferCandidate[] = [];
+  const preDropped: SanitizedServeInput["preDropped"] = [];
+  for (const offer of candidates) {
+    const audienceError = serveTimeRuleError(offer.audience?.rules);
+    const exclusionError = serveTimeRuleError(offer.exclusion);
+    if (audienceError || exclusionError) {
+      warnRuleErrorOnce("offer", offer.id, exclusionError ? `exclusion: ${exclusionError}` : `audience: ${audienceError}`);
+      preDropped.push({ offer, reason: "rule_error", matchedSegments: [] });
+      continue;
+    }
+    kept.push(offer);
+  }
+  const validSegments: EligibilitySegment[] = [];
+  for (const seg of segments) {
+    const err = serveTimeRuleError(seg.definition);
+    if (err) {
+      warnRuleErrorOnce("segment", seg.slug, err);
+      continue;
+    }
+    validSegments.push(seg);
+  }
+  return { candidates: kept, segments: validSegments, preDropped };
 }
 
 function toCandidate(row: OfferRow, now: Date, productAvailable: boolean): OfferCandidate {
@@ -238,13 +304,21 @@ export async function servePlacement(req: ServeRequest): Promise<ServeResult> {
     definition: s.definitionJson as RuleNode,
   }));
 
+  // Defensive serve-time rule validation (fail-closed per candidate).
+  const sanitized = sanitizeServeInput(candidates, segments);
+  const validCandidates = sanitized.candidates;
+  const segmentsForEval = sanitized.segments;
+
   // Candidate ids for the counter loads.
-  const offerIds = candidates.map((c) => c.id);
+  const offerIds = validCandidates.map((c) => c.id);
 
   const buildResult = (o: ServeOutcome, sid: string): ServeResult => ({
     offers: o.served.map((s) => buildServedDTO(s.offer, s.eventId, req.locale)),
     sessionId: sid,
-    dropped: o.dropped.map((d) => ({ slug: d.offer.slug, reason: d.reason })),
+    dropped: [
+      ...sanitized.preDropped.map((d) => ({ slug: d.offer.slug, reason: d.reason })),
+      ...o.dropped.map((d) => ({ slug: d.offer.slug, reason: d.reason })),
+    ],
     profileSummary: {
       planSlug: profile.plan.slug,
       isFree: profile.plan.isFree,
@@ -261,10 +335,10 @@ export async function servePlacement(req: ServeRequest): Promise<ServeResult> {
     const { counters, servedTodayOfferIds } = await loadServeState(db, req.userId, offerIds, now);
     const outcome: ServeOutcome = selectOffers({
       placement: req.placement as PlacementId,
-      offers: candidates,
+      offers: validCandidates,
       profile,
       context,
-      segments,
+      segments: segmentsForEval,
       counters,
       servedTodayOfferIds,
       now,
@@ -285,10 +359,10 @@ export async function servePlacement(req: ServeRequest): Promise<ServeResult> {
     const { counters, servedTodayOfferIds } = await loadServeState(tx, req.userId, offerIds, now);
     const selected = selectOffers({
       placement: req.placement as PlacementId,
-      offers: candidates,
+      offers: validCandidates,
       profile,
       context,
-      segments,
+      segments: segmentsForEval,
       counters,
       servedTodayOfferIds,
       now,
@@ -427,6 +501,7 @@ function serializeOffer(row: NonNullable<OfferAdminRow>, metrics: Record<string,
     exclusionJson: row.exclusionJson,
     priority: row.priority,
     essential: row.essential,
+    essentialReason: row.essentialReason,
     startAt: row.startAt?.toISOString() ?? null,
     endAt: row.endAt?.toISOString() ?? null,
     maxImpressions: row.maxImpressions,
@@ -469,8 +544,63 @@ export async function listOffersAdmin(opts: { status?: string; type?: string } =
   return rows.map((r) => {
     const { campaign, ...rest } = r;
     const serialized = serializeOffer(rest as NonNullable<OfferAdminRow>, metricsByOffer.get(r.id) ?? {});
-    return { ...serialized, campaignSlug: campaign?.slug ?? null, campaignStatus: campaign?.status ?? null };
+    // Admin-visible rule health (0.18.0): the serve path fails closed on
+    // structurally invalid rule JSON — admins see exactly which rows are
+    // broken BEFORE customers ever hit them.
+    const audienceError = r.audienceJson && typeof r.audienceJson === "object"
+      ? serveTimeRuleError((r.audienceJson as { rules?: unknown }).rules)
+      : null;
+    const exclusionError = serveTimeRuleError(r.exclusionJson);
+    const ruleError = exclusionError ? `exclusion: ${exclusionError}` : audienceError ? `audience: ${audienceError}` : null;
+    return {
+      ...serialized,
+      ruleValid: ruleError === null,
+      ruleError,
+      campaignSlug: campaign?.slug ?? null,
+      campaignStatus: campaign?.status ?? null,
+    };
   });
+}
+
+// ─── admin: essential offers control (0.18.0) ────────────────────────────────
+
+/**
+ * Essential-offer oversight: every essential offer with its DOCUMENTED reason
+ * and its real share of the served funnel (7 days). Guards against silent
+ * marketing bypass — a marketing-type offer can no longer BECOME essential
+ * (validation.ts enforces the type gate), and this report makes the essential
+ * footprint auditable at a glance.
+ */
+export async function essentialOffersAdmin() {
+  const now = new Date();
+  const since7 = new Date(now.getTime() - 7 * 86_400_000);
+  const [offers, servedByOffer7, totalServed7] = await Promise.all([
+    db.growthOffer.findMany({ where: { essential: true }, orderBy: [{ priority: "desc" }, { slug: "asc" }] }),
+    db.growthEvent.groupBy({
+      by: ["offerId"],
+      where: { type: "SERVED", createdAt: { gte: since7 } },
+      _count: { _all: true },
+    }),
+    db.growthEvent.count({ where: { type: "SERVED", createdAt: { gte: since7 } } }),
+  ]);
+  const servedMap = new Map(servedByOffer7.map((g) => [g.offerId, g._count._all]));
+  return {
+    windowDays: 7,
+    totalServed7,
+    offers: offers.map((o) => {
+      const served7 = servedMap.get(o.id) ?? 0;
+      return {
+        id: o.id,
+        slug: o.slug,
+        type: o.type,
+        status: o.status,
+        essentialReason: o.essentialReason,
+        priority: o.priority,
+        served7,
+        sharePct: totalServed7 > 0 ? Math.round((served7 / totalServed7) * 10000) / 100 : 0,
+      };
+    }),
+  };
 }
 
 async function assertProductLinkage(value: Record<string, unknown>) {
@@ -515,6 +645,7 @@ export async function createOfferAdmin(input: Record<string, unknown>, actorId: 
         exclusionJson: (value.exclusionJson ?? null) as never,
         priority: (value.priority as number | undefined) ?? 0,
         essential: (value.essential as boolean | undefined) ?? false,
+        essentialReason: (value.essentialReason as string | null | undefined) ?? null,
         startAt: (value.startAt as Date | null | undefined) ?? null,
         endAt: (value.endAt as Date | null | undefined) ?? null,
         maxImpressions: (value.maxImpressions as number | null | undefined) ?? null,
@@ -561,6 +692,7 @@ export async function updateOfferAdmin(id: string, input: Record<string, unknown
     exclusionJson: existing.exclusionJson,
     priority: existing.priority,
     essential: existing.essential,
+    essentialReason: existing.essentialReason,
     startAt: existing.startAt?.toISOString() ?? null,
     endAt: existing.endAt?.toISOString() ?? null,
     maxImpressions: existing.maxImpressions,
@@ -601,6 +733,7 @@ export async function updateOfferAdmin(id: string, input: Record<string, unknown
         exclusionJson: (value.exclusionJson ?? null) as never,
         ...(value.priority !== undefined ? { priority: value.priority as number } : {}),
         ...(value.essential !== undefined ? { essential: value.essential as boolean } : {}),
+        ...(value.essentialReason !== undefined ? { essentialReason: value.essentialReason as string | null } : {}),
         startAt: (value.startAt as Date | null | undefined) ?? null,
         endAt: (value.endAt as Date | null | undefined) ?? null,
         maxImpressions: (value.maxImpressions as number | null | undefined) ?? null,
@@ -617,7 +750,13 @@ export async function updateOfferAdmin(id: string, input: Record<string, unknown
       action: value.status !== undefined && value.status !== existing.status ? "offer.status" : "offer.update",
       targetType: "offer",
       targetId: row.id,
-      detail: { status: row.status, from: existing.status },
+      detail: {
+        status: row.status,
+        from: existing.status,
+        ...(value.essential !== undefined && value.essential !== existing.essential
+          ? { essentialFrom: existing.essential, essentialTo: value.essential, essentialReason: value.essentialReason ?? existing.essentialReason ?? null }
+          : {}),
+      },
     });
     return serializeOffer(row as unknown as NonNullable<OfferAdminRow>, {});
   } catch (e) {
@@ -876,6 +1015,7 @@ export async function growthAnalytics(opts: {
     select: {
       type: true, offerId: true, campaignId: true, placement: true,
       segments: true, customerId: true, conversionValueMinor: true, currency: true,
+      detailReason: true,
     },
     take: 50000,
     orderBy: { createdAt: "asc" },
@@ -923,6 +1063,9 @@ export async function growthAnalytics(opts: {
         case "CLICK": b.clicks += 1; b.customers.add(e.customerId); break;
         case "DISMISSED": b.dismissed += 1; break;
         case "CONVERTED":
+          // Reverted conversions (full refund) stay in the DB for history but
+          // are EXCLUDED from conversion/revenue metrics (0.18.0 refund policy).
+          if (e.detailReason?.startsWith("reverted:")) break;
           b.conversions += 1;
           b.revenueMinor += value;
           break;

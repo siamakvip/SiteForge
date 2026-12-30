@@ -8,6 +8,7 @@ import {
   refundableMinor,
   prorateUnusedMinor,
   composeSplit,
+  allocateLineDiscount,
   DEFAULT_TAX_BPS,
 } from "../../src/modules/finance/pricing";
 
@@ -70,4 +71,69 @@ test("composeSplit: wallet + provider portions", () => {
   assert.deepEqual(composeSplit(1000n, 1000n), { walletMinor: 1000n, providerMinor: 0n });
   assert.throws(() => composeSplit(1000n, 1001n), /SPLIT_INVALID/);
   assert.throws(() => composeSplit(1000n, -1n), /SPLIT_INVALID/);
+});
+
+// ─── promotion discount allocation (0.18.0 — Finance owns the money math) ────
+
+test("allocateLineDiscount: percent applies per eligible line (floor)", () => {
+  const lines = [
+    { sku: "ai-credit.small", grossMinor: 999n },
+    { sku: "wallet.topup", grossMinor: 1000n },
+  ];
+  // 12.5% = 1250 bps: 999*1250/10000 = 124.875 → 124 (floor); 1000 → 125.
+  const out = allocateLineDiscount(lines, { type: "percent", percentBps: 1250 }, null);
+  assert.deepEqual(out, [124n, 125n]);
+  // Every line discounted below zero is impossible by construction.
+  for (let i = 0; i < lines.length; i++) {
+    assert.ok(out[i] >= 0n && out[i] <= lines[i].grossMinor);
+  }
+});
+
+test("allocateLineDiscount: product-scope promotions skip ineligible lines", () => {
+  const lines = [
+    { sku: "wallet.topup", grossMinor: 2000n },
+    { sku: "ai-credit.small", grossMinor: 1000n },
+    { sku: "ssl.tls", grossMinor: 3000n },
+  ];
+  const out = allocateLineDiscount(lines, { type: "percent", percentBps: 1000 }, ["ai-credit.small"]);
+  assert.deepEqual(out, [0n, 100n, 0n], "only the ai-credit line is discounted");
+});
+
+test("allocateLineDiscount: fixed amount spreads left→right, capped per line", () => {
+  const lines = [
+    { sku: "a", grossMinor: 700n },
+    { sku: "b", grossMinor: 300n },
+  ];
+  const exact = allocateLineDiscount(lines, { type: "fixed", amountMinor: 1000n }, null);
+  assert.deepEqual(exact, [700n, 300n], "exactly the eligible subtotal");
+  const over = allocateLineDiscount(lines, { type: "fixed", amountMinor: 500n }, null);
+  assert.deepEqual(over, [500n, 0n], "spread consumes the first line first");
+  const capped = allocateLineDiscount(lines, { type: "fixed", amountMinor: 900n }, null);
+  assert.deepEqual(capped, [700n, 200n], "line 1 capped at its gross, remainder flows on");
+  const scoped = allocateLineDiscount(lines, { type: "fixed", amountMinor: 250n }, ["b"]);
+  assert.deepEqual(scoped, [0n, 250n], "scope-restricted allocation");
+  assert.throws(() => allocateLineDiscount(lines, { type: "fixed", amountMinor: 1001n }, null), /DISCOUNT_INVALID/, "fixed beyond the eligible subtotal is refused (defense in depth)");
+  assert.throws(() => allocateLineDiscount(lines, { type: "percent", percentBps: 20000 }, null), /DISCOUNT_INVALID/, "percent above 100% refused");
+  assert.throws(() => allocateLineDiscount(lines, { type: "fixed", amountMinor: -5n }, null), /DISCOUNT_INVALID/, "negative fixed refused");
+});
+
+test("allocateLineDiscount + computeLine: snapshot stays internally consistent", () => {
+  // End-to-end money invariant: subtotal − discount + tax = total, exactly the
+  // numbers Finance snapshots on the order and invoice.
+  const lines = [
+    { sku: "ai-credit.small", unitAmountMinor: 1900n, quantity: 2 },
+    { sku: "wallet.topup", unitAmountMinor: 1000n, quantity: 1 },
+  ];
+  const discounts = allocateLineDiscount(
+    lines.map((l) => ({ sku: l.sku, grossMinor: l.unitAmountMinor * BigInt(l.quantity) })),
+    { type: "percent", percentBps: 1000 },
+    ["ai-credit.small"]
+  );
+  const computed = lines.map((l, i) =>
+    computeLine({ unitAmountMinor: l.unitAmountMinor, quantity: l.quantity, discountMinor: discounts[i], taxBps: 0 })
+  );
+  const totals = computeTotals(computed);
+  assert.equal(totals.subtotalMinor, 4800n);
+  assert.equal(totals.discountMinor, 380n, "10% of 3800 (floor per line)");
+  assert.equal(totals.totalMinor, 4800n - 380n, "client cannot move the final amount — only the server's math can");
 });

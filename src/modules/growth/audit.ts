@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 export async function recordGrowthAudit(input: {
   actorId: string;
   action: string;
-  targetType: "offer" | "segment" | "campaign";
+  targetType: "offer" | "segment" | "campaign" | "promotion";
   targetId: string;
   detail?: unknown;
 }): Promise<void> {

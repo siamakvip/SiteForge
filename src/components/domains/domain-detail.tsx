@@ -7,9 +7,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { makeT } from "@/i18n/client";
+import { captureGrowthAttributionFromUrl, getGrowthAttributionEventId } from "@/lib/growth-attribution";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +44,11 @@ export function DomainDetailView({ data, locale }: { data: DomainDetailData; loc
   const [ns, setNs] = useState((data.domain?.nameservers ?? []).join(", "));
   const [attachSite, setAttachSite] = useState("");
   const [renewYears, setRenewYears] = useState(1);
+
+  // Capture `?growth=<eventId>` once (offer CTA landing) for this tab.
+  useEffect(() => {
+    captureGrowthAttributionFromUrl();
+  }, []);
 
   const domain = data.domain;
   const order = data.order;
@@ -94,7 +100,7 @@ export function DomainDetailView({ data, locale }: { data: DomainDetailData; loc
     call("renew", () => fetch(`/api/domains/${domain!.id}/renew`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ years: renewYears }),
+      body: JSON.stringify({ years: renewYears, growthEventId: getGrowthAttributionEventId() }),
     }));
 
   const attach = (siteId: string | null) =>

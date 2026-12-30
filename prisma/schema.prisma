@@ -509,6 +509,11 @@ model Setting {
   domainAutoRenewDefault   Boolean @default(false)
   // Last daily domain sweep stamp (drives the once-per-day worker sweep).
   domainSweepAt            DateTime?
+  // ---- Growth & Offers (0.18.0 attribution policy) ----
+  // How long a SERVED offer event stays claimable for order attribution
+  // (`growth=<eventId>` → order). Admin-adjustable; 0..8760h (≤ 1 year).
+  growthAttributionWindowHours Int @default(72)
+
   // ---- Finance Core (v2 billing): seller identity for invoice snapshots ----
   // Empty seller fields → invoices still finalize but with a minimal seller
   // block (platform name + support email) — never a fabricated tax identity.
@@ -1860,6 +1865,11 @@ model GrowthOffer {
   // phase 1 serve path — discounts stay out of offer pricing on purpose.
   discountJson Json?
 
+  // Why this offer is ESSENTIAL (renewal/expiry notices bypass marketing
+  // consent + the global cap). Required whenever essential=true — the admin
+  // must document the justification and it is audited on every change.
+  essentialReason String?
+
   conversionGoal GrowthConversionGoal?
   createdById    String?
 
@@ -1868,9 +1878,12 @@ model GrowthOffer {
 
   states GrowthOfferState[]
   events GrowthEvent[]
+  promotions GrowthPromotion[]
+  attributions GrowthAttribution[]
 
   @@index([status, startAt, endAt])
   @@index([campaignId])
+  @@index([essential])
 }
 
 model GrowthSegment {
@@ -1941,6 +1954,125 @@ model GrowthEvent {
   @@index([placement, type, createdAt])
   // Range scans (admin analytics, retention jobs) have no leading column.
   @@index([createdAt])
+}
+
+// Order attribution (growth → finance bridge, 0.18.0).
+//
+// One row per (orderType, orderId): the SERVED GrowthEvent whose CTA the
+// customer clicked, claimed when an ORDER is created with `growth=<eventId>`.
+// Growth owns the event/offer/campaign side; Finance owns the order side —
+// this table is the ONLY link and carries NO money logic (Finance remains the
+// sole financial source of truth; valueMinor below is an analytics copy,
+// written from the settled order, never used to move money).
+//
+// Lifecycle: PENDING (claimed at order creation) → ATTRIBUTED (order fully
+// paid → idempotent CONVERTED event) → REVERTED (full refund). A PENDING
+// claim on a cancelled order is DELETED (frees the event for a new order
+// within the validity window). DB-enforced invariants:
+//   - servedEventId @unique — one conversion per SERVED event ever;
+//   - (orderType, orderId) @unique — one attribution per order (last click
+//     replaces an earlier PENDING claim by deleting it first).
+model GrowthAttribution {
+  id            String   @id @default(cuid())
+  customerId    String
+  servedEventId String   @unique
+  offerId       String
+  offer         GrowthOffer @relation(fields: [offerId], references: [id])
+  campaignId    String?
+  placement     String
+  orderType     String // "finance_order" | "domain_order"
+  orderId       String
+  status        String   @default("PENDING") // PENDING | ATTRIBUTED | REVERTED
+  valueMinor    BigInt?
+  currency      String?
+  detailReason  String? // revert reason (full_refund, …)
+  createdAt     DateTime @default(now())
+  attributedAt  DateTime?
+  revertedAt    DateTime?
+  updatedAt     DateTime @updatedAt
+
+  @@unique([orderType, orderId])
+  @@index([customerId, status])
+  @@index([status, createdAt])
+}
+
+// Promotion / discount engine (0.18.0 phase 2 of Growth). Growth owns WHO/
+// WHEN/WHAT a promotion is (eligibility, window, caps, codes); Finance owns
+// HOW MUCH money comes off (allocation math + order/invoice snapshots) —
+// promotions never touch Wallet/Ledger and never carry a parallel price truth.
+model GrowthPromotion {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  nameEn    String
+  nameFa    String
+  status    String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED
+  // Optional advertising offer (analytics coupling only — an offer never
+  // sets prices and a promotion never needs an offer to be redeemable).
+  offerId   String?
+  offer     GrowthOffer? @relation(fields: [offerId], references: [id])
+
+  // Discount spec — percent in BASIS POINTS (1500 = 15%) or a fixed minor
+  // amount; exactly one must be set. currency is REQUIRED for fixed.
+  discountType String // "percent" | "fixed"
+  percentBps   Int?
+  amountMinor  BigInt?
+  currency     String?
+  // Minimum order SUBTOTAL (before discount) to qualify.
+  minOrderSubtotalMinor BigInt?
+
+  // Product scope — "all" | "products" (explicit sku allow-list) | "category".
+  appliesTo   String   @default("all")
+  productSkus String[]
+  category    String?
+  // Customer scope — "all" | "customers" (explicit user-id allow-list) | "segment".
+  customerScope    String   @default("all")
+  customerUserIds  String[]
+  segmentSlug      String?
+
+  // Validity window + usage caps (null = unlimited).
+  startsAt DateTime?
+  endsAt   DateTime?
+  maxRedemptions            Int?
+  maxRedemptionsPerCustomer Int?
+
+  // Codes: "public" = one code anyone eligible may use; "single" = the code
+  // is additionally bound to customerUserIds (dedicated distribution).
+  codeMode String  @default("public") // "public" | "single"
+  code     String? @unique // normalized UPPERCASE, unique across promotions
+  // Phase 2: exactly ONE discount per order (combinable=false enforced in
+  // code). The column documents the intent for a future combination engine.
+  combinable Boolean @default(false)
+
+  createdById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  redemptions GrowthPromotionRedemption[]
+
+  @@index([status])
+}
+
+// One redemption row per (promotion, order) — created INSIDE the order-create
+// transaction under the promotion advisory lock, so global/per-customer caps
+// hold exactly under concurrency. Cancelled orders void the row (cap freed).
+model GrowthPromotionRedemption {
+  id           String   @id @default(cuid())
+  promotionId  String
+  promotion    GrowthPromotion @relation(fields: [promotionId], references: [id])
+  userId       String
+  orderType    String   @default("finance_order")
+  orderId      String
+  // Analytics copy of the discount applied at order time (Finance's order
+  // snapshot is the financial truth; this row never feeds money paths).
+  discountMinor BigInt
+  currency     String
+  status       String   @default("APPLIED") // APPLIED | VOIDED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([promotionId, orderType, orderId])
+  @@index([userId, promotionId])
+  @@index([promotionId, status])
 }
 
 // Admin action audit for the growth module (spec §14).

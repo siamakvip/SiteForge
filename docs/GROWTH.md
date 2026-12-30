@@ -134,38 +134,79 @@ POST /api/growth/events   { eventId, type: "impression" | "click" | "dismiss" }
 The frontend (`src/components/growth/growth-slot.tsx`) is the ONLY renderer:
 it fetches a placement, reports impressions/clicks/dismissals and renders
 nothing when the response is empty. CTA hrefs carry `?growth=<eventId>` for
-future order attribution.
+order attribution (shipped — see the contract below).
 
-### Attribution contract (`growth=<eventId>`, audit §4)
+### Attribution contract (`growth=<eventId>` — SHIPPED in 0.18.0)
 
-Phase 1 ships the infrastructure, NOT the wiring: the CTA parameter is
-generated server-side, but no order flow consumes it yet (conversion
-attribution lands with the promotion engine in phase 2). `recordConversion`
-(`src/modules/growth/tracking.ts`) is the ONLY sanctioned entry point and
-already enforces the attribution-grade guards phase 2 must reuse:
+Attribution is WIRED end-to-end to Finance Core and Domain orders. Full
+policy: `docs/GROWTH-FINANCE-INTEGRATION.md` (single source of truth).
+Summary:
 
-- the `servedEventId` must exist, belong to THE calling customer and point at
-  THE offer being converted — foreign or forged attribution is rejected with
-  `GROWTH_EVENT_NOT_FOUND`;
-- placement / session / segments / campaign are copied from the SERVED row,
-  never taken from caller input;
-- `@@unique([servedEventId, type])` makes conversion per served event
-  idempotent (retries → `duplicate: true`, never a second conversion);
-- phase 2 must additionally: re-validate offer/campaign eligibility at
-  conversion time, define the policy for expired/dismissed events, and link
-  `relatedOrderId` to the order lifecycle (cancel/refund → attribution
-  reversal) before recording revenue.
+- CTAs carry `?growth=<eventId>` (server-generated). The client helper
+  `src/lib/growth-attribution.ts` lifts the param into sessionStorage and
+  forwards `growthEventId` on order creation (`/api/billing/v2/orders`,
+  `/api/domains/purchase`, `/api/domains/[id]/renew`).
+- `recordConversion`/`finalizeAttribution` (`src/modules/growth/tracking.ts`,
+  `attribution.ts`) are the ONLY sanctioned conversion writers. The claim
+  (`GrowthAttribution`, status PENDING) is validated INSIDE the order-create
+  transaction: ownership (SERVED row + customer), claim window
+  (`Setting.growthAttributionWindowHours`, default 72h), product binding
+  (catalog SKU vs order items; domain action REGISTER/RENEW), and one-time
+  reuse (`servedEventId @unique`). Last click wins per order; attribution
+  NEVER fails a purchase — rejections are logged and reported.
+- Conversion finalizes ONLY on a FULLY PAID order (finance
+  `finalizeAfterSettlement`; domain `confirmOrderPaid`) — idempotent via
+  `@@unique([servedEventId, type])`. Full refund → REVERTED (excluded from
+  analytics); cancel → PENDING claim released; failed finalize → recovered by
+  `POST /api/admin/growth/attributions/reclaim`.
+
+## Promotion & discount engine (0.18.0)
+
+`src/modules/growth/promotions.ts` + Finance's `allocateLineDiscount`.
+Growth owns WHO/WHEN/WHAT (code, window, product/category scope, customer
+scope incl. segment, global + per-customer caps, public vs dedicated codes);
+Finance owns HOW MUCH (per-line BigInt allocation, snapshot on Order +
+Invoice). The client sends ONLY a code string — all math and eligibility are
+server-side; one discount per order (`combinable` refused); caps hold under
+concurrency (per-promotion advisory lock + in-tx re-check + unique
+redemption index); cancelled orders void their redemption (caps freed).
+Admin: `/api/admin/growth/promotions` (+`[id]`), audited, Promotions tab in
+`/admin/growth`.
+
+## Essential-offer control (0.18.0)
+
+Essential offers bypass marketing consent AND the global daily cap, so the
+bypass is now gated: only `RENEWAL_REMINDER` offers may be essential, every
+`essential=true` requires a documented `essentialReason` (audited on every
+change), and `GET /api/admin/growth/essential` lists all essential offers
+with their reason + real 7-day served share. Disable/pause via the normal
+offer editor. Seeded renewal reminder carries its reason at seed time.
+
+## Serve-time rule validation (0.18.0, fail-closed)
+
+DB rows can hold broken rule trees (old versions, manual edits). Every serve
+re-validates: a candidate with invalid audience/exclusion JSON drops with
+`rule_error` (ONLY that offer — the placement keeps serving), invalid segment
+definitions are excluded from evaluation, first occurrences are logged
+(once per offer/segment per process) and surfaced via `ruleValid`/`ruleError`
+on the admin offers list + preview drop reasons. `evalCond` also fails closed
+on unknown operators (condition → false), and empty `{}` / `all:[]` trees are
+rejected by `validateRules` before they could ever match everything.
 
 ## Admin API (RBAC: `requireApiAdmin`, every mutation audited)
 
 | Route | Methods | Purpose |
 |---|---|---|
-| `/api/admin/growth/offers` | GET, POST | list (+funnel metrics), create |
+| `/api/admin/growth/offers` | GET, POST | list (+funnel metrics, rule health), create |
 | `/api/admin/growth/offers/[id]` | PATCH, DELETE | edit (merged re-validation), delete (only with zero events — else archive) |
 | `/api/admin/growth/segments` | GET, POST | list (incl. system), create custom |
 | `/api/admin/growth/segments/[id]` | PATCH, DELETE | edit (system: copy/active only), delete (system → 409) |
 | `/api/admin/growth/campaigns` | GET, POST | list, create (accepts `offerIds`) |
 | `/api/admin/growth/campaigns/[id]` | PATCH | edit + status machine + membership sync |
+| `/api/admin/growth/promotions` | GET, POST | promotions list / create (0.18.0) |
+| `/api/admin/growth/promotions/[id]` | PATCH, DELETE | edit / delete (refused once redemptions exist) |
+| `/api/admin/growth/essential` | GET | essential-offer oversight (reasons + served share) |
+| `/api/admin/growth/attributions/reclaim` | POST | attribution recovery sweep (idempotent) |
 | `/api/admin/growth/analytics` | GET | funnel metrics `?groupBy=offer\|campaign\|placement\|segment&from&to` |
 | `/api/admin/growth/overview` | GET | 7-day totals, top offers, placement registry |
 | `/api/admin/growth/preview` | POST | dry-run `{ placement, email?, limit?, offerId? }` — writes ZERO events |
@@ -173,9 +214,10 @@ already enforces the attribution-grade guards phase 2 must reuse:
 Validation is fully server-side (`validation.ts`): slug format, type/status
 enums, placement subset, product linkage (unknown SKU/plan → 400
 `GROWTH_PRODUCT_MISSING`), internal CTA hrefs, rule-tree structure (depth ≤ 5,
-≤ 30 conditions, operator checks), date ordering, cap bounds. Discount JSON is
-shape-checked only — the phase 1 serve path NEVER applies it (phase 2
-promotion engine; order prices stay snapshot-frozen by the finance core).
+≤ 30 conditions, operator checks), date ordering, cap bounds, the essential
+gate (type + documented reason). Discount JSON on offers stays shape-checked
+only and is NEVER applied by the serve path — real discounts live in the
+promotion engine (finance-snapshotted, see the integration doc).
 
 Campaign status machine: `DRAFT→SCHEDULED/ACTIVE/ARCHIVED`,
 `SCHEDULED→ACTIVE/PAUSED/ARCHIVED`, `ACTIVE→PAUSED/COMPLETED/ARCHIVED`,
@@ -185,11 +227,13 @@ Violations → 409 `GROWTH_CAMPAIGN_TRANSITION`. Activate/pause needs no deploy.
 ## Admin UI
 
 `/admin/growth` — tabs: Overview (7-day funnel + top offers), Offers
-(table + full editor + per-offer Preview with optional customer email),
-Segments (system + custom), Campaigns (status machine + member offers +
-campaign-level cap override), Analytics (group by offer/campaign/placement/
-segment with date range), Placements (registry + phase map), Settings
-(defaults reference). English-only by convention (all admin UI).
+(table + full editor + per-offer Preview with optional customer email +
+rule-health badges), Segments (system + custom), Campaigns (status machine +
+member offers + campaign-level cap override), Promotions (0.18.0 discount
+engine), Essential (0.18.0 oversight: reasons + served share), Analytics
+(group by offer/campaign/placement/segment with date range), Placements
+(registry + phase map), Settings (defaults reference). English-only by
+convention (all admin UI).
 
 ## Building & managing campaigns (how-to)
 
@@ -213,34 +257,43 @@ segment with date range), Placements (registry + phase map), Settings
    is only possible before the first funnel event (history stays analyzable).
 6. **Measure** — Analytics tab: eligible → served → impression → click →
    dismissed funnel per offer/campaign/placement/segment, CTR, dismissal
-   rate, conversions + attributed revenue (phase 1 records the event
-   infrastructure; automatic order attribution lands with the promotion
-   engine in phase 2 via the `growth=<eventId>` CTA parameter).
+   rate, conversions + attributed revenue (conversions finalize when the
+   attributed order is FULLY paid; full refunds revert them out of the
+   metrics — see `docs/GROWTH-FINANCE-INTEGRATION.md`).
 
 ## Data model (prisma)
 
-`GrowthOffer` (product linkage + targeting JSON + caps) · `GrowthSegment`
-(rule trees; system segments seeded) · `GrowthCampaign` (status machine +
-frequency override) · `GrowthOfferState` (per-customer counters + dismissal
-window) · `GrowthEvent` (funnel, idempotent interactions) · `GrowthAudit`
-(admin trail) · `User.marketingOptIn` (marketing opt-out; essential notices
-ignore it).
+`GrowthOffer` (product linkage + targeting JSON + caps + `essentialReason`) ·
+`GrowthSegment` (rule trees; system segments seeded) · `GrowthCampaign`
+(status machine + frequency override) · `GrowthOfferState` (per-customer
+counters + dismissal window) · `GrowthEvent` (funnel, idempotent
+interactions) · `GrowthAttribution` (0.18.0 order-attribution bridge:
+PENDING → ATTRIBUTED → REVERTED, unique per served event AND per order) ·
+`GrowthPromotion` + `GrowthPromotionRedemption` (0.18.0 discount engine) ·
+`GrowthAudit` (admin trail) · `User.marketingOptIn` (marketing opt-out;
+essential notices ignore it) · `Setting.growthAttributionWindowHours`
+(attribution claim window, default 72h).
 
 Seed (`prisma/seed.ts`, create-only — never clobbers admin edits): 13 system
 segments + 5 starter offers, all **DRAFT** — nothing is customer-visible
-until an admin activates it (no forced marketing, spec §16).
+until an admin activates it (no forced marketing, spec §16). The seeded
+renewal reminder ships with its documented `essentialReason`.
 
 ## Phases
 
-- **Phase 1 (this release)** — catalog, basic segmentation, eligibility
-  rules, placement API, dashboard/domain/checkout/billing placements,
-  frequency capping, impression/click tracking, admin management, audit.
-- **Phase 2** — promotion & discount engine (backend-applied, order snapshot),
-  campaign budget caps, notification center + email placements, marketing
-  consent UI.
+- **Phase 1 (0.17.x)** — catalog, basic segmentation, eligibility rules,
+  placement API, dashboard/domain/checkout/billing placements, frequency
+  capping, impression/click tracking, admin management, audit.
+- **Phase 2 (0.18.0, this release)** — attribution wired to Finance Core +
+  domain orders (`growth=<eventId>` → claim → idempotent conversion → refund
+  reversal, recovery sweep), promotion & discount engine (backend-applied,
+  order/invoice snapshot, caps concurrency-safe), essential-offer control
+  (type gate + documented reason + audit + oversight report), serve-time
+  fail-closed rule validation, register-first-domain audience data repair.
 - **Phase 3** — A/B testing infrastructure (event `variant` column ready),
   behavioral targeting, predictive ranking (swap `ranking.scoreOffer`),
-  incremental revenue measurement, wizard placement.
+  incremental revenue measurement, wizard placement, notification center +
+  email placements, marketing consent UI, discount combination engine.
 
 ## Operations
 

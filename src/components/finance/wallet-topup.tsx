@@ -4,10 +4,11 @@
 // (admin-managed prices). Creates an order, starts checkout, redirects to the
 // provider (mock in dev). Credit lands ONLY after verified settlement.
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { makeT } from "@/i18n/client";
+import { captureGrowthAttributionFromUrl, getGrowthAttributionEventId } from "@/lib/growth-attribution";
 
 type Preset = { priceId: string; currency: string; unitAmountMinor: string; label: string };
 
@@ -16,6 +17,11 @@ export function WalletTopup({ presets, allowMock, locale }: { presets: Preset[];
   const t = makeT(locale);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Capture `?growth=<eventId>` once (offer CTA landing) for this tab.
+  useEffect(() => {
+    captureGrowthAttributionFromUrl();
+  }, []);
 
   async function topup(preset: Preset) {
     setBusy(preset.priceId);
@@ -27,6 +33,7 @@ export function WalletTopup({ presets, allowMock, locale }: { presets: Preset[];
         body: JSON.stringify({
           items: [{ sku: "wallet.topup", quantity: 1, priceId: preset.priceId }],
           idempotencyKey: `topup-${preset.priceId}-${Date.now()}`,
+          growthEventId: getGrowthAttributionEventId(),
         }),
       });
       const created = await create.json();

@@ -14,10 +14,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return bad("Too many renewal attempts. Please wait a bit.", 429, "RATE_LIMITED");
   }
 
-  const body = (await req.json().catch(() => ({}))) as { years?: unknown } | null;
+  const body = (await req.json().catch(() => ({}))) as { years?: unknown; growthEventId?: unknown } | null;
   if (body?.years !== undefined && (typeof body.years !== "number" || body.years < 1 || body.years > 10)) {
     return bad("Years must be 1–10.", 400, "DOMAIN_YEARS_INVALID");
   }
+  const growthEventId =
+    typeof body?.growthEventId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.growthEventId)
+      ? body.growthEventId
+      : undefined;
 
   try {
     const outcome = await createRenewOrder({
@@ -25,6 +29,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       role: guard.user.role,
       domainId: id,
       years: typeof body?.years === "number" ? body.years : undefined,
+      growthEventId,
     });
     return ok(outcome);
   } catch (e) {

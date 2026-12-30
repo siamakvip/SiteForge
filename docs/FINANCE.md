@@ -24,6 +24,7 @@ Customer UI (/dashboard/billing/*)         Admin UI (/admin/finance)
           quotes         — proforma documents (advisory only)
           catalog        — products/prices; orders snapshot everything
           pricing        — pure math (totals/tax-bps/proration/refund bounds)
+                           + promotion discount allocation (0.18.0)
           state          — test-locked transition tables
           webhooks       — ingest (verify→store→process→DLQ/replay)
           reconciliation — difference checks + declarative resolution
@@ -160,14 +161,34 @@ them encrypted per row (test/live mode per provider). Webhook endpoints:
 
 | Route | Purpose |
 |---|---|
-| `POST /api/billing/v2/orders` | create order from catalog items (idempotencyKey honored) |
+| `POST /api/billing/v2/orders` | create order from catalog items (idempotencyKey honored; 0.18.0: accepts `growthEventId` + `discountCode`, response may include `attribution`/`discount`) |
 | `GET /api/billing/v2/orders` / `[id]` | list / detail (ownership-enforced) |
 | `POST /api/billing/v2/orders/[id]/checkout` | `{method:"provider"|"wallet"|"split"}` |
-| `POST /api/billing/v2/orders/[id]/cancel` | cancel while PENDING_PAYMENT |
+| `POST /api/billing/v2/orders/[id]/cancel` | cancel while PENDING_PAYMENT (also releases the growth attribution claim + voids discount redemptions) |
 | `GET /api/billing/v2/wallet` | balances per currency + ledger rows + HELD invariant |
 | `GET /api/billing/v2/invoices` / `[id]` | list / detail (`?format=html` printable) |
 | `GET/PUT /api/billing/v2/profile` | billing profile |
 | `GET /api/billing/v2/catalog` | active products |
+
+## Growth integration (0.18.0 — read `docs/GROWTH-FINANCE-INTEGRATION.md` first)
+
+Finance stays the ONLY financial source of truth; the Growth engine is a
+consumer of finance facts, never a writer of money:
+
+- **Attribution**: order creation claims a SERVED growth event
+  (`growth/attribution.claimAttribution`, fail-safe inside the creating
+  transaction); settlement finalizes the conversion
+  (`finalizeAfterSettlement` → `safeFinalizeGrowthAttribution`, fires only
+  when the order is fully paid, idempotent); full refunds revert it
+  (`notifyOrderRefundApplied` → status REVERTED, analytics exclude reverted
+  rows); customer cancel releases the PENDING claim. Failed finalize writes
+  are recovered by `POST /api/admin/growth/attributions/reclaim`.
+- **Discounts**: the client sends only a code; Growth resolves eligibility
+  (`growth/promotions.resolvePromotionForOrder`), Finance computes the money
+  (`allocateLineDiscount`) INSIDE the order transaction under a per-promotion
+  advisory lock and snapshots subtotal/discount/tax/total on the order +
+  invoice. Cancelled orders void their redemption rows. No wallet/ledger
+  writes, no parallel price truth, one discount per order.
 
 ## API (admin)
 

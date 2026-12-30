@@ -21,6 +21,7 @@ import { computeSaleCents, type TldMarkupOverride } from "./pricing";
 import { recordDomainEvent, DOMAIN_EVENT_TYPES } from "./events";
 import { forbiddenError } from "./access";
 import { startDomainCheckout, settleDomainCheckout } from "@/modules/billing/payment-gateway";
+import { claimAttribution, safeFinalizeGrowthAttribution, safeReleaseGrowthClaim } from "@/modules/growth/attribution";
 
 // ---------- coded service errors ----------
 
@@ -106,6 +107,8 @@ async function cancelOrder(orderId: string, reason: string): Promise<void> {
     where: { id: orderId, status: "PENDING_PAYMENT" },
     data: { status: "CANCELLED", errorMessage: reason },
   });
+  // Release the PENDING growth claim — cancel must not consume the click.
+  await safeReleaseGrowthClaim({ orderType: "domain_order", orderId });
   await recordDomainEvent({ orderId, type: "ORDER_CANCELLED", detail: { reason } });
 }
 
@@ -120,6 +123,10 @@ export type PurchaseInput = {
   acceptTerms?: boolean;
   /** BCP-47 language for IDN registrations (Vercel requires it for punycode). */
   languageCode?: string;
+  /** SERVED growth event id from the offer CTA — claimed server-side
+   *  (ownership/window/product binding validated in growth/attribution);
+   *  a rejected claim never fails the order. */
+  growthEventId?: string;
 };
 
 export type PurchaseOutcome =
@@ -207,6 +214,20 @@ export async function createRegisterOrder(input: PurchaseInput): Promise<Purchas
     return order.id;
   });
 
+  // Attribution claim (post-commit, fail-safe) — the domain ORDER was born
+  // PENDING_PAYMENT; if checkout below fails, cancelOrder releases the claim.
+  if (input.growthEventId) {
+    await claimAttribution({
+      userId: input.userId,
+      eventId: input.growthEventId,
+      orderType: "domain_order",
+      orderId,
+      domainAction: "REGISTER",
+    }).catch((e) => {
+      console.warn(`[growth] attribution claim error on domain order ${orderId}:`, e instanceof Error ? e.message : e);
+    });
+  }
+
   // Checkout AFTER commit (the billing layer may do network I/O).
   try {
     const checkout = await startDomainCheckout(orderId, input.userId);
@@ -228,6 +249,7 @@ export async function createRenewOrder(input: {
   role: string;
   domainId: string;
   years?: number;
+  growthEventId?: string;
 }): Promise<PurchaseOutcome> {
   const domain = await db.managedDomain.findUnique({ where: { id: input.domainId } });
   if (!domain) throw new DomainServiceError("DOMAIN_NOT_FOUND");
@@ -282,6 +304,18 @@ export async function createRenewOrder(input: {
     return order.id;
   });
 
+  if (input.growthEventId) {
+    await claimAttribution({
+      userId: domain.ownerId,
+      eventId: input.growthEventId,
+      orderType: "domain_order",
+      orderId,
+      domainAction: "RENEW",
+    }).catch((e) => {
+      console.warn(`[growth] attribution claim error on domain order ${orderId}:`, e instanceof Error ? e.message : e);
+    });
+  }
+
   try {
     const checkout = await startDomainCheckout(orderId, domain.ownerId);
     if (checkout.mode === "instant") {
@@ -324,6 +358,16 @@ export async function confirmOrderPaid(orderId: string): Promise<{ ok: boolean; 
     orderId,
     type: DOMAIN_EVENT_TYPES.PAYMENT_CONFIRMED,
     detail: { saleUsdCents: order.salePriceUsdCents, currency: order.currency },
+  });
+
+  // Growth attribution finalize — conversion fires exactly ON the payment-
+  // confirmed transition (the conditional update above is the single race-
+  // safe PAID writer), value = the USD-cents sale snapshot (fail-safe).
+  await safeFinalizeGrowthAttribution({
+    orderType: "domain_order",
+    orderId,
+    valueMinor: BigInt(order.salePriceUsdCents),
+    currency: order.currency,
   });
 
   await db.domainJob.create({

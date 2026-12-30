@@ -23,6 +23,7 @@ import {
 } from "./wallet";
 import { runOrderProvisioning } from "./provisioning";
 import { resolveProvider, resolvePreferredProvider, resolveMockProvider } from "./adapters";
+import { safeFinalizeGrowthAttribution, safeRevertGrowthAttributionIfFullyRefunded } from "@/modules/growth/attribution";
 import type { NormalizedRefund, NormalizedWebhookEvent } from "./types";
 
 type Tx = import("@/generated/prisma/client").Prisma.TransactionClient;
@@ -492,11 +493,23 @@ export async function settleTransaction(
 export async function finalizeAfterSettlement(txId: string): Promise<void> {
   const txRow = await db.paymentTransaction.findUnique({ where: { id: txId }, select: { orderId: true } });
   if (!txRow) return;
-  const order = await db.order.findUnique({ where: { id: txRow.orderId }, select: { paidMinor: true, totalMinor: true, status: true } });
+  const order = await db.order.findUnique({ where: { id: txRow.orderId }, select: { paidMinor: true, totalMinor: true, status: true, currency: true } });
   if (!order) return;
-  if (order.paidMinor >= order.totalMinor && order.status === "PAID") {
-    await setFulfillment(txRow.orderId, "IN_PROGRESS");
-    await runOrderProvisioning(txRow.orderId);
+  if (order.paidMinor >= order.totalMinor) {
+    // Growth attribution finalize — analytics-only, fail-safe (a failed write
+    // stays a PENDING claim the reclaim sweeper finalizes later). Conversion
+    // fires exactly when the order is FULLY paid — a return from the payment
+    // page or a partial settlement never counts (spec §6/§15).
+    await safeFinalizeGrowthAttribution({
+      orderType: "finance_order",
+      orderId: txRow.orderId,
+      valueMinor: order.totalMinor,
+      currency: order.currency,
+    });
+    if (order.status === "PAID") {
+      await setFulfillment(txRow.orderId, "IN_PROGRESS");
+      await runOrderProvisioning(txRow.orderId);
+    }
   }
 }
 
@@ -688,6 +701,7 @@ export async function initiateRefund(
       actorRole: "ADMIN",
       detail: { refundId, destination: "WALLET", reason: input.reason },
     });
+    await notifyOrderRefundApplied(txRow.orderId);
     return { refundId, status: "SUCCEEDED" };
   }
 
@@ -776,6 +790,7 @@ export async function initiateRefund(
       destination: "ORIGINAL_METHOD",
     },
   });
+  if (nextStatus === "SUCCEEDED") await notifyOrderRefundApplied(txRow.orderId);
   return { refundId: intent.id, status: nextStatus };
 }
 
@@ -802,7 +817,32 @@ export async function settleRefund(
     userId: record.userId,
     detail: { refundId, status: next, amountMinor: record.amountMinor.toString() },
   });
+  if (next === "SUCCEEDED" && record.orderId) await notifyOrderRefundApplied(record.orderId);
   return { applied: true };
+}
+
+/**
+ * Post-commit refund hook: when a refund has consumed the ENTIRE paid amount
+ * the growth conversion is reverted (fail-safe, analytics-only). Partial
+ * refunds intentionally keep the conversion — net revenue reads Finance's
+ * refundedMinor (docs/GROWTH-FINANCE-INTEGRATION.md).
+ */
+async function notifyOrderRefundApplied(orderId: string): Promise<void> {
+  try {
+    const order = await db.order.findUnique({
+      where: { id: orderId },
+      select: { paidMinor: true, refundedMinor: true },
+    });
+    if (!order) return;
+    await safeRevertGrowthAttributionIfFullyRefunded({
+      orderType: "finance_order",
+      orderId,
+      paidMinor: order.paidMinor,
+      refundedMinor: order.refundedMinor,
+    });
+  } catch (e) {
+    console.warn(`[growth] refund hook failed (order ${orderId}):`, e instanceof Error ? e.message : e);
+  }
 }
 
 /** Webhook-driven refund correlation: find by provider refund reference. */
