@@ -80,6 +80,16 @@ export function DomainDetailView({ data, locale }: { data: DomainDetailData; loc
       body: JSON.stringify({ autoRenew: !domain!.autoRenew }),
     }));
 
+  // Registrant contact verification (clientHold risk) — read straight from
+  // the registrar; the server records a WARNING event when unverified.
+  const [contactVerification, setContactVerification] = useState<null | { verified: boolean | null; verifyBy: string | null; note: string | null }>(null);
+  const checkContactVerification = async () => {
+    const json = await call("contact-verification", () => fetch(`/api/domains/${domain!.id}/contact-verification`));
+    if (json && typeof json === "object" && "verified" in json) {
+      setContactVerification({ verified: json.verified, verifyBy: json.verifyBy ?? null, note: json.note ?? null });
+    }
+  };
+
   const renew = () =>
     call("renew", () => fetch(`/api/domains/${domain!.id}/renew`, {
       method: "POST",
@@ -174,14 +184,43 @@ export function DomainDetailView({ data, locale }: { data: DomainDetailData; loc
             </div>
           ) : null}
 
-          {/* Auto-renew toggle */}
+          {/* Auto-renew toggle — enabling is refused by the server until a
+              customer financing mechanism exists (registrar-side auto-renew
+              would bill the PLATFORM's own payment method). */}
           {caps.has("autoRenew") && isActive ? (
             <div className="rounded-2xl border border-line p-5">
               <h2 className="text-sm font-semibold text-white">{t("dmt.autoRenewLabel")}</h2>
-              <Button size="sm" variant="outline" className="mt-3" onClick={toggleAutoRenew} disabled={busy !== null}>
-                {busy === "autorenew" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {domain.autoRenew ? "OFF" : "ON"}
-              </Button>
+              <div className="mt-2 flex items-center gap-3">
+                <Button size="sm" variant="outline" onClick={toggleAutoRenew} disabled={busy !== null || domain.autoRenew}>
+                  {busy === "autorenew" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {domain.autoRenew ? "ON" : "OFF"}
+                </Button>
+                <p className="text-xs text-slate-500">{t("dmt.autoRenewUnavailable")}</p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Contact verification (clientHold risk) */}
+          {caps.has("contactVerification") && isActive ? (
+            <div className="rounded-2xl border border-line p-5">
+              <h2 className="text-sm font-semibold text-white">{t("dmt.contactVerification")}</h2>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <Button size="sm" variant="outline" onClick={checkContactVerification} disabled={busy !== null}>
+                  {busy === "contact-verification" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {t("dmt.contactVerificationCheck")}
+                </Button>
+                {contactVerification ? (
+                  contactVerification.verified === true ? (
+                    <Badge tone="PAID">{t("dmt.contactVerified")}</Badge>
+                  ) : contactVerification.verified === false ? (
+                    <span className="text-xs text-red-300">
+                      {t("dmt.contactUnverified")}{contactVerification.verifyBy ? ` · ${t("dmt.contactVerifyBy")}: ${contactVerification.verifyBy.slice(0, 10)}` : ""}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-400">{contactVerification.note ?? "—"}</span>
+                  )
+                ) : null}
+              </div>
             </div>
           ) : null}
 

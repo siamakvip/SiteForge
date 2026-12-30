@@ -99,6 +99,15 @@ export type TransferStatus = {
   errorMessage?: string;
 };
 
+/** Registrant contact-email verification (Vercel: clientHold after 15 days). */
+export type ContactVerificationStatus = {
+  /** true = verified · false = pending (verifyBy set) · null = cannot ask now. */
+  verified: boolean | null;
+  verifyBy?: string | null;
+  email?: string | null;
+  note?: string;
+};
+
 export type AdapterOpLogEntry = {
   endpoint: string;
   method: string;
@@ -152,6 +161,7 @@ export const ADAPTER_CAPABILITIES = [
   "transferStatus",
   "details",
   "contactSchema",
+  "contactVerification",
   "cancelOrder",
 ] as const;
 
@@ -169,6 +179,8 @@ export interface DomainAdapter {
   getSupportedTlds(): Promise<string[]>;
   /** TLD-specific registrant contact schema; null = generic contact only. */
   getContactSchema(tld: string): Promise<Record<string, unknown> | null>;
+  /** Registrant contact-email verification state (clientHold risk). */
+  getContactVerification?(name: string): Promise<ContactVerificationStatus>;
 
   registerDomain(input: RegisterInput): Promise<RegistrationOutcome>;
   /** Ask the provider about a previously SUBMITTED order. */
@@ -179,7 +191,8 @@ export interface DomainAdapter {
   /** Full registrar-side record; DomainAdapterError(UNSUPPORTED) when absent. */
   getDomainDetails(name: string): Promise<DomainDetails>;
   updateNameservers(name: string, nameservers: string[]): Promise<{ nameservers: string[] }>;
-  getNameservers(name: string): Promise<string[]>;
+  /** Optional where the provider has no read-back endpoint. */
+  getNameservers?(name: string): Promise<string[]>;
   setAutoRenew(name: string, enabled: boolean): Promise<void>;
 
   /** Transfer a customer-owned domain INTO the platform registrar account. */

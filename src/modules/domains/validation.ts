@@ -98,7 +98,9 @@ function isNonEmptyString(v: unknown): v is string {
 /**
  * Validate + normalize registrant contact. Returns the cleaned contact or a
  * coded error. The country must be ISO alpha-2 (the registrar's registry
- * requirement); everything else is length-clamped.
+ * requirement); the phone MUST be E.164 (+<CC><number>, 7–15 digits) — the
+ * Vercel registrar rejects anything else, and such a rejection would land
+ * AFTER the money was taken (audit B7).
  */
 export function validateContact(
   input: ContactInput
@@ -109,8 +111,11 @@ export function validateContact(
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(input.email))) return { ok: false, error: "CONTACT_EMAIL_INVALID" };
   if (!/^[A-Za-z]{2}$/.test(String(input.country).trim())) return { ok: false, error: "CONTACT_COUNTRY_INVALID" };
-  const phone = String(input.phone).trim();
-  if (!/^\+?[0-9\s().-]{5,20}$/.test(phone)) return { ok: false, error: "CONTACT_PHONE_INVALID" };
+  // E.164: strip formatting (spaces, dashes, parens, dots), then require the
+  // strict +CC… shape. Store the NORMALIZED form (no spaces/punctuation).
+  const phoneRaw = String(input.phone).trim();
+  const phone = phoneRaw.replace(/[\s().\-]/g, "");
+  if (!/^\+[1-9]\d{6,14}$/.test(phone)) return { ok: false, error: "CONTACT_PHONE_INVALID" };
 
   const contact: DomainContactShape = {
     firstName: String(input.firstName).trim().slice(0, 100),

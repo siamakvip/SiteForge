@@ -38,6 +38,8 @@ export type StubScript = {
   failRenewWith?: string;
   /** tlds reported as supported */
   tlds?: string[];
+  /** contact-verification reports the registrant as NOT verified */
+  contactUnverified?: boolean;
 };
 
 function loadScript(): StubScript {
@@ -53,7 +55,7 @@ function loadScript(): StubScript {
 }
 
 const CAPS: ReadonlySet<AdapterCapability> = new Set([
-  "search", "pricing", "register", "renew", "nameservers", "autoRenew", "transferIn", "transferStatus", "contactSchema",
+  "search", "pricing", "register", "renew", "nameservers", "autoRenew", "transferIn", "transferStatus", "contactSchema", "contactVerification",
 ]);
 
 export function createStubAdapter(): DomainAdapter {
@@ -125,6 +127,10 @@ export function createStubAdapter(): DomainAdapter {
 
     async getContactSchema() {
       return null;
+    },
+
+    async getContactVerification() {
+      return { verified: script.contactUnverified === true ? false : true };
     },
 
     async registerDomain(input: RegisterInput): Promise<RegistrationOutcome> {

@@ -80,3 +80,20 @@ test("clampYears bounds by TLD policy", () => {
   assert.equal(clampYears(11, 1, 10), null);
   assert.equal(clampYears("3", 1, 10), null, "non-number");
 });
+
+test("contact phone: E.164 required and normalized (audit B7 — provider rejects non-E.164 AFTER payment)", () => {
+  const ok = validateContact({
+    firstName: "A", lastName: "B", email: "a@b.co", phone: "+49 (30) 123-456",
+    address1: "x", city: "y", zip: "z", country: "DE",
+  });
+  assert.ok(ok.ok, "formatted E.164 accepted");
+  assert.equal(ok.ok && ok.contact.phone, "+4930123456", "stored normalized (no punctuation)");
+
+  const bad = (phone: string) =>
+    validateContact({ firstName: "A", lastName: "B", email: "a@b.co", phone, address1: "x", city: "y", zip: "z", country: "DE" }).ok;
+  assert.equal(bad("0912 345 6789"), false, "no country code (+) → reject");
+  assert.equal(bad("+4930"), false, "too short");
+  assert.equal(bad("+0 1234567"), false, "CC cannot start with 0");
+  assert.equal(bad("+49abc123456"), false, "letters → reject");
+  assert.equal(bad("+49 123456789012345678"), false, "too long (>15 digits)");
+});

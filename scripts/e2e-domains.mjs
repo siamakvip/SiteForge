@@ -129,8 +129,15 @@ async function main() {
 
   // ---------- B. happy path ----------
   setScript({ registerUsdCents: 1200, renewUsdCents: 1400, tlds: ["test", "com", "io"], registrationStatuses: ["completed"] });
+  // Audit B8: registrar-side auto-renew bills the PLATFORM's payment method
+  // with no customer financing mechanism → refused (DOMAIN_AUTORENEW_NO_FINANCING).
+  const blocked = await a("POST", "/api/domains/purchase", {
+    name: `blocked-${stamp}.test`, years: 1, acceptTerms: true, contact, autoRenew: true,
+  });
+  check("B0. autoRenew=true refused (no financing mechanism)", blocked.status === 409 && blocked.json?.code === "DOMAIN_AUTORENEW_NO_FINANCING", JSON.stringify(blocked.json ?? blocked.status));
+
   const buy = await a("POST", "/api/domains/purchase", {
-    name: `happy-${stamp}.test`, years: 1, acceptTerms: true, contact, autoRenew: true,
+    name: `happy-${stamp}.test`, years: 1, acceptTerms: true, contact, autoRenew: false,
   });
   check("B. purchase starts (instant mock settle)", buy.status === 200 && buy.json?.mode === "instant", JSON.stringify(buy.json ?? buy.status));
 
@@ -140,6 +147,10 @@ async function main() {
     return rows.find((d) => d.name === `happy-${stamp}.test` && d.status === "ACTIVE") ?? null;
   }, { label: "asset ACTIVE" });
   check("B2. asset reaches ACTIVE via REGISTER job", Boolean(asset));
+  if (asset) {
+    const cv = await a("GET", `/api/domains/${asset.id}/contact-verification`);
+    check("B3. contact verification reachable (stub: verified)", cv.status === 200 && cv.json?.verified === true, JSON.stringify(cv.json ?? cv.status));
+  }
 
   // ---------- C. duplicate prevention ----------
   setScript({ registerUsdCents: 1200, renewUsdCents: 1400, tlds: ["test", "com", "io"], registrationStatuses: ["pending"] });

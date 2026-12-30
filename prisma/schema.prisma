@@ -499,8 +499,11 @@ model Setting {
   domainSearchTtlSeconds   Int     @default(3600)
   // Expiry warning horizon for the daily sweep (EXPIRING status + event).
   domainRenewalWarningDays Int     @default(30)
-  // Default auto-renew preference applied at registration.
-  domainAutoRenewDefault   Boolean @default(true)
+  // Default auto-renew preference applied at registration. FALSE: registrar-
+  // side auto-renew bills the PLATFORM's own payment method and there is no
+  // customer funding mechanism yet (finance phase) — enabling it is refused
+  // in code (DOMAIN_AUTORENEW_NO_FINANCING).
+  domainAutoRenewDefault   Boolean @default(false)
   // Last daily domain sweep stamp (drives the once-per-day worker sweep).
   domainSweepAt            DateTime?
   // ---- Finance Core (v2 billing): seller identity for invoice snapshots ----
@@ -969,7 +972,9 @@ model ManagedDomain {
   registeredAt    DateTime?
   expiresAt       DateTime?
   periodYears     Int                 @default(1)
-  autoRenew       Boolean             @default(true)
+  // FALSE by default: registrar-side auto-renew would bill the PLATFORM's own
+  // payment method (no customer financing mechanism yet — finance phase).
+  autoRenew       Boolean             @default(false)
   // Last known NS set from the provider (provider-authoritative copy).
   nameserversJson Json?
   // Free-form provider DNS status note ("propagating", "ok", …) when the

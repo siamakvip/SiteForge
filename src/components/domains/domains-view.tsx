@@ -90,7 +90,9 @@ export function DomainsView({
   const [buying, setBuying] = useState<SearchRow | null>(null);
   const [contact, setContact] = useState({ firstName: "", lastName: "", email: "", phone: "", address1: "", address2: "", city: "", state: "", zip: "", country: "", companyName: "" });
   const [years, setYears] = useState(1);
-  const [autoRenew, setAutoRenew] = useState(true);
+  // Auto-renew is NOT offered: registrar-side auto-renew bills the PLATFORM's
+  // own payment method and there is no customer funding mechanism yet
+  // (finance phase). Always false, per the financing guard on the server.
   const [terms, setTerms] = useState(false);
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
@@ -148,7 +150,7 @@ export function DomainsView({
       const res = await fetch("/api/domains/purchase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: buying.name, years, autoRenew, acceptTerms: terms, contact }),
+        body: JSON.stringify({ name: buying.name, years, autoRenew: false, acceptTerms: terms, contact }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.code ?? "error");
@@ -302,10 +304,7 @@ export function DomainsView({
               <p className="mt-1 text-xs text-slate-500">{t("dmt.col.price")}: <span className="font-semibold text-white">${(((buying.saleUsdCents ?? 0) * years) / 100).toFixed(2)}</span></p>
             </div>
             <div className="flex items-end">
-              <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
-                {t("dmt.autoRenewLabel")}
-              </label>
+              <p className="text-xs text-slate-500">{t("dmt.autoRenewUnavailable")}</p>
             </div>
           </div>
           <h3 className="mt-5 text-sm font-semibold text-white">{t("dmt.contactInfo")}</h3>

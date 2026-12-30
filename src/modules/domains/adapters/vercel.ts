@@ -1,31 +1,36 @@
 // Vercel Domains Registrar adapter — the phase-1 operational provider.
 //
-// API reference (checked 2026-12-30): https://vercel.com/docs/domains/registrar-api
+// API reference (re-verified against the CURRENT docs + OpenAPI spec on
+// 2026-12-30, Production Readiness Audit):
+//   https://vercel.com/docs/domains/registrar-api  (+ the 17 endpoint pages
+//   under /docs/rest-api/domains-registrar/*, cross-checked against
+//   https://vercel.com/openapi.json — exactly 19 operations under /v1/registrar)
 //   base     https://api.vercel.com/v1/registrar
 //   auth     Authorization: Bearer <token>  (env DOMAINS_VERCEL_TOKEN)
 //   scope    optional team via DOMAINS_VERCEL_TEAM_ID (?teamId=…)
-// Endpoints used here (exact paths from the official REST reference):
-//   POST /domains/search                      batch search (1–200 names)
-//   GET  /domains/availability?name=…         single availability
-//   POST /domains/availability/bulk           bulk availability
-//   GET  /tlds                                supported TLD catalog
-//   GET  /tlds/pricing                        per-TLD pricing
-//   GET  /domains/pricing?name=…              per-domain pricing
-//   GET  /tlds/contact-schemas?tld=…          TLD-specific contact fields
-//   POST /domains/{domain}/buy                purchase → { orderId, _links }
-//   GET  /orders/{orderId}                    order status
-//   POST /domains/{domain}/renew              renewal
-//   POST /domains/{domain}/autorenew          auto-renew toggle
-//   POST /domains/{domain}/nameservers        NS update
-//   GET  /domains/{domain}/auth-code          outbound transfer auth code
-//   POST /transfers                           transfer INTO Vercel
-//   GET  /transfers/{transferId}              transfer status
+// Endpoints used here (exact current paths/methods):
+//   POST /domains/search                          batch search (1–200 names)
+//   GET  /tlds/supported                          supported TLD catalog
+//   GET  /domains/{domain}/price                  per-domain price
+//   GET  /domains/{domain}/contact-info/schema    TLD-specific contact fields
+//   POST /domains/{domain}/buy                    purchase → { orderId, _links }
+//   GET  /orders/{orderId}                        order status
+//   POST /domains/{domain}/renew                  renewal
+//   PATCH /domains/{domain}/auto-renew            auto-renew toggle → 204
+//   PATCH /domains/{domain}/nameservers           NS update → 204
+//   GET  /domains/{domain}/contact-verification   registrant email verification
+//   GET  /domains/{domain}/auth-code              outbound transfer auth code
+//   POST /domains/{domain}/transfer               transfer INTO Vercel
+//   GET  /domains/{domain}/transfer               transfer status (by DOMAIN)
+//
+// Error codes are snake_case (error.code on 400s) + kebab-case order-level
+// errors — matched here explicitly; legacy PascalCase kept as a fallback.
 //
 // Known real limitations (documented in docs/DOMAINS.md):
 //   - NO sandbox/test mode; purchases bill a real payment method.
-//   - NO cancel-order endpoint → cancelOrder = UNSUPPORTED.
-//   - NO "get domain details" endpoint in the registrar API → getDomainDetails
-//     probes the registry-ish endpoints we DO have; may be incomplete.
+//   - NO cancel-order endpoint (zero DELETE methods in the OpenAPI spec).
+//   - NO registrar "domain details" endpoint (order status reconciles instead).
+//   - NO GET nameservers endpoint (write-only; echo our last submit).
 //   - Prices are USD (dollars in the API; converted to cents here).
 //   - Registrant email must be verified within 15 days or the domain goes on
 //     clientHold; ICANN 60-day transfer locks apply after registration.
@@ -33,6 +38,7 @@
 import {
   DomainAdapterError,
   type AdapterCapability,
+  type AdapterErrorCode,
   type AdapterOpLogEntry,
   type AvailabilityResult,
   type DomainAdapter,
@@ -62,7 +68,10 @@ export type VercelAdapterDeps = {
 // ---------- defensive response helpers (the API shape is kept at arm's length) ----------
 
 function pickNumber(v: unknown): number | null {
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  // Prices may arrive as numeric strings ("13.00") per the price endpoints.
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  return null;
 }
 
 function pickString(v: unknown): string | null {
@@ -77,6 +86,8 @@ export function dollarsToCents(v: unknown): number | null {
 
 type RawPriceShape = { register?: unknown; renew?: unknown; purchase?: unknown; premium?: unknown };
 
+type RawPriceEndpointShape = { purchasePrice?: unknown; renewalPrice?: unknown; transferPrice?: unknown; premium?: unknown };
+
 function extractPrice(raw: unknown): DomainPricing {
   const p = (raw ?? {}) as RawPriceShape;
   const registerUsdCents = dollarsToCents(p.register ?? p.purchase);
@@ -84,6 +95,17 @@ function extractPrice(raw: unknown): DomainPricing {
   return {
     registerUsdCents,
     renewUsdCents,
+    premium: p.premium === true,
+    currency: "USD",
+  };
+}
+
+/** Per-domain price endpoint shape: { purchasePrice, renewalPrice, transferPrice }. */
+function extractPriceEndpoint(raw: unknown): DomainPricing {
+  const p = (raw ?? {}) as RawPriceEndpointShape;
+  return {
+    registerUsdCents: dollarsToCents(p.purchasePrice),
+    renewUsdCents: dollarsToCents(p.renewalPrice),
     premium: p.premium === true,
     currency: "USD",
   };
@@ -156,7 +178,7 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
   }
 
   async function call<T>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "PATCH",
     path: string,
     body?: unknown,
     query?: Record<string, string>
@@ -205,28 +227,41 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
     if (!res.ok) {
       const errObj = ((json ?? {}) as Record<string, unknown>);
       const errCode = pickString(errObj?.error ? (errObj.error as Record<string, unknown>).code : errObj.code);
-      // Map the documented purchase errors to precise adapter codes.
-      if (errCode === "DomainNotAvailable") {
-        throw new DomainAdapterError("UNAVAILABLE", "Domain is no longer available", {
+      // Map the DOCUMENTED (snake_case) purchase/renew error codes to precise
+      // adapter codes. PascalCase kept as a legacy fallback. Without exact
+      // mapping a deterministic 400 would be misclassified as retryable-ish
+      // PROVIDER_ERROR and a paid order could strand in PAID (audit B2).
+      const DETERMINISTIC_400: Record<string, AdapterErrorCode> = {
+        domain_not_available: "UNAVAILABLE",
+        DomainNotAvailable: "UNAVAILABLE",
+        expected_price_mismatch: "PRICE_CHANGED",
+        ExpectedPriceMismatch: "PRICE_CHANGED",
+        order_too_expensive: "PRICE_CHANGED",
+        price_mismatch: "PRICE_CHANGED",
+        price_change: "PRICE_CHANGED",
+        tld_not_supported: "TLD_UNSUPPORTED",
+        TldNotSupported: "TLD_UNSUPPORTED",
+        emoji_tld_not_supported: "TLD_UNSUPPORTED",
+        language_code_required: "INVALID_INPUT",
+        unsupported_language_code: "INVALID_INPUT",
+        incorrect_language_code: "INVALID_INPUT",
+        language_code_missing: "INVALID_INPUT",
+        LanguageCodeRequired: "INVALID_INPUT",
+        invalid_contact: "INVALID_INPUT",
+        additional_contact_info_required: "INVALID_INPUT",
+        invalid_additional_contact_info: "INVALID_INPUT",
+        domain_too_short: "INVALID_INPUT",
+        domain_not_registered: "INVALID_INPUT",
+        domain_not_renewable: "INVALID_INPUT",
+        domain_already_renewing: "INVALID_INPUT",
+        bought_too_recently: "INVALID_INPUT",
+        claims_notice_required: "INVALID_INPUT",
+        claims_required: "INVALID_INPUT",
+      };
+      const mapped = errCode ? DETERMINISTIC_400[errCode] : undefined;
+      if (mapped) {
+        throw new DomainAdapterError(mapped, `Vercel registrar ${errCode}`, {
           opLog: [{ endpoint, method, httpStatus: res.status, request: redactContactDeep(body), response: json }],
-          retryable: false,
-        });
-      }
-      if (errCode === "ExpectedPriceMismatch" || errCode === "OrderTooExpensive") {
-        throw new DomainAdapterError("PRICE_CHANGED", "Provider price changed since quote", {
-          opLog: [{ endpoint, method, httpStatus: res.status, request: redactContactDeep(body), response: json }],
-          retryable: false,
-        });
-      }
-      if (errCode === "TldNotSupported" || errCode === "EmojiTldNotSupported") {
-        throw new DomainAdapterError("TLD_UNSUPPORTED", "TLD not supported by the provider", {
-          opLog: [{ endpoint, method, httpStatus: res.status, response: json }],
-          retryable: false,
-        });
-      }
-      if (errCode === "LanguageCodeRequired") {
-        throw new DomainAdapterError("INVALID_INPUT", "IDN registration requires a language code", {
-          opLog: [{ endpoint, method, httpStatus: res.status, response: json }],
           retryable: false,
         });
       }
@@ -268,7 +303,9 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
     "transferIn",
     "transferStatus",
     "contactSchema",
-    // No provider "domain details" endpoint; no cancel-order endpoint.
+    "contactVerification",
+    // No provider "domain details" endpoint; no cancel-order endpoint;
+    // no GET nameservers (write-only) — all honestly UNSUPPORTED/absent.
   ]);
 
   return {
@@ -289,13 +326,14 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
     },
 
     async getPricing(name) {
-      const json = await call<unknown>("GET", "/domains/pricing", undefined, { name });
-      const r = (json ?? {}) as Record<string, unknown>;
-      return extractPrice(r.price ?? r.pricing ?? json);
+      // GET /domains/{domain}/price → { years, purchasePrice, renewalPrice, transferPrice }
+      const json = await call<Record<string, unknown>>("GET", `/domains/${encodeURIComponent(name)}/price`);
+      return extractPriceEndpoint(json.price ?? json);
     },
 
     async getSupportedTlds() {
-      const json = await call<unknown>("GET", "/tlds");
+      // GET /tlds/supported → ["ac","academy",…] (strings, no dot).
+      const json = await call<unknown>("GET", "/tlds/supported");
       const arr = asArray(json);
       const out: string[] = [];
       for (const entry of arr) {
@@ -310,8 +348,38 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
     },
 
     async getContactSchema(tld) {
-      const json = await call<unknown>("GET", "/tlds/contact-schemas", undefined, { tld });
-      return (json && typeof json === "object" ? (json as Record<string, unknown>) : null);
+      // Keyed by DOMAIN in the current API (GET /domains/{domain}/contact-info/schema);
+      // a bare TLD is accepted as the path segment for generic-schema probing.
+      try {
+        const json = await call<unknown>("GET", `/domains/${encodeURIComponent(tld)}/contact-info/schema`);
+        return (json && typeof json === "object" ? (json as Record<string, unknown>) : null);
+      } catch (e) {
+        if (e instanceof DomainAdapterError && e.code === "NOT_FOUND") return null;
+        throw e;
+      }
+    },
+
+    async getContactVerification(name) {
+      // GET /domains/{domain}/contact-verification → { verified: true }
+      // or { verified: false, verifyBy, email }; 400 bought_too_recently
+      // within 30 minutes of the purchase.
+      try {
+        const json = await call<Record<string, unknown>>("GET", `/domains/${encodeURIComponent(name)}/contact-verification`);
+        const r = (json ?? {}) as Record<string, unknown>;
+        const verifiedRaw = r.verified;
+        const verified = verifiedRaw === true ? true : verifiedRaw === false ? false : null;
+        return {
+          verified,
+          verifyBy: pickString(r.verifyBy),
+          email: pickString(r.email),
+        };
+      } catch (e) {
+        if (e instanceof DomainAdapterError && e.code === "INVALID_INPUT") {
+          // bought_too_recently → verification state not askable yet.
+          return { verified: null, note: "BOUGHT_TOO_RECENTLY" };
+        }
+        throw e;
+      }
     },
 
     async registerDomain(input: RegisterInput): Promise<RegistrationOutcome> {
@@ -366,31 +434,44 @@ export function createVercelAdapter(deps: VercelAdapterDeps): DomainAdapter {
     },
 
     async updateNameservers(name, nameservers) {
-      const json = await call<Record<string, unknown>>("POST", `/domains/${encodeURIComponent(name)}/nameservers`, { nameservers });
-      const ns = Array.isArray(json.nameservers) ? (json.nameservers as unknown[]).filter((x): x is string => typeof x === "string") : nameservers;
-      return { nameservers: ns };
+      // PATCH /domains/{domain}/nameservers → 204 No Content (echo our set).
+      await call<unknown>("PATCH", `/domains/${encodeURIComponent(name)}/nameservers`, { nameservers });
+      return { nameservers };
     },
 
-    async getNameservers(name) {
-      const json = await call<Record<string, unknown>>("GET", `/domains/${encodeURIComponent(name)}/nameservers`);
-      const arr = Array.isArray(json) ? json : ((json as Record<string, unknown>).nameservers as unknown[]);
-      return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : [];
-    },
+    // NOTE: the registrar API has no GET nameservers endpoint (write-only)
+    // — getNameservers stays unimplemented on this adapter.
 
     async setAutoRenew(name, enabled) {
-      await call<unknown>("POST", `/domains/${encodeURIComponent(name)}/autorenew`, { autoRenew: enabled });
+      // PATCH /domains/{domain}/auto-renew → 204 No Content.
+      await call<unknown>("PATCH", `/domains/${encodeURIComponent(name)}/auto-renew`, { autoRenew: enabled });
     },
 
-    async transferDomain(name, _authCode, contact): Promise<TransferOutcome> {
-      const json = await call<Record<string, unknown>>("POST", "/transfers", {
-        domain: name,
+    async transferDomain(name, authCode, contact): Promise<TransferOutcome> {
+      // POST /domains/{domain}/transfer — authCode + autoRenew + years +
+      // expectedPrice + contactInformation are ALL required. expectedPrice
+      // comes from the per-domain price endpoint (transferPrice) so the
+      // provider-side price guard still applies.
+      const pricing = await this.getPricing(name);
+      const expectedTransferUsdCents = pricing.registerUsdCents;
+      if (expectedTransferUsdCents === null || expectedTransferUsdCents <= 0) {
+        throw new DomainAdapterError("PRICE_CHANGED", "Transfer price unavailable — refusing to submit without expectedPrice", { retryable: false });
+      }
+      await call<Record<string, unknown>>("POST", `/domains/${encodeURIComponent(name)}/transfer`, {
+        authCode,
+        autoRenew: false,
+        years: 1,
+        expectedPrice: expectedTransferUsdCents / 100,
         contactInformation: vercelContact(contact),
       });
-      return { kind: "submitted", providerTransferId: pickString(json.transferId ?? json.orderId ?? json.id) };
+      // The API keys transfer STATUS by domain — carry the name as the handle.
+      return { kind: "submitted", providerTransferId: name };
     },
 
     async getTransferStatus(providerTransferId) {
-      const json = await call<Record<string, unknown>>("GET", `/transfers/${encodeURIComponent(providerTransferId)}`);
+      // GET /domains/{domain}/transfer → { status: … } (domain-keyed; the
+      // "transfer id" on this adapter IS the domain name).
+      const json = await call<Record<string, unknown>>("GET", `/domains/${encodeURIComponent(providerTransferId)}/transfer`);
       const s = mapOrderStatus(json);
       return { kind: s.kind, errorCode: s.errorCode, errorMessage: s.errorMessage };
     },

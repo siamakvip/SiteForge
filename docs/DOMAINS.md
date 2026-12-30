@@ -77,23 +77,28 @@ reconciliation). Transitions are test-locked (`tests/unit/domains-lifecycle`).
 | Adapter method | Endpoint |
 |---|---|
 | searchAvailability | `POST /v1/registrar/domains/search` (1–200 names) |
-| getPricing | `GET /v1/registrar/domains/pricing?name=` |
-| getSupportedTlds | `GET /v1/registrar/tlds` |
-| getContactSchema | `GET /v1/registrar/tlds/contact-schemas` |
+| getPricing | `GET /v1/registrar/domains/{domain}/price` (→ purchasePrice / renewalPrice / transferPrice) |
+| getSupportedTlds | `GET /v1/registrar/tlds/supported` |
+| getContactSchema | `GET /v1/registrar/domains/{domain}/contact-info/schema` (domain-keyed) |
+| getContactVerification | `GET /v1/registrar/domains/{domain}/contact-verification` (→ {verified\|verifyBy\|email}; 400 `bought_too_recently` in the first 30 min) |
 | registerDomain | `POST /v1/registrar/domains/{domain}/buy` (`expectedPrice` enforced server-side) |
 | getRegistrationStatus | `GET /v1/registrar/orders/{orderId}` |
-| renewDomain | `POST /v1/registrar/domains/{domain}/renew` |
-| setAutoRenew | `POST /v1/registrar/domains/{domain}/autorenew` |
-| updateNameservers / getNameservers | `POST|GET /v1/registrar/domains/{domain}/nameservers` |
-| transferDomain (INTO Vercel) | `POST /v1/registrar/transfers` + `GET /v1/registrar/transfers/{id}` |
+| renewDomain | `POST /v1/registrar/domains/{domain}/renew` (returns a NEW orderId — completion is polled via the order status, never assumed) |
+| setAutoRenew | `PATCH /v1/registrar/domains/{domain}/auto-renew` → 204 |
+| updateNameservers | `PATCH /v1/registrar/domains/{domain}/nameservers` → 204 (no GET read-back endpoint — write-only) |
+| transferDomain (INTO Vercel) | `POST /v1/registrar/domains/{domain}/transfer` (`authCode` + `expectedPrice` required) + `GET /v1/registrar/domains/{domain}/transfer` (status keyed by DOMAIN, not transfer id) |
 | auth-code (outbound) | `GET /v1/registrar/domains/{domain}/auth-code` |
-| cancelOrder | **not offered by the API → UNSUPPORTED** |
-| getDomainDetails | **no published endpoint → UNSUPPORTED** (order-status reconciliation instead) |
+| cancelOrder | **not offered by the API → UNSUPPORTED** (zero DELETE methods in the OpenAPI spec — re-verified 2026-12-30) |
+| getDomainDetails | **no registrar endpoint → UNSUPPORTED** (order-status reconciliation instead) |
 
 Auth: `Authorization: Bearer $DOMAINS_VERCEL_TOKEN`, optional team scope via
-`DOMAINS_VERCEL_TEAM_ID`. Rate limits: the API reports `X-RateLimit-*` and
-answers `429 rate_limited` → adapter code `RATE_LIMITED` → job-level retry with
-backoff.
+`DOMAINS_VERCEL_TEAM_ID`. Search/pricing/TLD/contact-schema endpoints work
+without a token; all write endpoints require it. Error codes are **snake_case**
+(`domain_not_available`, `expected_price_mismatch`, `tld_not_supported`,
+`language_code_required`, `bought_too_recently`, …) and are mapped to adapter
+codes in `adapters/vercel.ts` — an unmapped 4xx is non-retryable and lands the
+order in REFUND_PENDING (never stranded in PAID). Rate limits answer
+`429 rate_limited` → `RATE_LIMITED` → job-level retry with backoff.
 
 ## Environment
 
@@ -156,9 +161,13 @@ OFF: customer surfaces show a disabled notice and every API refuses.
 7. **DNS management is not in phase 1** — the registrar API exposes
    nameservers only; DNS records are a provider-DNS concern (Vercel DNS or
    external), surfaced as `dnsStatus` when the provider reports it.
-8. **Auto-renew semantics** — the auto-renew flag is forwarded to the
-   registrar (registrar-side renewal). The platform does NOT auto-charge
-   wallets/cards (no card-on-file); expiry warnings fire via the daily sweep
-   (`domainRenewalWarningDays`).
+8. **Auto-renew semantics (financing guard, audit 2026-12-30)** — registrar-side
+   auto-renew would auto-bill the PLATFORM's own payment method at expiry
+   while no customer-side funding mechanism (wallet auto-charge) exists yet.
+   It is therefore DISABLED and REFUSED in code: purchases always register
+   with `autoRenew=false`, `autoRenew=true` is rejected with
+   `DOMAIN_AUTORENEW_NO_FINANCING` (409), and the Setting default is false.
+   Expiry warnings fire via the daily sweep (`domainRenewalWarningDays`);
+   customers renew manually. Revisit when wallet auto-charge ships.
 9. Refunds are recorded as credit adjustments (admin "Mark refunded"); the
    actual money movement happens in the payment gateway dashboard.

@@ -70,7 +70,8 @@ async function getDomainSettings() {
   const s = await db.setting.findUnique({ where: { id: "system" } });
   return {
     markupPct: s?.domainMarkupPct ?? 15,
-    autoRenewDefault: s?.domainAutoRenewDefault ?? true,
+    // FALSE fallback: registrar-side auto-renew has no financing mechanism.
+    autoRenewDefault: s?.domainAutoRenewDefault ?? false,
     warningDays: s?.domainRenewalWarningDays ?? 30,
   };
 }
@@ -143,7 +144,16 @@ export async function createRegisterOrder(input: PurchaseInput): Promise<Purchas
   const contact = validateContact(input.contact);
   if (!contact.ok) throw new DomainServiceError(contact.error);
   const settings = await getDomainSettings();
-  const autoRenew = input.autoRenew ?? settings.autoRenewDefault;
+  // FINANCING GUARD (audit: renewal & financial safety): the auto-renew flag
+  // is forwarded to the REGISTRAR, which then auto-bills the PLATFORM's own
+  // payment method at expiry — with no customer-side funding mechanism yet
+  // (wallet auto-charge is a later finance phase). Registering with
+  // autoRenew=true would commit platform money silently, so it is refused
+  // outright until that mechanism exists.
+  if ((input.autoRenew ?? settings.autoRenewDefault) === true) {
+    throw new DomainServiceError("DOMAIN_AUTORENEW_NO_FINANCING");
+  }
+  const autoRenew = false;
   const tld = norm.tld;
 
   const bounds = await tldBounds(tld);
@@ -288,18 +298,27 @@ export async function createRenewOrder(input: {
 
 /**
  * Mark an order PAID after the billing layer verified the gateway callback,
- * then enqueue the registrar job. Idempotent: an already-advancing order is
- * simply acknowledged (double callbacks are normal for gateways).
+ * then enqueue the registrar job. Idempotent AND race-safe: the PENDING_PAYMENT
+ * → PAID transition is a conditional UPDATE — exactly ONE concurrent callback
+ * wins it and only the winner enqueues the registrar job (double callbacks are
+ * normal for gateways; two submissions to the registrar are not).
  */
 export async function confirmOrderPaid(orderId: string): Promise<{ ok: boolean; orderId: string }> {
+  const won = await db.domainOrder.updateMany({
+    where: { id: orderId, status: "PENDING_PAYMENT" },
+    data: { status: "PAID", paidAt: new Date() },
+  });
+
+  if (won.count === 0) {
+    // Lost the race or not payable — ack only if the order already advanced.
+    const order = await db.domainOrder.findUnique({ where: { id: orderId }, select: { status: true } });
+    if (!order) return { ok: false, orderId };
+    return { ok: ["PAID", "QUEUED", "SUBMITTED", "PENDING_UNKNOWN", "COMPLETED"].includes(order.status), orderId };
+  }
+
   const order = await db.domainOrder.findUnique({ where: { id: orderId } });
   if (!order) return { ok: false, orderId };
-  if (["PAID", "QUEUED", "SUBMITTED", "PENDING_UNKNOWN", "COMPLETED"].includes(order.status)) {
-    return { ok: true, orderId };
-  }
-  if (order.status !== "PENDING_PAYMENT") return { ok: false, orderId };
 
-  await db.domainOrder.update({ where: { id: orderId }, data: { status: "PAID" } });
   await recordDomainEvent({
     domainId: order.domainId,
     orderId,
@@ -490,11 +509,6 @@ export async function runRegisterJob(job: JobLike): Promise<void> {
   } catch (e) {
     await persistOpLog(order.id, drainOps(adapter));
     if (e instanceof DomainAdapterError) {
-      // Deterministic provider answer → the order can never complete.
-      if (["UNAVAILABLE", "PRICE_CHANGED", "TLD_UNSUPPORTED", "INVALID_INPUT"].includes(e.code)) {
-        await failRegistration(order.id, e.code, e.message);
-        return;
-      }
       // Config/credentials problem → money taken but retryable by the ADMIN
       // after fixing config; keep the order PAID and fail the job loudly.
       if (e.code === "AUTH" || e.code === "NOT_CONFIGURED") {
@@ -504,9 +518,11 @@ export async function runRegisterJob(job: JobLike): Promise<void> {
         });
         throw new DomainServiceError(e.code, e.message);
       }
-      // TIMEOUT / PROVIDER_ERROR(5xx): the submit MAY have gone through —
+      // RATE_LIMITED → the request was rejected before processing: safe retry.
+      if (e.code === "RATE_LIMITED") throw e;
+      // TIMEOUT / retryable 5xx: the submit MAY have gone through —
       // NEVER resend. Park as unknown; reconciliation probes the provider.
-      if (e.code === "TIMEOUT" || e.code === "PROVIDER_ERROR") {
+      if (e.code === "TIMEOUT" || (e.code === "PROVIDER_ERROR" && e.retryable)) {
         await db.domainOrder.update({
           where: { id: order.id },
           data: { status: "PENDING_UNKNOWN", errorCode: e.code, errorMessage: e.message },
@@ -523,8 +539,13 @@ export async function runRegisterJob(job: JobLike): Promise<void> {
         });
         return;
       }
-      // RATE_LIMITED → the request was rejected before processing: safe retry.
-      throw e;
+      // EVERY other terminal provider answer (UNAVAILABLE, PRICE_CHANGED,
+      // TLD_UNSUPPORTED, INVALID_INPUT, NOT_FOUND, non-retryable PROVIDER_ERROR
+      // from an unmapped 4xx…) is deterministic: the registration can never
+      // complete. Money WAS taken → REFUND_PENDING (audit B3: previously these
+      // stranded in PAID when the error code was not in the known list).
+      await failRegistration(order.id, e.code, e.message);
+      return;
     }
     // Client-side error (never reached the provider) → queue retry is safe.
     throw e;
@@ -544,6 +565,55 @@ export async function runSyncJob(job: JobLike): Promise<void> {
   if (!resolution.ok) throw new DomainServiceError(resolution.error);
   const adapter = requireAdapter(resolution);
 
+  // ----- RENEW orders: advance from the provider's ORDER status -----
+  if (order.action === "RENEW") {
+    const domain = order.domainId ? await db.managedDomain.findUnique({ where: { id: order.domainId } }) : null;
+    if (!domain) return;
+
+    if (!order.providerOrderId) {
+      // Timeout before an orderId existed: there is nothing to poll (the
+      // availability probe is meaningless for an existing domain). Leave the
+      // order PENDING_UNKNOWN for admin reconciliation.
+      if (order.status === "SUBMITTED") {
+        await db.domainOrder.update({ where: { id: order.id }, data: { status: "PENDING_UNKNOWN", errorMessage: "renewal submitted without a provider order id — reconcile manually" } });
+        await recordDomainEvent({ orderId: order.id, type: DOMAIN_EVENT_TYPES.RECONCILE_NEEDED, detail: { reason: "renew without providerOrderId" } });
+      }
+      return;
+    }
+
+    const status = await adapter.getRegistrationStatus(order.providerOrderId, order.name);
+    await persistOpLog(order.id, drainOps(adapter));
+    if (status.kind === "completed") {
+      await completeRenewal(order, domain, { expiresAt: status.expiresAt ?? null });
+      return;
+    }
+    if (status.kind === "failed") {
+      await db.domainOrder.update({
+        where: { id: order.id },
+        data: { status: "REFUND_PENDING", errorCode: status.errorCode ?? "PROVIDER_FAILED", errorMessage: status.errorMessage ?? null },
+      });
+      await db.managedDomain.update({ where: { id: domain.id }, data: { status: "ACTIVE" } }).catch(() => undefined);
+      await recordDomainEvent({ domainId: domain.id, orderId: order.id, type: DOMAIN_EVENT_TYPES.PROVIDER_FAILED, detail: { errorCode: status.errorCode, money: "PAID — refund/credit required" } });
+      return;
+    }
+    if (status.kind === "pending") {
+      if (job.attempts >= job.maxAttempts) {
+        await db.domainOrder.update({ where: { id: order.id }, data: { status: "PENDING_UNKNOWN", errorMessage: "sync attempts exhausted" } });
+        await recordDomainEvent({ orderId: order.id, type: DOMAIN_EVENT_TYPES.RECONCILE_NEEDED, detail: { reason: "renew sync attempts exhausted" } });
+        return;
+      }
+      throw transientError("provider still processing renewal");
+    }
+    // unknown → keep polling via reschedule until attempts exhausted
+    if (job.attempts >= job.maxAttempts) {
+      await db.domainOrder.update({ where: { id: order.id }, data: { status: "PENDING_UNKNOWN", errorMessage: "renewal status unknown — reconcile manually" } });
+      await recordDomainEvent({ orderId: order.id, type: DOMAIN_EVENT_TYPES.RECONCILE_NEEDED, detail: { reason: "renew status unknown" } });
+      return;
+    }
+    throw transientError("renewal status unknown — will re-poll");
+  }
+
+  // ----- REGISTER orders (unchanged semantics) -----
   if (order.providerOrderId) {
     const status = await adapter.getRegistrationStatus(order.providerOrderId, order.name);
     await persistOpLog(order.id, drainOps(adapter));
@@ -590,12 +660,35 @@ export async function runSyncJob(job: JobLike): Promise<void> {
   }
 }
 
-/** RENEW job — one submit, then final. */
+/** Shared completion for a CONFIRMED renewal (order → COMPLETED, expiry extended). */
+type OrderRow = NonNullable<Awaited<ReturnType<typeof db.domainOrder.findUnique>>>;
+type DomainRow = NonNullable<Awaited<ReturnType<typeof db.managedDomain.findUnique>>>;
+
+async function completeRenewal(order: OrderRow, domain: DomainRow, opts: { expiresAt?: Date | null }): Promise<void> {
+  const now = new Date();
+  const base = domain.expiresAt && domain.expiresAt > now ? domain.expiresAt : now;
+  const expiresAt = opts.expiresAt ?? new Date(base.getTime() + order.periodYears * 365 * 24 * 3600 * 1000);
+  await db.domainOrder.update({ where: { id: order.id }, data: { status: "COMPLETED", completedAt: now } });
+  await db.managedDomain.update({
+    where: { id: domain.id },
+    data: { status: "ACTIVE", expiresAt, lastSyncAt: now, lastOpAt: now },
+  });
+  await recordDomainEvent({
+    domainId: domain.id,
+    orderId: order.id,
+    type: DOMAIN_EVENT_TYPES.RENEWAL_COMPLETED,
+    detail: { expiresAt: expiresAt.toISOString(), years: order.periodYears },
+  });
+}
+
+/** RENEW job — submit once; completion is verified via the provider's ORDER status. */
 export async function runRenewJob(job: JobLike): Promise<void> {
   const order = job.orderId ? await db.domainOrder.findUnique({ where: { id: job.orderId } }) : null;
   if (!order || !order.domainId) throw new DomainServiceError("DOMAIN_ORDER_NOT_FOUND");
   const domain = await db.managedDomain.findUnique({ where: { id: order.domainId } });
   if (!domain) throw new DomainServiceError("DOMAIN_NOT_FOUND");
+  // Double-submit guard: an order that already left PAID/QUEUED has either
+  // reached the provider (SUBMITTED → SYNC advances it) or settled elsewhere.
   if (!["PAID", "QUEUED"].includes(order.status)) return;
 
   const resolution = await resolveDomainAdapter();
@@ -608,27 +701,65 @@ export async function runRenewJob(job: JobLike): Promise<void> {
   try {
     const outcome = await adapter.renewDomain(domain.name, order.periodYears, order.purchasePriceUsdCents);
     await persistOpLog(order.id, drainOps(adapter));
-    const now = new Date();
-    const base = domain.expiresAt && domain.expiresAt > now ? domain.expiresAt : now;
-    const expiresAt = (outcome.kind === "completed" ? outcome.expiresAt : null) ?? new Date(base.getTime() + order.periodYears * 365 * 24 * 3600 * 1000);
-    await db.domainOrder.update({ where: { id: order.id }, data: { status: "COMPLETED", completedAt: now } });
-    await db.managedDomain.update({
-      where: { id: domain.id },
-      data: { status: "ACTIVE", expiresAt, lastSyncAt: now, lastOpAt: now },
-    });
+    if (outcome.kind === "completed") {
+      // Provider finished synchronously — verified expiry when present.
+      await completeRenewal(order, domain, { expiresAt: outcome.expiresAt ?? null });
+      return;
+    }
+    // Provider accepted the renewal ASYNC (Vercel renew → { orderId }). The
+    // order status is now only queried by a SYNC job — the renewal is NEVER
+    // assumed complete without provider confirmation (audit B4: a renewal
+    // that later fails must not leave a fake expiry behind).
+    if (outcome.providerOrderId) {
+      await db.domainOrder.update({
+        where: { id: order.id },
+        data: { providerOrderId: outcome.providerOrderId },
+      });
+    }
     await recordDomainEvent({
       domainId: domain.id,
       orderId: order.id,
-      type: DOMAIN_EVENT_TYPES.RENEWAL_COMPLETED,
-      detail: { expiresAt: expiresAt.toISOString(), years: order.periodYears },
+      type: DOMAIN_EVENT_TYPES.PROVIDER_SUBMITTED,
+      detail: { providerOrderId: outcome.providerOrderId ?? null, action: "RENEW" },
+    });
+    await db.domainJob.create({
+      data: {
+        type: "SYNC",
+        orderId: order.id,
+        domainId: order.domainId,
+        payloadJson: { orderId: order.id, poll: true },
+        runAfter: new Date(Date.now() + SYNC_RESCHEDULE_MS),
+      },
     });
   } catch (e) {
     await persistOpLog(order.id, drainOps(adapter));
-    if (e instanceof DomainAdapterError && !e.retryable) {
+    if (e instanceof DomainAdapterError) {
       if (e.code === "AUTH" || e.code === "NOT_CONFIGURED") {
         await db.domainOrder.update({ where: { id: order.id }, data: { errorCode: e.code, errorMessage: e.message } });
         throw new DomainServiceError(e.code, e.message);
       }
+      // Rejected before processing → queue retry is safe.
+      if (e.code === "RATE_LIMITED") throw e;
+      // TIMEOUT / retryable 5xx: the renewal MAY have been applied — a blind
+      // resubmit risks DOUBLE-CHARGING the renewal (audit B4: the old code
+      // retried and then silently stranded the order in SUBMITTED). Park as
+      // unknown; the admin verifies against the provider dashboard.
+      if (e.code === "TIMEOUT" || (e.code === "PROVIDER_ERROR" && e.retryable)) {
+        await db.domainOrder.update({
+          where: { id: order.id },
+          data: { status: "PENDING_UNKNOWN", errorCode: e.code, errorMessage: e.message },
+        });
+        await db.managedDomain.update({ where: { id: domain.id }, data: { status: "ACTIVE" } }).catch(() => undefined);
+        await recordDomainEvent({
+          domainId: domain.id,
+          orderId: order.id,
+          type: DOMAIN_EVENT_TYPES.RECONCILE_NEEDED,
+          detail: { reason: `renew submit ${e.code}`, money: "PAID — verify at provider, then retry or refund" },
+        });
+        return;
+      }
+      // Deterministic provider answer → REFUND_PENDING; the domain itself is
+      // untouched (only the renewal failed) → back to ACTIVE.
       await db.domainOrder.update({
         where: { id: order.id },
         data: { status: "REFUND_PENDING", errorCode: e.code, errorMessage: e.message },
@@ -637,7 +768,7 @@ export async function runRenewJob(job: JobLike): Promise<void> {
       await recordDomainEvent({ domainId: domain.id, orderId: order.id, type: DOMAIN_EVENT_TYPES.PROVIDER_FAILED, detail: { errorCode: e.code, money: "PAID — refund/credit required" } });
       return;
     }
-    throw e; // transient — renew resubmission is safe (idempotent at the registrar)
+    throw e; // client-side error → queue retry (submit never reached the provider)
   }
 }
 
@@ -674,6 +805,11 @@ export async function setAutoRenew(domainId: string, actor: { id: string; role: 
   const domain = await db.managedDomain.findUnique({ where: { id: domainId } });
   if (!domain) throw new DomainServiceError("DOMAIN_NOT_FOUND");
   if (actor.role !== "ADMIN" && domain.ownerId !== actor.id) throw forbiddenError();
+
+  // FINANCING GUARD — registrar-side auto-renew bills the PLATFORM's own
+  // payment method; no customer funding mechanism exists yet (see
+  // createRegisterOrder). Enabling it is refused until wallet auto-charge ships.
+  if (enabled) throw new DomainServiceError("DOMAIN_AUTORENEW_NO_FINANCING");
 
   const resolution = await resolveDomainAdapter();
   if (!resolution.ok) throw new DomainServiceError(resolution.error);

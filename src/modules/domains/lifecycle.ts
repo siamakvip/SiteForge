@@ -8,6 +8,7 @@ import type { ManagedDomainStatus } from "@/generated/prisma/client";
 import { resolveDomainAdapter, requireAdapter } from "./adapters";
 import { DomainAdapterError } from "./types";
 import { recordDomainEvent, DOMAIN_EVENT_TYPES } from "./events";
+import { confirmOrderPaid } from "./order-service";
 
 // ---------- pure transition table (unit-tested) ----------
 
@@ -152,12 +153,19 @@ export async function sweepDomains(): Promise<SweepResult> {
   const now = new Date();
   const result: SweepResult = { checked: 0, markedExpiring: 0, markedExpired: 0, healedPaidOrders: 0, reconciledUnknowns: 0 };
 
-  // 1. self-heal verified-but-unconfirmed payments
-  const healed = await db.domainOrder.updateMany({
+  // 1. self-heal verified-but-unconfirmed payments — via confirmOrderPaid so
+  // the healed order goes through the SAME PAID-transition + registrar-job
+  // enqueue as a gateway callback (audit B1: flipping to PAID without
+  // enqueueing left money taken with NO registration ever submitted).
+  const healable = await db.domainOrder.findMany({
     where: { status: "PENDING_PAYMENT", receiptRef: { not: null } },
-    data: { status: "PAID" },
+    select: { id: true },
+    take: 100,
   });
-  result.healedPaidOrders = healed.count;
+  for (const o of healable) {
+    const r = await confirmOrderPaid(o.id).catch(() => ({ ok: false as const, orderId: o.id }));
+    if (r.ok) result.healedPaidOrders += 1;
+  }
 
   // 2+3. expiry sweep
   const expiringCutoff = new Date(now.getTime() + warningDays * 24 * 3600 * 1000);
@@ -179,7 +187,7 @@ export async function sweepDomains(): Promise<SweepResult> {
       await recordDomainEvent({
         domainId: d.id,
         type: DOMAIN_EVENT_TYPES.WARNING,
-        detail: { message: "domain expiring soon", expiresAt: exp.toISOString(), autoRenewNote: "platform auto-charge is not available; renew manually or keep registrar-side auto-renew enabled" },
+        detail: { message: "domain expiring soon", expiresAt: exp.toISOString(), autoRenewNote: "platform auto-charge is NOT available (no financing mechanism); renew manually — registrar-side auto-renew stays disabled" },
       });
       result.markedExpiring += 1;
     }
