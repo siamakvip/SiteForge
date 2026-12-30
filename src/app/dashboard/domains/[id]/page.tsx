@@ -4,6 +4,7 @@ import { getT } from "@/i18n";
 import { db } from "@/lib/db";
 import { resolveDomainAdapter } from "@/modules/domains/adapters";
 import { DomainDetailView, type DomainDetailData } from "@/components/domains/domain-detail";
+import { GrowthSlot } from "@/components/growth/growth-slot";
 
 /**
  * Domain detail — resolves EITHER a ManagedDomain asset id OR a DomainOrder
@@ -97,5 +98,12 @@ export default async function DomainDetailPage({ params }: { params: Promise<{ i
     providerCapabilities: resolution?.ok ? Array.from(resolution.adapter.capabilities) : [],
   };
 
-  return <DomainDetailView data={data} locale={locale} />;
+  return (
+    <div className="space-y-4">
+      {/* Growth engine — essential renewal/expiry reminders keyed off THIS
+          domain via the ownership-verified context (spec §5B/§7). */}
+      <GrowthSlot placement="domain_detail" variant="banner" locale={locale} domainId={id} />
+      <DomainDetailView data={data} locale={locale} />
+    </div>
+  );
 }

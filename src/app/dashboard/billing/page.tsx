@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { subKey } from "@/i18n/client";
 import { formatDate, formatUsd } from "@/lib/utils";
 import { Info } from "lucide-react";
+import { GrowthSlot } from "@/components/growth/growth-slot";
 
 export default async function BillingPage() {
   const user = await requirePageUser();
@@ -143,6 +144,9 @@ export default async function BillingPage() {
         <h2 className="mb-4 text-sm font-semibold text-white">{t("bill.changePlan")}</h2>
         <PricingCards plans={plans} ctaBase="/dashboard/billing/checkout" currentSlug={sub?.plan.slug ?? null} />
       </div>
+
+      {/* Growth engine — side services / credits / renewals on the billing hub */}
+      <GrowthSlot placement="profile_billing" variant="card" limit={2} locale={locale} />
 
       {/* Mock note */}
       <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface/60 p-4">

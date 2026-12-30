@@ -1197,6 +1197,11 @@ export const en = {
   "fin.bill.openWallet": "Open wallet / top up",
   "fin.bill.profileLink": "Billing profile",
   "fin.bill.held": "held",
+  // Growth & Offers Engine
+  "growth.recommendedTitle": "Recommended for you",
+  "growth.recommendedSub": "A few suggestions based on how you use SiteForge.",
+  "growth.ctaDefault": "See offer",
+  "growth.dismiss": "Dismiss",
 };
 
 export type TranslationKey = keyof typeof en;

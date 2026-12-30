@@ -1197,4 +1197,9 @@ export const fa: Record<TranslationKey, string> = {
   "fin.bill.openWallet": "کیف پول / شارژ",
   "fin.bill.profileLink": "پروفایل صورتحساب",
   "fin.bill.held": "رزرو",
+  // Growth & Offers Engine
+  "growth.recommendedTitle": "پیشنهاد شده برای شما",
+  "growth.recommendedSub": "چند پیشنهاد بر اساس نحوه استفاده شما از SiteForge.",
+  "growth.ctaDefault": "مشاهده پیشنهاد",
+  "growth.dismiss": "نمایش نده",
 };

@@ -26,6 +26,7 @@ src/
 │  ├─ builder/              # runner.ts / plan-runner.ts (in-process job pipelines), site-service.ts, diff.ts, versioning.ts (spec+blueprint ledger + rollback)
 │  ├─ media/                # Phase 2 image pipeline: slots.ts (content-aware slots), generate.ts (local SVG + openai-images), store.ts (permanent files), pipeline.ts (build phase), service.ts (uploads/status)
 │  ├─ runtime-engine/       # SiteSpec renderer + 14 section components + media.tsx (SfImage)
+│  ├─ growth/               # Growth & Offers Engine: placement/eligibility/ranking/frequency pipeline (docs/GROWTH.md)
 │  └─ analytics/            # usage queries, Umami config
 ├─ lib/                     # db client, auth guards, i18n glue, utils
 ├─ i18n/                    # en/fa dictionaries (key-mirrored; tsc enforces)

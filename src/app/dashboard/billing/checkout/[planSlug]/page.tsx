@@ -4,6 +4,7 @@ import { requirePageUser } from "@/lib/auth";
 import { getT } from "@/i18n";
 import { getPlanBySlug } from "@/modules/billing/billing-service";
 import { CheckoutButton } from "@/components/checkout-button";
+import { GrowthSlot } from "@/components/growth/growth-slot";
 import { formatUsd } from "@/lib/utils";
 import { ArrowLeft, Check } from "lucide-react";
 
@@ -71,6 +72,11 @@ export default async function CheckoutPage({
 
         <p className="mt-4 text-center text-xs text-slate-500">{t("bill.mockNote")}</p>
       </div>
+
+      {/* Growth engine — informational add-on suggestions BELOW the payment
+          box (spec §5C: checkout offers must never complicate the payment
+          flow or alter the order amount; these are plain links only). */}
+      <GrowthSlot placement="checkout" variant="compact" limit={2} locale={locale} className="mt-6" />
     </div>
   );
 }

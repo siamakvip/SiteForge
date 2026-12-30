@@ -156,6 +156,9 @@ model User {
   role         Role     @default(USER)
   locale       String   @default("en")
   suspended    Boolean  @default(false)
+  // Growth engine: opt-out for marketing/upsell offers. Essential,
+  // non-marketing notices (e.g. domain expiry warnings) ignore this flag.
+  marketingOptIn Boolean @default(true)
   createdAt    DateTime @default(now())
 
   // Management essentials — per-user limit overrides (admin editable).
@@ -1733,4 +1736,218 @@ model BillingEvent {
   @@index([userId, createdAt])
   @@index([orderId, createdAt])
   @@index([type])
+}
+
+// ─── Growth & Offers Engine (phase 1) ────────────────────────────────────────
+// Central system for business offers (upsell/cross-sell/discounts/…). Offers
+// always link to a REAL product (finance CatalogProduct, a Plan, or the domain
+// service) — never a parallel price. Eligibility/targeting/frequency rules are
+// validated and enforced server-side; the frontend only renders what this
+// engine returns.
+
+enum GrowthOfferType {
+  UPSELL
+  CROSS_SELL
+  DISCOUNT
+  BUNDLE
+  UPGRADE
+  TRIAL
+  FEATURE_DISCOVERY
+  RETENTION
+  RENEWAL_REMINDER
+  USAGE_UPGRADE
+}
+
+enum GrowthOfferStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum GrowthConversionGoal {
+  PURCHASE_PLAN
+  PURCHASE_DOMAIN
+  PURCHASE_AI_CREDITS
+  WALLET_TOPUP
+  FEATURE_ADOPTION
+  CUSTOM
+}
+
+enum GrowthCampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum GrowthEventType {
+  ELIGIBLE
+  SERVED
+  IMPRESSION
+  CLICK
+  DISMISSED
+  CONVERTED
+}
+
+model GrowthCampaign {
+  id                  String               @id @default(cuid())
+  slug                String               @unique
+  name                String
+  description         String?
+  status              GrowthCampaignStatus @default(DRAFT)
+  conversionGoal      GrowthConversionGoal?
+  startAt             DateTime?
+  endAt               DateTime?
+  // Campaign-level cap override applied to every member offer (spec §10).
+  frequencyJson       Json?
+  // Phase 2 (promotion engine): aggregate discount spend ceiling.
+  discountBudgetMinor BigInt?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  offers GrowthOffer[]
+
+  @@index([status])
+}
+
+model GrowthOffer {
+  id            String            @id @default(cuid())
+  slug          String            @unique
+  type          GrowthOfferType
+  status        GrowthOfferStatus @default(DRAFT)
+  campaignId    String?
+  campaign      GrowthCampaign?   @relation(fields: [campaignId], references: [id])
+
+  // Customer-facing copy (locale-selectable at serve time).
+  titleEn      String
+  titleFa      String
+  descEn       String?
+  descFa       String?
+  internalNote String?
+  icon         String?
+
+  // Product linkage — "none" | "catalog" | "plan" | "domain".
+  productKind   String  @default("none")
+  productSku    String? // CatalogProduct.sku when productKind = "catalog"
+  productRef    String? // plan slug / domain action hint / free-form ref
+  // Offers for already-owned products are suppressed unless explicitly allowed.
+  repurchasable Boolean @default(false)
+
+  // Targeting — placements subset of the placement registry; audience rules
+  // are RuleNode JSON evaluated against the real customer profile.
+  placements    String[]
+  audienceJson  Json? // { segments: string[], rules: RuleNode }
+  exclusionJson Json? // deny rules — deny always wins over audience
+
+  // Scheduling + caps
+  priority       Int      @default(0)
+  // Essential offers (renewal reminders, expiry warnings) bypass marketing
+  // consent and the global daily cap but still respect their own caps.
+  essential      Boolean  @default(false)
+  startAt        DateTime?
+  endAt          DateTime?
+  maxImpressions Int? // per-customer lifetime cap
+  frequencyJson  Json? // { perDay?, perWeek?, cooldownHours?, dismissDays? }
+
+  // CTA + future phases
+  ctaEn   String?
+  ctaFa   String?
+  ctaHref String? // internal in-app path (validated)
+  // Phase 2 (promotion engine): shape-validated only, never applied by the
+  // phase 1 serve path — discounts stay out of offer pricing on purpose.
+  discountJson Json?
+
+  conversionGoal GrowthConversionGoal?
+  createdById    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  states GrowthOfferState[]
+  events GrowthEvent[]
+
+  @@index([status, startAt, endAt])
+  @@index([campaignId])
+}
+
+model GrowthSegment {
+  id            String  @id @default(cuid())
+  slug          String  @unique
+  nameEn        String
+  nameFa        String
+  descriptionEn String?
+  descriptionFa String?
+  // System segments are seeded and cannot be deleted by admins.
+  isSystem      Boolean @default(false)
+  active        Boolean @default(true)
+  definitionJson Json // RuleNode over the customer profile
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isSystem, active])
+}
+
+// Per-customer counters for frequency capping (real impressions, clicks).
+model GrowthOfferState {
+  id         String      @id @default(cuid())
+  customerId String
+  offerId    String
+  offer      GrowthOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  impressions Int @default(0)
+  clicks      Int @default(0)
+  conversions Int @default(0)
+
+  lastImpressionAt DateTime?
+  lastClickAt      DateTime?
+  lastDismissAt    DateTime?
+  dismissedUntil   DateTime?
+
+  @@unique([customerId, offerId])
+  @@index([offerId])
+}
+
+// Funnel events. SERVED rows are created by the offer API and their id is the
+// eventId handed to the client — impression/click/dismiss/converted rows carry
+// servedEventId and the @@unique below makes every interaction idempotent.
+model GrowthEvent {
+  id         String          @id @default(cuid())
+  type       GrowthEventType
+  customerId String
+  offerId    String
+  offer      GrowthOffer     @relation(fields: [offerId], references: [id])
+  campaignId String?
+  placement  String
+  sessionId  String?
+  variant    String? // A/B group tag (phase 3 infrastructure)
+  servedEventId String?
+  relatedOrderId    String?
+  conversionValueMinor BigInt?
+  currency   String?
+  // Segment slugs matched at serve time (conversion-by-segment analytics).
+  segments   String[]
+  createdAt  DateTime        @default(now())
+
+  @@unique([servedEventId, type])
+  @@index([offerId, type, createdAt])
+  @@index([customerId, type, createdAt])
+  @@index([campaignId, type])
+  @@index([placement, type, createdAt])
+}
+
+// Admin action audit for the growth module (spec §14).
+model GrowthAudit {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String // offer.create / offer.update / offer.status / offer.delete / segment.* / campaign.*
+  targetType String
+  targetId   String
+  detailJson Json?
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId])
+  @@index([actorId, createdAt])
 }

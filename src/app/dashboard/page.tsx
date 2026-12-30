@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { statusKey } from "@/i18n/client";
 import { CreditCard, Folder, Plus, Sparkles, Zap } from "lucide-react";
+import { GrowthSlot } from "@/components/growth/growth-slot";
 
 export default async function DashboardPage() {
   const user = await requirePageUser();
@@ -110,6 +111,17 @@ export default async function DashboardPage() {
           {t("dash.aiPowered")}
         </span>
       </div>
+
+      {/* Growth engine: special offer banner + ranked suggestions. Renders
+          nothing when no offer is eligible — never an empty section. */}
+      <GrowthSlot placement="dashboard" variant="banner" locale={locale} />
+      <GrowthSlot
+        placement="dashboard_recommended"
+        variant="card"
+        limit={2}
+        locale={locale}
+        showHeading
+      />
 
       {/* Recent sites */}
       <div className="rounded-2xl border border-line bg-surface/60">

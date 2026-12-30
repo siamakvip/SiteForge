@@ -3,6 +3,7 @@ import { requirePageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { resolveDomainAdapter } from "@/modules/domains/adapters";
 import { DomainsView } from "@/components/domains/domains-view";
+import { GrowthSlot } from "@/components/growth/growth-slot";
 
 export default async function DashboardDomainsPage() {
   const user = await requirePageUser();
@@ -29,13 +30,17 @@ export default async function DashboardDomainsPage() {
   ]);
 
   return (
-    <DomainsView
-      locale={locale}
-      enabled={resolution.ok}
-      provider={resolution.ok ? resolution.adapter.provider : null}
-      initialDomains={domains.map((d) => ({ ...d, expiresAt: d.expiresAt?.toISOString() ?? null, createdAt: d.createdAt.toISOString() }))}
-      pendingOrders={orders.map((o) => ({ ...o, createdAt: o.createdAt.toISOString() }))}
-    />
+    <div className="space-y-6">
+      {/* Growth engine — context suggestion beside the domain search flow */}
+      <GrowthSlot placement="domain_search" variant="banner" locale={locale} />
+      <DomainsView
+        locale={locale}
+        enabled={resolution.ok}
+        provider={resolution.ok ? resolution.adapter.provider : null}
+        initialDomains={domains.map((d) => ({ ...d, expiresAt: d.expiresAt?.toISOString() ?? null, createdAt: d.createdAt.toISOString() }))}
+        pendingOrders={orders.map((o) => ({ ...o, createdAt: o.createdAt.toISOString() }))}
+      />
+    </div>
   );
 }
 

@@ -165,6 +165,24 @@ const STATUS_BY_ERROR: Record<string, number> = {
   SUPPORT_LOCKED: 403,
   SUPPORT_MODEL_FAILED: 502,
   CONVERSATION_NOT_ACTIVE: 409,
+  // Growth & Offers Engine (modules/growth).
+  GROWTH_INVALID: 400,
+  GROWTH_RANGE_INVALID: 400,
+  GROWTH_INVALID_RULES: 400,
+  GROWTH_PLACEMENT_UNKNOWN: 400,
+  GROWTH_EVENT_INVALID: 400,
+  GROWTH_PRODUCT_MISSING: 400,
+  GROWTH_OFFER_NOT_FOUND: 404,
+  GROWTH_SEGMENT_NOT_FOUND: 404,
+  GROWTH_CAMPAIGN_NOT_FOUND: 404,
+  GROWTH_EVENT_NOT_FOUND: 404,
+  GROWTH_USER_NOT_FOUND: 404,
+  GROWTH_SLUG_TAKEN: 409,
+  GROWTH_SEGMENT_SYSTEM: 409,
+  GROWTH_CAMPAIGN_TRANSITION: 409,
+  GROWTH_OFFER_HAS_EVENTS: 409,
+  GROWTH_OFFER_ARCHIVED_CONFLICT: 409,
+  GROWTH_RATE_LIMITED: 429,
 };
 
 /** Bilingual-safe English fallback — the only message unknown errors may show. */
@@ -194,6 +212,9 @@ export function errorResponse(e: unknown): NextResponse {
       // Plain coded errors carry message === code (existing client contract);
       // AiOutputInvalidError carries a friendly message + its code.
       const body: Record<string, unknown> = { error: e.message, code };
+      // Admin validation errors carry per-field messages for form rendering.
+      const fieldErrors = (e as unknown as { fieldErrors?: unknown }).fieldErrors;
+      if (fieldErrors && typeof fieldErrors === "object") body.fieldErrors = fieldErrors;
       // Support rate limiting carries the exact moment the window frees up.
       const retryAfter = (e as unknown as { retryAfterSeconds?: unknown }).retryAfterSeconds;
       if (typeof retryAfter === "number") {

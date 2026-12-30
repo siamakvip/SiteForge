@@ -564,6 +564,175 @@ async function main() {
   console.log("  admin@siteforge.dev / Admin1234!");
   console.log("  demo@siteforge.dev  / Demo1234!");
   console.log(`  plans: ${plans.length}, showcases: ${showcases.length}, templates: ${templates.length}`);
+
+  // ---------- Growth & Offers Engine (phase 1) ----------
+  // System segments are seeded (create-only per key field so admin edits are
+  // never clobbered on re-seed). Starter offers are seeded DRAFT — nothing is
+  // customer-visible until an admin activates it (no forced marketing).
+  const { SYSTEM_SEGMENTS } = await import("../src/modules/growth/segments");
+
+  const segmentSlugs = new Set<string>();
+  for (const seg of SYSTEM_SEGMENTS) {
+    segmentSlugs.add(seg.slug);
+    const existing = await db.growthSegment.findUnique({ where: { slug: seg.slug }, select: { id: true } });
+    if (!existing) {
+      await db.growthSegment.create({
+        data: {
+          slug: seg.slug,
+          nameEn: seg.nameEn,
+          nameFa: seg.nameFa,
+          descriptionEn: seg.descriptionEn,
+          descriptionFa: seg.descriptionFa,
+          isSystem: true,
+          definitionJson: asJson(seg.definition),
+        },
+      });
+    }
+  }
+
+  type StarterOffer = {
+    slug: string; type: string; titleEn: string; titleFa: string;
+    descEn: string; descFa: string;
+    productKind: string; productSku?: string; productRef?: string;
+    placements: string[]; audience: unknown;
+    ctaEn?: string; ctaFa?: string; ctaHref?: string;
+    conversionGoal: string; priority: number;
+    essential?: boolean; maxImpressions?: number | null;
+  };
+
+  const starterOffers: StarterOffer[] = [
+    {
+      slug: "upgrade-plan-pro",
+      type: "UPGRADE",
+      titleEn: "Upgrade to Pro",
+      titleFa: "ارتقا به پلن Pro",
+      descEn: "More sites, a bigger AI quota and priority support.",
+      descFa: "سایت‌های بیشتر، سهمیه هوش مصنوعی بزرگ‌تر و پشتیبانی ویژه.",
+      productKind: "plan",
+      productRef: "pro",
+      placements: ["dashboard", "dashboard_recommended"],
+      audience: {
+        segments: ["free-users", "multiple-websites", "ai-frequent"],
+        rules: { any: [
+          { cond: { field: "sites.count", op: "gte", value: 2 } },
+          { cond: { field: "ai.utilizationPct", op: "gte", value: 70 } },
+        ] },
+      },
+      ctaEn: "Compare plans",
+      ctaFa: "مقایسه پلن‌ها",
+      ctaHref: "/dashboard/billing",
+      conversionGoal: "PURCHASE_PLAN",
+      priority: 5,
+    },
+    {
+      slug: "register-first-domain",
+      type: "CROSS_SELL",
+      titleEn: "Get your own domain",
+      titleFa: "دامنه اختصاصی خود را ثبت کنید",
+      descEn: "Search availability and register a real domain right from SiteForge.",
+      descFa: "جستجو و ثبت دامنه واقعی، مستقیماً از SiteForge.",
+      productKind: "domain",
+      productRef: "REGISTER",
+      placements: ["dashboard_recommended", "domain_search"],
+      audience: {
+        segments: ["without-custom-domain"],
+        rules: { all: [ { cond: { field: "sites.count", op: "gte", value: 1 } } ] },
+      },
+      ctaEn: "Find a domain",
+      ctaFa: "جستجوی دامنه",
+      ctaHref: "/dashboard/domains",
+      conversionGoal: "PURCHASE_DOMAIN",
+      priority: 8,
+    },
+    {
+      slug: "ai-credits-topup",
+      type: "USAGE_UPGRADE",
+      titleEn: "Need more AI?",
+      titleFa: "هوش مصنوعی بیشتری لازم دارید؟",
+      descEn: "You are close to your monthly AI quota — grab a credit pack or top up your wallet.",
+      descFa: "به سقف ماهانه هوش مصنوعی نزدیک شده‌اید — بسته اعتبار بخرید یا کیف پول را شارژ کنید.",
+      productKind: "catalog",
+      productSku: "ai-credit.small",
+      placements: ["dashboard", "dashboard_recommended"],
+      audience: {
+        segments: ["high-usage", "ai-frequent"],
+      },
+      ctaEn: "Get AI credits",
+      ctaFa: "دریافت اعتبار هوش مصنوعی",
+      ctaHref: "/dashboard/billing/wallet",
+      conversionGoal: "PURCHASE_AI_CREDITS",
+      priority: 6,
+    },
+    {
+      slug: "domain-renewal-reminder",
+      type: "RENEWAL_REMINDER",
+      titleEn: "Your domain expires soon",
+      titleFa: "دامنه شما به‌زودی منقضی می‌شود",
+      descEn: "Renew now to keep it online without interruption.",
+      descFa: "برای جلوگیری از قطع شدن، همین حالا تمدید کنید.",
+      productKind: "domain",
+      productRef: "RENEW",
+      placements: ["domain_detail"],
+      audience: {
+        rules: { all: [ { cond: { field: "context.domainExpiresInDays", op: "lte", value: 30 } } ] },
+      },
+      essential: true,
+      priority: 50,
+      maxImpressions: null,
+      conversionGoal: "PURCHASE_DOMAIN",
+    },
+    {
+      slug: "wallet-topup-nudge",
+      type: "FEATURE_DISCOVERY",
+      titleEn: "Meet your SiteForge wallet",
+      titleFa: "با کیف پول SiteForge آشنا شوید",
+      descEn: "Preload balance once and pay for domains and services in one click.",
+      descFa: "یک بار شارژ کنید و پرداخت دامنه و سرویس‌ها را یک‌کلیکی کنید.",
+      productKind: "catalog",
+      productSku: "wallet.topup",
+      placements: ["dashboard_recommended", "profile_billing"],
+      audience: {
+        rules: { all: [ { cond: { field: "wallet.hasBalance", op: "eq", value: false } } ] },
+      },
+      ctaEn: "Open wallet",
+      ctaFa: "کیف پول",
+      ctaHref: "/dashboard/billing/wallet",
+      conversionGoal: "WALLET_TOPUP",
+      priority: 2,
+    },
+  ];
+
+  let seededOffers = 0;
+  for (const offer of starterOffers) {
+    const existing = await db.growthOffer.findUnique({ where: { slug: offer.slug }, select: { id: true } });
+    if (existing) continue;
+    await db.growthOffer.create({
+      data: {
+        slug: offer.slug,
+        type: offer.type as never,
+        status: "DRAFT",
+        titleEn: offer.titleEn,
+        titleFa: offer.titleFa,
+        descEn: offer.descEn,
+        descFa: offer.descFa,
+        productKind: offer.productKind,
+        productSku: offer.productSku ?? null,
+        productRef: offer.productRef ?? null,
+        placements: offer.placements,
+        audienceJson: asJson(offer.audience),
+        essential: offer.essential ?? false,
+        priority: offer.priority,
+        maxImpressions: offer.maxImpressions ?? null,
+        ctaEn: offer.ctaEn ?? null,
+        ctaFa: offer.ctaFa ?? null,
+        ctaHref: offer.ctaHref ?? null,
+        conversionGoal: offer.conversionGoal as never,
+      },
+    });
+    seededOffers += 1;
+  }
+
+  console.log(`  growth: ${segmentSlugs.size} system segments, ${seededOffers} starter offers (DRAFT)`);
 }
 
 main()
