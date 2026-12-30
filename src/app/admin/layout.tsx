@@ -16,6 +16,7 @@ export default async function AdminLayout({
     { href: "/admin", label: t("adm.nav.overview"), icon: "dashboard" },
     { href: "/admin/users", label: t("adm.nav.users"), icon: "users" },
     { href: "/admin/sites", label: t("adm.nav.sites"), icon: "globe" },
+    { href: "/admin/domains", label: t("adm.nav.domains"), icon: "globe" },
     { href: "/admin/jobs", label: t("adm.nav.jobs"), icon: "activity" },
     { href: "/admin/showcase", label: t("adm.nav.showcase"), icon: "template" },
     { href: "/admin/tickets", label: t("adm.nav.tickets"), icon: "ticket" },

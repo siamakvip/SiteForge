@@ -176,6 +176,10 @@ model User {
   uploads        Upload[]
   supportTickets SupportTicket[]
   supportConversations SupportConversation[]
+  // Domain Management System (Domain Core) — a domain is an independent
+  // customer ASSET: it survives site deletion and can attach to any site.
+  managedDomains ManagedDomain[]
+  domainOrders   DomainOrder[]
 }
 
 model Plan {
@@ -479,6 +483,23 @@ model Setting {
   supportMaxReplyTokens Int     @default(900)
   supportHistoryTurns   Int     @default(12)
   supportMaxMsgChars    Int     @default(2000)
+  // ---- Domain Management System (Domain Core) ----
+  // Active registrar adapter key ("vercel", future: "resellerclub",
+  // "openprovider", …). NULL = the whole Domains feature is DISABLED —
+  // customer search/purchase surfaces hide themselves and the APIs refuse.
+  domainProvider           String?
+  // Sale price = provider purchase price + this markup percent (a per-TLD
+  // override in TldPolicy wins). Snapshotted per order at purchase time.
+  domainMarkupPct          Int     @default(15)
+  // Availability/search result cache TTL. Prices are ALWAYS re-verified at
+  // purchase time — the cache only serves browsing.
+  domainSearchTtlSeconds   Int     @default(3600)
+  // Expiry warning horizon for the daily sweep (EXPIRING status + event).
+  domainRenewalWarningDays Int     @default(30)
+  // Default auto-renew preference applied at registration.
+  domainAutoRenewDefault   Boolean @default(true)
+  // Last daily domain sweep stamp (drives the once-per-day worker sweep).
+  domainSweepAt            DateTime?
   updatedAt          DateTime @updatedAt
 }
 
@@ -628,10 +649,17 @@ model SiteDomain {
   verifiedAt        DateTime?
   lastCheckedAt     DateTime?
   createdAt         DateTime     @default(now())
+  // Domain Management System: when this connection is backed by a
+  // platform-REGISTERED domain asset, verification is implicit (we control
+  // registration + nameservers) and the asset link lives here. External
+  // (customer-owned) domains keep domainId = NULL and the TXT flow.
+  domainId          String?
 
-  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  site   Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  managedDomain ManagedDomain? @relation(fields: [domainId], references: [id], onDelete: SetNull)
 
   @@index([siteId])
+  @@index([domainId])
 }
 
 // Phase 4: per-site visitor analytics (owner-facing stats page).
@@ -838,4 +866,236 @@ model SupportKnowledgeEntry {
 
   @@index([status, askCount])
   @@index([questionNormalized])
+}
+
+// ============================================================================
+// Domain Management System (Domain Core) — phase 1 provider: Vercel Registrar.
+//
+// Architecture contract (docs/DOMAINS.md):
+//   Domain Core (this module) never touches provider HTTP/JSON — it only
+//   speaks the DomainAdapter interface (src/modules/domains/types.ts) and
+//   stores provider-agnostic state below. Adding ResellerClub / Openprovider
+//   = adding an adapter file + one registry entry; NO schema change.
+//
+// Financial integrity rules encoded here:
+//   - DomainOrder snapshots BOTH prices (provider purchase + customer sale)
+//     at creation; later provider price changes NEVER rewrite history.
+//   - Registration only starts after the billing layer confirms payment.
+//   - A payment that succeeded while registration failed lands in
+//     REFUND_PENDING → admin refund / credit adjustment (no money vanishes).
+// ============================================================================
+
+// Lifecycle of a platform-managed domain ASSET. Independent from SiteDomain's
+// DomainStatus (PENDING/VERIFIED/FAILED = the site-connection flow).
+enum ManagedDomainStatus {
+  PENDING_REGISTRATION
+  REGISTERING
+  ACTIVE
+  REGISTRATION_FAILED
+  RENEWAL_PENDING
+  EXPIRING
+  EXPIRED
+  TRANSFER_PENDING
+  SUSPENDED
+  REDEMPTION
+  CANCELLED
+  // Internal state could not be confirmed against the registrar — admin
+  // reconciliation required. Never silently "fixed" to a guess.
+  UNKNOWN
+}
+
+enum DomainOrderAction {
+  REGISTER
+  RENEW
+  TRANSFER_IN
+}
+
+// Order financial/execution state machine:
+//   PENDING_PAYMENT → (gateway callback) → PAID → (job submit) → SUBMITTED →
+//   COMPLETED; SUBMITTED/PENDING_UNKNOWN may only advance via provider status
+//   queries — a timed-out SUBMIT is NEVER blindly re-sent.
+//   FAILED (+ REFUND_PENDING when money was taken) / REFUNDED / CANCELLED.
+enum DomainOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  QUEUED
+  SUBMITTED
+  PENDING_UNKNOWN
+  COMPLETED
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+  CANCELLED
+}
+
+// Domain job queue row — same PG-table-queue pattern as BuildJob (claim via
+// FOR UPDATE SKIP LOCKED, heartbeat, orphan sweep) but domain-scoped: the
+// build pipeline's siteId-FK'ed table is untouched.
+enum DomainJobType {
+  REGISTER
+  RENEW
+  SYNC
+  NAMESERVERS
+}
+
+// The customer-facing domain ASSET. Survives site deletion; attaches to a
+// site through SiteDomain.domainId (verification implicit for registered
+// domains).
+model ManagedDomain {
+  id              String              @id @default(cuid())
+  ownerId         String
+  // Punycode lowercase FQDN — the canonical asset identity.
+  name            String              @unique
+  unicodeName     String?
+  tld             String
+  status          ManagedDomainStatus @default(PENDING_REGISTRATION)
+  provider        String
+  providerOrderId String?
+  registeredAt    DateTime?
+  expiresAt       DateTime?
+  periodYears     Int                 @default(1)
+  autoRenew       Boolean             @default(true)
+  // Last known NS set from the provider (provider-authoritative copy).
+  nameserversJson Json?
+  // Free-form provider DNS status note ("propagating", "ok", …) when the
+  // adapter exposes one; NULL = provider does not report DNS state.
+  dnsStatus       String?
+  // Registrant contact used at registration (PII: never sent to the client
+  // verbatim — routes mask it before serialization).
+  contactJson     Json?
+  // Price snapshot at purchase (USD cents). Provider-side changes never
+  // rewrite these.
+  purchasePriceUsdCents Int?
+  salePriceUsdCents     Int?
+  currency        String              @default("USD")
+  lastSyncAt      DateTime?
+  lastOpAt        DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  owner       User          @relation(fields: [ownerId], references: [id])
+  orders      DomainOrder[]
+  events      DomainEvent[]
+  siteDomains SiteDomain[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+// A financial + execution record for one registrar operation. Prices here are
+// SNAPSHOTS (immutability is a test-enforced contract). providerLogJson keeps
+// a sanitized (no secrets, no contact PII) req/res trail for diagnostics.
+model DomainOrder {
+  id                    String            @id @default(cuid())
+  ownerId               String
+  domainId              String?
+  action                DomainOrderAction
+  status                DomainOrderStatus @default(PENDING_PAYMENT)
+  // Punycode name — the concurrency guard key (one ACTIVE order per name).
+  name                  String
+  unicodeName           String?
+  periodYears           Int               @default(1)
+  purchasePriceUsdCents Int
+  salePriceUsdCents     Int
+  currency              String            @default("USD")
+  // Rial amount actually sent to the gateway (verify must replay it).
+  gatewayAmount         Int?
+  provider              String
+  providerOrderId       String?
+  // Registrant contact captured at order time (needed by the REGISTER job at
+  // submit time). STORAGE, not logging: masked before any client output;
+  // providerLogJson never contains it.
+  contactJson           Json?
+  autoRenewFlag         Boolean?
+  languageCode          String?
+  // Gateway correlation: authority while PENDING_PAYMENT, receipt once PAID.
+  providerRef           String?
+  receiptRef            String?
+  providerLogJson       Json?
+  errorCode             String?
+  errorMessage          String?
+  paidAt                DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  owner  User          @relation(fields: [ownerId], references: [id])
+  domain ManagedDomain? @relation(fields: [domainId], references: [id])
+  events DomainEvent[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([name])
+  @@index([providerRef])
+}
+
+// Immutable operation history + audit trail for every sensitive domain event
+// (order created, payment confirmed, provider submit/complete/fail, NS
+// change, auto-renew change, reconcile, refund, attach/detach, admin retry).
+model DomainEvent {
+  id         String   @id @default(cuid())
+  domainId   String?
+  orderId    String?
+  actorId    String?
+  actorRole  String?
+  type       String
+  detailJson Json?
+  createdAt  DateTime @default(now())
+
+  domain ManagedDomain?  @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  order  DomainOrder?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([domainId, createdAt])
+  @@index([orderId, createdAt])
+}
+
+// Domain job queue — claimed by the SAME worker loop that runs build jobs
+// (queue.ts claims from both tables). Same heartbeat/orphan semantics.
+model DomainJob {
+  id          String        @id @default(cuid())
+  type        DomainJobType
+  status      JobStatus     @default(QUEUED)
+  orderId     String?
+  domainId    String?
+  payloadJson Json?
+  resultJson  Json?
+  attempts    Int           @default(0)
+  maxAttempts Int           @default(3)
+  runAfter    DateTime?
+  lockedAt    DateTime?
+  lockedBy    String?
+  heartbeatAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status, runAfter])
+  @@index([orderId])
+  @@index([domainId])
+}
+
+// Admin-managed per-TLD policy: which TLDs are sellable at all, period bounds,
+// capability flags (transfer-in / privacy / contact-schema requirements) and
+// an optional per-TLD markup override. Seeded/refreshed from the adapter's
+// getSupportedTlds() — never hand-invented.
+model TldPolicy {
+  tld              String  @id
+  supported        Boolean @default(true)
+  provider         String?
+  minYears         Int     @default(1)
+  maxYears         Int     @default(10)
+  featuresJson     Json?
+  markupOverridePct Int?
+  notes            String?
+  updatedAt        DateTime @updatedAt
+}
+
+// Availability/search cache (admin-configurable TTL). Browsing-only: purchase
+// ALWAYS re-verifies availability + price against the provider.
+model DomainSearchCache {
+  cacheKey   String   @id
+  resultJson Json
+  provider   String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
 }

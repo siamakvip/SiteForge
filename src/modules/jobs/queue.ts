@@ -20,7 +20,7 @@
 // - Retry with backoff for transport-level failures only (see policy.ts).
 
 import { randomUUID } from "node:crypto";
-import type { Prisma, BuildJob as BuildJobRow, JobType } from "@/generated/prisma/client";
+import type { Prisma, BuildJob as BuildJobRow, DomainJob as DomainJobRow, JobType } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { log } from "@/lib/logger";
 import { backoffMs, decideOrphan, isStaleHeartbeat, isTransientJobError } from "./policy";
@@ -61,6 +61,107 @@ const executors = new Map<JobType, JobExecutor>();
 /** Called by the runner modules at import time — keeps queue.ts decoupled. */
 export function registerJobExecutor(type: JobType, handler: JobExecutor): void {
   executors.set(type, handler);
+}
+
+// ---------- domain job queue (Domain Management System) ----------
+//
+// DomainJob rows ride the SAME worker loop and heartbeat/orphan machinery as
+// build jobs, but through their own table + single executor (the runner
+// dispatches REGISTER/RENEW/SYNC/NAMESERVERS internally). Keeping the table
+// separate leaves the site pipeline's siteId-FK'ed BuildJob untouched.
+
+let domainExecutor: ((job: DomainJobRow) => Promise<void>) | null = null;
+
+/** Called by src/modules/domains/runner.ts at import time. */
+export function registerDomainJobExecutor(fn: (job: DomainJobRow) => Promise<void>): void {
+  domainExecutor = fn;
+}
+
+let dailySweepFn: (() => Promise<boolean>) | null = null;
+
+/** Daily lifecycle sweep hook (registered by domains/runner.ts). */
+export function registerDailySweep(fn: () => Promise<boolean>): void {
+  dailySweepFn = fn;
+}
+
+export async function claimNextDomainJob(workerId: string): Promise<DomainJobRow | null> {
+  const claimed = await db.$queryRaw<{ id: string }[]>`
+    UPDATE "DomainJob" SET
+      "status" = 'RUNNING',
+      "lockedAt" = NOW(),
+      "lockedBy" = ${workerId},
+      "heartbeatAt" = NOW(),
+      "attempts" = "attempts" + 1,
+      "updatedAt" = NOW()
+    WHERE "id" = (
+      SELECT "id" FROM "DomainJob"
+      WHERE "status" = 'QUEUED' AND ("runAfter" IS NULL OR "runAfter" <= NOW())
+      ORDER BY "createdAt" ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    )
+    RETURNING "id"`;
+  if (claimed.length === 0) return null;
+  return db.domainJob.findUnique({ where: { id: claimed[0].id } });
+}
+
+async function heartbeatDomainJob(jobId: string, workerId: string): Promise<void> {
+  await db.domainJob
+    .updateMany({
+      where: { id: jobId, lockedBy: workerId, status: "RUNNING" },
+      data: { heartbeatAt: new Date() },
+    })
+    .catch(() => undefined);
+}
+
+async function releaseDomainForRetry(job: DomainJobRow, reason: string): Promise<void> {
+  const delay = backoffMs(job.attempts, queueConfig.backoffMs);
+  await db.domainJob.update({
+    where: { id: job.id },
+    data: {
+      status: "QUEUED",
+      runAfter: new Date(Date.now() + delay),
+      lockedAt: null,
+      lockedBy: null,
+      heartbeatAt: null,
+    },
+  });
+  log.warn("domains", "domain job released for retry", { jobId: job.id, attempt: job.attempts, delayMs: delay, reason });
+}
+
+async function runClaimedDomainJob(job: DomainJobRow, workerId: string): Promise<void> {
+  if (!domainExecutor) {
+    await db.domainJob.update({
+      where: { id: job.id },
+      data: { status: "QUEUED", runAfter: new Date(Date.now() + 2_000), lockedAt: null, lockedBy: null, heartbeatAt: null },
+    });
+    log.warn("domains", "no domain executor registered — released", { jobId: job.id, type: job.type });
+    return;
+  }
+  const heartbeat = setInterval(() => void heartbeatDomainJob(job.id, workerId), queueConfig.heartbeatMs);
+  try {
+    await domainExecutor(job);
+    // Safety net: executors mark DONE themselves; never leave a RUNNING row.
+    const after = await db.domainJob.findUnique({ where: { id: job.id }, select: { status: true } });
+    if (after?.status === "RUNNING") {
+      await db.domainJob.update({ where: { id: job.id }, data: { status: "DONE", resultJson: { note: "completed (no result payload)" } } });
+    }
+  } catch (e) {
+    const transient = isTransientJobError(e);
+    if (transient && job.attempts < job.maxAttempts) {
+      await releaseDomainForRetry(job, errMessage(e));
+    } else {
+      // Terminal: executor already settled the ORDER side (PAID stays PAID for
+      // admin retry, refunds land in REFUND_PENDING); the job row is FAILED.
+      log.error("domains", "domain job failed permanently", { jobId: job.id, type: job.type, transient, error: errMessage(e) });
+      await db.domainJob.update({
+        where: { id: job.id },
+        data: { status: "FAILED", resultJson: { error: errMessage(e) } },
+      }).catch(() => undefined);
+    }
+  } finally {
+    clearInterval(heartbeat);
+  }
 }
 
 // ---------- transactional enqueue ----------
@@ -170,7 +271,15 @@ async function settleSiteFailure(job: BuildJobRow, code: string, message: string
 
 // ---------- orphan sweep (acceptance 1) ----------
 
-export type SweepResult = { scanned: number; retried: number; failed: number };
+export type SweepResult = {
+  scanned: number;
+  retried: number;
+  failed: number;
+  /** Domain-job sweep extension (Domain Management System). */
+  domainScanned?: number;
+  domainRetried?: number;
+  domainFailed?: number;
+};
 
 /**
  * Find RUNNING jobs whose worker stopped heartbeating and settle them:
@@ -219,6 +328,33 @@ export async function sweepOrphans(): Promise<SweepResult> {
   }
   lastSweep = { at: now, ...result };
   state.lastSweep = lastSweep;
+
+  // ---- DomainJob orphan sweep (same stale-heartbeat rule) ----
+  const dRunning = await db.domainJob.findMany({
+    where: { status: "RUNNING" },
+    select: { id: true, attempts: true, maxAttempts: true, heartbeatAt: true, lockedAt: true, type: true },
+  });
+  result.domainScanned = dRunning.length;
+  result.domainRetried = 0;
+  result.domainFailed = 0;
+  for (const row of dRunning) {
+    if (!isStaleHeartbeat({ heartbeatAt: row.heartbeatAt, lockedAt: row.lockedAt, staleMs: queueConfig.staleMs, now })) continue;
+    if (row.attempts < row.maxAttempts) {
+      const delay = backoffMs(row.attempts, queueConfig.backoffMs);
+      await db.domainJob.update({
+        where: { id: row.id },
+        data: { status: "QUEUED", runAfter: new Date(Date.now() + delay), lockedAt: null, lockedBy: null, heartbeatAt: null },
+      });
+      result.domainRetried += 1;
+    } else {
+      await db.domainJob.update({
+        where: { id: row.id },
+        data: { status: "FAILED", resultJson: { error: "ORPHAN_SWEPT", note: "worker lost heartbeat; order state preserved for admin retry/reconcile" } },
+      });
+      result.domainFailed += 1;
+    }
+  }
+
   return result;
 }
 
@@ -312,7 +448,19 @@ export function startWorker(opts: { label?: string } = {}): WorkerHandle {
         log.error("queue", "claim failed", { error: errMessage(e) });
         break;
       }
-      if (!job) break;
+      if (!job) {
+        // No build work — pick up a domain job instead (same loop, same locks).
+        let domainJob: DomainJobRow | null = null;
+        try {
+          domainJob = await claimNextDomainJob(workerId);
+        } catch (e) {
+          log.error("domains", "domain claim failed", { error: errMessage(e) });
+        }
+        if (!domainJob) break;
+        const dp = runClaimedDomainJob(domainJob, workerId).finally(() => inFlight.delete(dp));
+        inFlight.add(dp);
+        continue;
+      }
       const p = runClaimed(job, workerId).finally(() => inFlight.delete(p));
       inFlight.add(p);
     }
@@ -374,12 +522,15 @@ export async function bootQueue(): Promise<void> {
     void sweepOrphans()
       .then(async (r) => {
         if (r.retried + r.failed > 0) log.warn("queue", "periodic sweep settled orphans", { ...r });
+        if ((r.domainRetried ?? 0) + (r.domainFailed ?? 0) > 0) log.warn("domains", "periodic sweep settled domain orphans", { retried: r.domainRetried, failed: r.domainFailed });
         // Retention purge at most once per day per process.
         const due = !state.lastPurgeAttempt || Date.now() - state.lastPurgeAttempt.getTime() > 24 * 60 * 60 * 1000;
         if (due) {
           state.lastPurgeAttempt = new Date();
           await purgeOldAiCalls().catch(() => undefined);
         }
+        // Daily domain lifecycle sweep (expiry warnings, self-heal, probes).
+        await dailySweepFn?.().catch(() => undefined);
       })
       .catch(() => undefined);
   }, queueConfig.sweepIntervalMs);

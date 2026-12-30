@@ -23,6 +23,7 @@ export default async function DashboardLayout({
   const items = [
     { href: "/dashboard", label: t("side.dashboard"), icon: "dashboard" },
     { href: "/dashboard/usage", label: t("side.usage"), icon: "usage" },
+    { href: "/dashboard/domains", label: t("side.domains"), icon: "globe" },
     { href: "/dashboard/billing", label: t("side.billing"), icon: "billing" },
     { href: "/dashboard/support", label: t("side.support"), icon: "ticket" },
     { href: "/dashboard/settings", label: t("side.settings"), icon: "settings" },
@@ -31,6 +32,7 @@ export default async function DashboardLayout({
     { href: "/dashboard", label: t("side.dashboard"), icon: "dashboard" },
     { href: "/dashboard/sites", label: t("side.sites"), icon: "sites" },
     { href: "/dashboard/usage", label: t("side.usage"), icon: "usage" },
+    { href: "/dashboard/domains", label: t("side.domains"), icon: "globe" },
     { href: "/dashboard/billing", label: t("side.billing"), icon: "billing" },
     { href: "/dashboard/support", label: t("side.support"), icon: "ticket" },
     { href: "/dashboard/settings", label: t("side.settings"), icon: "settings" },

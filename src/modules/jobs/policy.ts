@@ -40,6 +40,10 @@ const TRANSIENT_PATTERNS = [
  */
 export function isTransientJobError(e: unknown): boolean {
   if (e instanceof Error) {
+    // Domain adapter errors (Domain Management System) carry an explicit
+    // retryable verdict computed by the adapter — trust it first.
+    const retryable = (e as { retryable?: unknown }).retryable;
+    if (typeof retryable === "boolean") return retryable;
     // The gateway's transport-error class (timeout, 5xx, DNS, non-JSON envelope).
     if (e.name === "AiApiError") return true;
     if (typeof (e as { code?: unknown }).code === "string") {

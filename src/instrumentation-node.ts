@@ -6,6 +6,7 @@ export async function bootInstrumentation(): Promise<void> {
   // Register executors first — a claim without an executor bounces the job.
   await import("@/modules/builder/runner"); // registers BUILD + REVISION
   await import("@/modules/builder/plan-runner"); // registers PLAN
+  await import("@/modules/domains/runner"); // registers DOMAIN executor + daily sweep
   const { bootQueue } = await import("@/modules/jobs/queue");
   await bootQueue();
 }

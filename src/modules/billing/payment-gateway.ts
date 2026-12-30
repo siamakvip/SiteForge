@@ -204,3 +204,127 @@ export async function cancelActiveSubscription(userId: string): Promise<boolean>
   await db.subscription.update({ where: { id: sub.id }, data: { status: "CANCELED" } });
   return true;
 }
+
+// ---- Domain order checkout (Domain Management System — spec §7) ----
+//
+// Domain Core never talks to a gateway directly: it calls startDomainCheckout
+// / settleDomainCheckout HERE (Billing Core owns every gateway interaction).
+// The DomainOrder row carries its own financial snapshot (salePriceUsdCents,
+// gatewayAmount, providerRef/receiptRef) — the plan-centric Payment table is
+// untouched. "mock" provider = the SAME dev/sandbox instant-settle semantics
+// plan checkout has (admin-controlled switch, never a product feature).
+
+export type DomainCheckoutStart =
+  | { mode: "instant"; orderId: string }
+  | { mode: "redirect"; orderId: string; redirectUrl: string };
+
+export async function startDomainCheckout(
+  orderId: string,
+  userId: string,
+  fetchFn: typeof fetch = fetch
+): Promise<DomainCheckoutStart> {
+  const order = await db.domainOrder.findUnique({ where: { id: orderId } });
+  if (!order) throw new PaymentGatewayError("DOMAIN_ORDER_NOT_FOUND");
+  if (order.ownerId !== userId) throw new PaymentGatewayError("DOMAINS_FORBIDDEN");
+  if (order.status !== "PENDING_PAYMENT") return { mode: "instant", orderId };
+
+  const settings = await getSystemSettings();
+  const provider = settings?.paymentProvider === "zarinpal" ? "zarinpal" : "mock";
+
+  if (provider === "mock") {
+    // Dev/sandbox instant settle — same semantics as plan mock checkout.
+    // NOTE: status intentionally stays PENDING_PAYMENT here; the caller runs
+    // confirmOrderPaid() which flips it to PAID AND enqueues the registrar
+    // job (the gateway-callback path does exactly the same). Marking PAID
+    // directly would leave a paid order with NO registration job.
+    await db.domainOrder.update({
+      where: { id: order.id },
+      data: { receiptRef: "MOCK" },
+    });
+    return { mode: "instant", orderId };
+  }
+
+  const merchant = settings?.zarinpalMerchantId?.trim();
+  const rate = settings?.rialPerUsd;
+  if (!merchant || !rate || rate <= 0) throw new PaymentGatewayError("PAYMENT_NOT_CONFIGURED");
+
+  const amount = rialAmountFor(order.salePriceUsdCents, rate);
+  if (amount <= 0) throw new PaymentGatewayError("PAYMENT_NOT_CONFIGURED");
+
+  const base = zarinpalBase(settings?.zarinpalSandbox ?? true);
+  let json: unknown = null;
+  try {
+    const res = await fetchFn(`${base}/pg/v4/payment/request.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        merchant_id: merchant,
+        amount,
+        callback_url: `${publicBaseUrl()}/api/billing/domain-callback`,
+        description: `SiteForge domain: ${order.name}`,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (e) {
+    void e;
+    throw new PaymentGatewayError("PAYMENT_GATEWAY_ERROR");
+  }
+
+  const parsed = parseRequestResponse(json);
+  if (!("authority" in parsed)) throw new PaymentGatewayError("PAYMENT_GATEWAY_ERROR");
+
+  await db.domainOrder.update({
+    where: { id: order.id },
+    data: { providerRef: parsed.authority, gatewayAmount: amount },
+  });
+  return { mode: "redirect", redirectUrl: `${base}/pg/StartPay/${parsed.authority}`, orderId: order.id };
+}
+
+/**
+ * Verify a domain-order gateway callback. Idempotent like verifyCallback:
+ * an order that already left PENDING_PAYMENT returns ok without side effects.
+ * On success ONLY receiptRef is written — confirmOrderPaid (Domain Core)
+ * flips the status and enqueues the registrar job.
+ */
+export async function settleDomainCheckout(
+  authority: string,
+  fetchFn: typeof fetch = fetch
+): Promise<{ ok: boolean; orderId?: string }> {
+  const order = await db.domainOrder.findFirst({
+    where: { providerRef: authority },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!order) return { ok: false };
+  if (order.status !== "PENDING_PAYMENT") return { ok: true, orderId: order.id };
+
+  const settings = await getSystemSettings();
+  const merchant = settings?.zarinpalMerchantId?.trim();
+  if (!merchant || !order.gatewayAmount) throw new PaymentGatewayError("PAYMENT_NOT_CONFIGURED");
+
+  const base = zarinpalBase(settings?.zarinpalSandbox ?? true);
+  let json: unknown = null;
+  try {
+    const res = await fetchFn(`${base}/pg/v4/payment/verify.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ merchant_id: merchant, authority, amount: order.gatewayAmount }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (e) {
+    void e;
+    return { ok: false, orderId: order.id };
+  }
+
+  const parsed = parseVerifyResponse(json);
+  if (!("refId" in parsed)) return { ok: false, orderId: order.id };
+
+  await db.domainOrder.update({
+    where: { id: order.id },
+    data: { receiptRef: parsed.refId || null },
+  });
+  return { ok: true, orderId: order.id };
+}
