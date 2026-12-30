@@ -47,16 +47,21 @@ HTTP + DB behavior end to end.
    live catalog on every serve.
 3. **Marketing consent** (`User.marketingOptIn`) — essential offers
    (renewal/expiry reminders) bypass this.
-4. **Ownership suppression** — an already-purchased SKU (finance order in a
+4. **Past-due financial guard** — a customer with a PAST_DUE subscription or
+   overdue invoices is never pitched new sales (drop reason `past_due`).
+   Essential product notices and offers whose audience explicitly includes the
+   `past-due-customers` segment (debt-recovery campaigns) still pass.
+5. **Ownership suppression** — an already-purchased SKU (finance order in a
    paid/fulfilled state) or the CURRENT plan is never re-offered unless the
    offer is marked `repurchasable`.
-5. **Audience** — segment membership (any of) OR explicit rules.
-6. **Exclusion rules** — deny ALWAYS wins over every allow above.
-7. **Frequency caps** — lifetime max, per-day, per-week, cooldown, dismissal
+6. **Audience** — segment membership (any of) OR explicit rules. NOTE: rules
+   and segments are ORed — use rules-only for conjunctive targeting.
+7. **Exclusion rules** — deny ALWAYS wins over every allow above.
+8. **Frequency caps** — lifetime max, per-day, per-week, cooldown, dismissal
    suppression (dismissal window always respected, essential included).
-8. **Global daily cap** — max 12 distinct marketing offers per customer per
+9. **Global daily cap** — max 12 distinct marketing offers per customer per
    day (essential exempt; offers already served today exempt).
-9. **Ranking** — deterministic score, top-N per placement.
+10. **Ranking** — deterministic score, top-N per placement.
 
 ### Ranking (spec §8)
 
@@ -83,7 +88,28 @@ Campaign-level `frequencyJson` overrides member offers (spec §10).
 to the client). `IMPRESSION` = the client reported the card was ≥50% visible
 for ≥800 ms. The `@@unique([servedEventId, type])` index makes every
 impression/click/dismiss/converted idempotent — retries and double mounts
-cannot double-count. Analytics compute CTR/conversion from REAL impressions.
+cannot double-count (DB-enforced, not just code). Analytics compute CTR/
+conversion from REAL impressions.
+
+**Reservation + concurrency.** Every serve RESERVES a cap slot: the per-day /
+per-week / lifetime / cooldown counters take the max of the impression-derived
+value and the SERVED-derived value (`src/modules/growth/counters.ts`), and the
+read-counters → select → write-SERVED section is serialized per customer with
+a Postgres advisory lock (`growth:serve:<userId>`). Parallel tabs/devices can
+therefore never push caps past their limits, and async impression beacons can
+only confirm a reservation, never exceed it.
+
+**Funnel ordering.** A CLICK/DISMISSED that arrives with no IMPRESSION yet
+synthesizes the impression first (a click physically implies visibility), so
+CTR and dismissal-rate denominators stay honest; late client impressions
+degrade to duplicates.
+
+**ELIGIBLE rows.** Only candidates that passed every gate but were stopped by
+caps / the global cap / the ranking cut are persisted as ELIGIBLE, with the
+drop reason in `GrowthEvent.detailReason` (cap_day, ranked_out, …). Gate-failed
+candidates (audience, consent, ownership, past-due, …) write nothing — the
+funnel metric keeps its documented meaning and page loads cannot flood the
+event table.
 
 ## Placement API (customer)
 
@@ -109,6 +135,26 @@ The frontend (`src/components/growth/growth-slot.tsx`) is the ONLY renderer:
 it fetches a placement, reports impressions/clicks/dismissals and renders
 nothing when the response is empty. CTA hrefs carry `?growth=<eventId>` for
 future order attribution.
+
+### Attribution contract (`growth=<eventId>`, audit §4)
+
+Phase 1 ships the infrastructure, NOT the wiring: the CTA parameter is
+generated server-side, but no order flow consumes it yet (conversion
+attribution lands with the promotion engine in phase 2). `recordConversion`
+(`src/modules/growth/tracking.ts`) is the ONLY sanctioned entry point and
+already enforces the attribution-grade guards phase 2 must reuse:
+
+- the `servedEventId` must exist, belong to THE calling customer and point at
+  THE offer being converted — foreign or forged attribution is rejected with
+  `GROWTH_EVENT_NOT_FOUND`;
+- placement / session / segments / campaign are copied from the SERVED row,
+  never taken from caller input;
+- `@@unique([servedEventId, type])` makes conversion per served event
+  idempotent (retries → `duplicate: true`, never a second conversion);
+- phase 2 must additionally: re-validate offer/campaign eligibility at
+  conversion time, define the policy for expired/dismissed events, and link
+  `relatedOrderId` to the order lifecycle (cancel/refund → attribution
+  reversal) before recording revenue.
 
 ## Admin API (RBAC: `requireApiAdmin`, every mutation audited)
 
@@ -205,3 +251,9 @@ until an admin activates it (no forced marketing, spec §16).
   zero, never to wrong customer data.
 - e2e: `npx tsx scripts/e2e-growth.mjs [baseUrl]` (self-cleaning: archives
   `e2e-*` offers at start/end).
+- Event retention: `GrowthEvent` grows with traffic. The admin analytics scan
+  is bounded at 50k events per request and reports `scanned` + `truncated` so
+  incomplete windows are never mistaken for real zeros. Phase 2 ops should add
+  a retention job (e.g. archive ELIGIBLE rows older than 90 days) — the
+  `GrowthEvent_createdAt_idx` added by migration
+  `20261231210000_growth_audit_hardening` keeps those scans cheap.

@@ -10,14 +10,25 @@ import { evaluateRules } from "./rules";
 import { matchesSegment } from "./segments";
 import { PER_PAGE_LIMIT_DEFAULT, PER_PAGE_LIMIT_MAX, coerceFrequency } from "./frequency";
 import { selectOffers, type EligibilitySegment } from "./eligibility";
+import { assembleOfferCounters, type ServedAgg, type WindowAgg } from "./counters";
 import { recordGrowthAudit } from "./audit";
 import { writeServeOutcome, recordInteraction, type InteractionType } from "./tracking";
 import { validateOfferInput, validateSegmentInput, validateCampaignInput, canTransitionCampaign } from "./validation";
 import { buildCustomerProfile, buildGrowthContext } from "./profile";
-import { GROWTH_PLACEMENTS, PLACEMENT_IDS, type OfferCounters } from "./types";
+import { GROWTH_PLACEMENTS, PLACEMENT_IDS } from "./types";
+
+/** DB handle that works for both the plain client and a transaction client. */
+type DbLike = Pick<
+  import("@/generated/prisma/client").Prisma.TransactionClient,
+  "growthOfferState" | "growthEvent"
+>;
+
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
 import type {
   AudienceSpec,
   OfferCandidate,
+  OfferCounters,
   PlacementId,
   RuleNode,
   ServedOfferDTO,
@@ -227,98 +238,13 @@ export async function servePlacement(req: ServeRequest): Promise<ServeResult> {
     definition: s.definitionJson as RuleNode,
   }));
 
-  // Per-customer counters + event-window stats.
+  // Candidate ids for the counter loads.
   const offerIds = candidates.map((c) => c.id);
-  const [states, g24, g7, servedToday] = await Promise.all([
-    offerIds.length > 0
-      ? db.growthOfferState.findMany({ where: { customerId: req.userId, offerId: { in: offerIds } } })
-      : Promise.resolve([] as Array<{ offerId: string; impressions: number; lastImpressionAt: Date | null; lastDismissAt: Date | null; dismissedUntil: Date | null }>),
-    offerIds.length > 0
-      ? db.growthEvent.groupBy({
-          by: ["offerId"],
-          where: { customerId: req.userId, type: "IMPRESSION", createdAt: { gte: new Date(now.getTime() - 86_400_000) }, offerId: { in: offerIds } },
-          _count: { _all: true },
-        })
-      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
-    offerIds.length > 0
-      ? db.growthEvent.groupBy({
-          by: ["offerId"],
-          where: { customerId: req.userId, type: "IMPRESSION", createdAt: { gte: new Date(now.getTime() - 7 * 86_400_000) }, offerId: { in: offerIds } },
-          _count: { _all: true },
-        })
-      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
-    db.growthEvent.findMany({
-      where: {
-        customerId: req.userId,
-        type: "SERVED",
-        createdAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) },
-      },
-      select: { offerId: true },
-      distinct: ["offerId"],
-    }),
-  ]);
 
-  const counters = new Map<string, OfferCounters>();
-  for (const s of states) {
-    counters.set(s.offerId, {
-      lifetimeImpressions: s.impressions,
-      impressions24h: 0,
-      impressions7d: 0,
-      lastImpressionAt: s.lastImpressionAt,
-      dismissedUntil: s.dismissedUntil,
-      dismissedBefore: s.lastDismissAt !== null,
-    });
-  }
-  const by24 = new Map(g24.map((g) => [g.offerId, g._count._all]));
-  const by7 = new Map(g7.map((g) => [g.offerId, g._count._all]));
-  for (const [offerId, n] of by24) {
-    const c = counters.get(offerId) ?? {
-      lifetimeImpressions: 0, impressions24h: 0, impressions7d: 0,
-      lastImpressionAt: null, dismissedUntil: null, dismissedBefore: false,
-    };
-    c.impressions24h = n;
-    counters.set(offerId, c);
-  }
-  for (const [offerId, n] of by7) {
-    const c = counters.get(offerId) ?? {
-      lifetimeImpressions: 0, impressions24h: 0, impressions7d: 0,
-      lastImpressionAt: null, dismissedUntil: null, dismissedBefore: false,
-    };
-    c.impressions7d = n;
-    counters.set(offerId, c);
-  }
-
-  const outcome: ServeOutcome = selectOffers({
-    placement: req.placement as PlacementId,
-    offers: candidates,
-    profile,
-    context,
-    segments,
-    counters,
-    servedTodayOfferIds: new Set(servedToday.map((s) => s.offerId)),
-    now,
-    limit,
-  });
-
-  const sessionId = randomUUID();
-  if (!req.dryRun) {
-    for (const s of outcome.served) s.eventId = randomUUID();
-    await writeServeOutcome({
-      customerId: req.userId,
-      placement: req.placement as PlacementId,
-      sessionId,
-      served: outcome.served,
-      dropped: outcome.dropped,
-    });
-  } else {
-    // Preview eventIds are placeholder-only (never posted back by the admin UI).
-    for (const s of outcome.served) s.eventId = `preview-${randomUUID()}`;
-  }
-
-  return {
-    offers: outcome.served.map((s) => buildServedDTO(s.offer, s.eventId, req.locale)),
-    sessionId,
-    dropped: outcome.dropped.map((d) => ({ slug: d.offer.slug, reason: d.reason })),
+  const buildResult = (o: ServeOutcome, sid: string): ServeResult => ({
+    offers: o.served.map((s) => buildServedDTO(s.offer, s.eventId, req.locale)),
+    sessionId: sid,
+    dropped: o.dropped.map((d) => ({ slug: d.offer.slug, reason: d.reason })),
     profileSummary: {
       planSlug: profile.plan.slug,
       isFree: profile.plan.isFree,
@@ -328,8 +254,142 @@ export async function servePlacement(req: ServeRequest): Promise<ServeResult> {
       aiUtilizationPct: profile.ai.utilizationPct,
       marketingOptIn: profile.marketingOptIn,
     },
-  };
+  });
+
+  // Dry-run (admin preview): same pipeline, zero writes, no lock taken.
+  if (req.dryRun) {
+    const { counters, servedTodayOfferIds } = await loadServeState(db, req.userId, offerIds, now);
+    const outcome: ServeOutcome = selectOffers({
+      placement: req.placement as PlacementId,
+      offers: candidates,
+      profile,
+      context,
+      segments,
+      counters,
+      servedTodayOfferIds,
+      now,
+      limit,
+    });
+    // Preview eventIds are placeholder-only (never posted back by the admin UI).
+    for (const s of outcome.served) s.eventId = `preview-${randomUUID()}`;
+    return buildResult(outcome, randomUUID());
+  }
+
+  // Live serve path \u2014 the read-counters \u2192 select \u2192 write-SERVED section is
+  // serialized per customer with a Postgres advisory lock (audit \u00a72): parallel
+  // tabs/devices cannot interleave between the cap check and the SERVED
+  // reservation write, so per-offer caps and the global daily cap hold exactly.
+  const sessionId = randomUUID();
+  const outcome: ServeOutcome = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`growth:serve:${req.userId}`}))`;
+    const { counters, servedTodayOfferIds } = await loadServeState(tx, req.userId, offerIds, now);
+    const selected = selectOffers({
+      placement: req.placement as PlacementId,
+      offers: candidates,
+      profile,
+      context,
+      segments,
+      counters,
+      servedTodayOfferIds,
+      now,
+      limit,
+    });
+    for (const s of selected.served) s.eventId = randomUUID();
+    await writeServeOutcome(
+      {
+        customerId: req.userId,
+        placement: req.placement as PlacementId,
+        sessionId,
+        served: selected.served,
+        dropped: selected.dropped,
+      },
+      tx
+    );
+    return selected;
+  });
+
+  return buildResult(outcome, sessionId);
 }
+
+/**
+ * Per-customer cap state for the candidates at hand: GrowthOfferState rows
+ * plus GrowthEvent window aggregates. SERVED rows act as RESERVATIONS (see
+ * assembleOfferCounters) so every serve reserves its cap slot and async
+ * impression beacons can never push caps past their limits (audit \u00a72).
+ */
+async function loadServeState(
+  client: DbLike,
+  userId: string,
+  offerIds: string[],
+  now: Date
+): Promise<{ counters: Map<string, OfferCounters>; servedTodayOfferIds: Set<string> }> {
+  const [states, gImp24, gImp7, gSrv24, gSrv7, gSrvAll, servedToday] = await Promise.all([
+    offerIds.length > 0
+      ? client.growthOfferState.findMany({
+          where: { customerId: userId, offerId: { in: offerIds } },
+          select: { offerId: true, impressions: true, lastImpressionAt: true, lastDismissAt: true, dismissedUntil: true },
+        })
+      : Promise.resolve([] as Array<{ offerId: string; impressions: number; lastImpressionAt: Date | null; lastDismissAt: Date | null; dismissedUntil: Date | null }>),
+    offerIds.length > 0
+      ? client.growthEvent.groupBy({
+          by: ["offerId"],
+          where: { customerId: userId, type: "IMPRESSION", offerId: { in: offerIds }, createdAt: { gte: new Date(now.getTime() - DAY_MS) } },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
+    offerIds.length > 0
+      ? client.growthEvent.groupBy({
+          by: ["offerId"],
+          where: { customerId: userId, type: "IMPRESSION", offerId: { in: offerIds }, createdAt: { gte: new Date(now.getTime() - WEEK_MS) } },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
+    offerIds.length > 0
+      ? client.growthEvent.groupBy({
+          by: ["offerId"],
+          where: { customerId: userId, type: "SERVED", offerId: { in: offerIds }, createdAt: { gte: new Date(now.getTime() - DAY_MS) } },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
+    offerIds.length > 0
+      ? client.growthEvent.groupBy({
+          by: ["offerId"],
+          where: { customerId: userId, type: "SERVED", offerId: { in: offerIds }, createdAt: { gte: new Date(now.getTime() - WEEK_MS) } },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as { offerId: string; _count: { _all: number } }[]),
+    offerIds.length > 0
+      ? client.growthEvent.groupBy({
+          by: ["offerId"],
+          where: { customerId: userId, type: "SERVED", offerId: { in: offerIds } },
+          _count: { _all: true },
+          _max: { createdAt: true },
+        })
+      : Promise.resolve([] as { offerId: string; _count: { _all: number }; _max: { createdAt: Date | null } }[]),
+    client.growthEvent.findMany({
+      where: {
+        customerId: userId,
+        type: "SERVED",
+        createdAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) },
+      },
+      select: { offerId: true },
+      distinct: ["offerId"],
+    }),
+  ]);
+
+  const counters = assembleOfferCounters({
+    states,
+    imp24h: gImp24.map((g): WindowAgg => ({ offerId: g.offerId, n: g._count._all })),
+    imp7d: gImp7.map((g): WindowAgg => ({ offerId: g.offerId, n: g._count._all })),
+    served24h: gSrv24.map((g): WindowAgg => ({ offerId: g.offerId, n: g._count._all })),
+    served7d: gSrv7.map((g): WindowAgg => ({ offerId: g.offerId, n: g._count._all })),
+    servedAllTime: gSrvAll.map((g): ServedAgg => ({ offerId: g.offerId, n: g._count._all, lastServedAt: g._max.createdAt })),
+  });
+  return { counters, servedTodayOfferIds: new Set(servedToday.map((s) => s.offerId)) };
+}
+
+
+
 
 // ─── interactions (customer-facing) ──────────────────────────────────────────
 
@@ -791,6 +851,10 @@ export type AnalyticsResult = {
   from: string;
   to: string;
   groupBy: string;
+  /** Number of events actually scanned in the window. */
+  scanned: number;
+  /** True when the scan hit the 50k safety bound — older rows were NOT read. */
+  truncated: boolean;
   totals: Omit<AnalyticsRow, "key" | "label">;
   rows: AnalyticsRow[];
 };
@@ -893,6 +957,8 @@ export async function growthAnalytics(opts: {
     from: from.toISOString(),
     to: to.toISOString(),
     groupBy,
+    scanned: events.length,
+    truncated: events.length >= 50_000,
     totals: {
       eligible: t.eligible, served: t.served, impressions: t.impressions,
       uniqueReach: t.uniqueReach, clicks: t.clicks, ctr: t.ctr,

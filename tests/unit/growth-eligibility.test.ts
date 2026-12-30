@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { selectOffers } from "../../src/modules/growth/eligibility";
 import { DEFAULT_MARKETING_FREQUENCY, checkCaps, resolveFrequency, dismissedUntilFor } from "../../src/modules/growth/frequency";
-import type { GrowthContext, GrowthCustomerProfile, OfferCandidate, OfferCounters } from "../../src/modules/growth/types";
+import type { GrowthContext, GrowthCustomerProfile, OfferCandidate, OfferCounters, RuleNode } from "../../src/modules/growth/types";
 
 function profile(overrides: Partial<GrowthCustomerProfile> = {}): GrowthCustomerProfile {
   return {
@@ -250,4 +250,52 @@ test("dismissal suppression window helper", () => {
   const now = new Date("2026-12-31T12:00:00Z");
   const until = dismissedUntilFor(DEFAULT_MARKETING_FREQUENCY, now);
   assert.equal(until.getTime(), now.getTime() + DEFAULT_MARKETING_FREQUENCY.dismissDays * 86_400_000);
+});
+
+// ─── past-due financial guard (audit §1) ────────────────────────────────────
+
+test("past-due customer is never pitched new sales (past_due drop)", () => {
+  const o = offer({ audience: { segments: ["free-users"] } });
+  const out = run([o], { profile: profile({ pastDueInvoices: 1 }) });
+  assert.equal(out.served.length, 0);
+  assert.equal(out.dropped[0]?.reason, "past_due");
+});
+
+test("past-due via subscription status also suppresses marketing offers", () => {
+  const o = offer({ audience: { rules: { cond: { field: "sites.count", op: "gte", value: 1 } } } });
+  const out = run([o], {
+    profile: profile({ subscriptionPastDue: true, subscriptionStatus: "PAST_DUE" }),
+  });
+  assert.equal(out.served.length, 0);
+  assert.equal(out.dropped[0]?.reason, "past_due");
+});
+
+test("essential product notices still serve for past-due customers", () => {
+  const o = offer({ essential: true });
+  const out = run([o], { profile: profile({ pastDueInvoices: 2 }) });
+  assert.equal(out.served.length, 1);
+});
+
+test("debt-recovery offer explicitly targeting the past-due segment passes", () => {
+  const recovery = offer({ audience: { segments: ["past-due-customers"] } });
+  const marketing = offer({ slug: "z-plain", audience: { segments: ["free-users"] } });
+  const segments: { slug: string; definition: RuleNode }[] = [
+    { slug: "past-due-customers", definition: { any: [{ cond: { field: "pastDueInvoices", op: "gt", value: 0 } }] } },
+  ];
+  const out = run([marketing, recovery], {
+    profile: profile({ pastDueInvoices: 1 }),
+    segments,
+  });
+  assert.equal(out.served.length, 1);
+  assert.equal(out.served[0].offer.slug, recovery.slug);
+  assert.equal(out.dropped[0]?.reason, "past_due");
+});
+
+test("non-past-due customers are unaffected by the guard", () => {
+  const o = offer({ audience: { segments: ["free-users"] } });
+  const segments: { slug: string; definition: RuleNode }[] = [
+    { slug: "free-users", definition: { all: [{ cond: { field: "plan.isFree", op: "eq", value: true } }] } },
+  ];
+  const out = run([o], { profile: profile({ pastDueInvoices: 0, subscriptionPastDue: false }), segments });
+  assert.equal(out.served.length, 1);
 });

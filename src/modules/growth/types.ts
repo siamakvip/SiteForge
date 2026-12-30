@@ -158,6 +158,7 @@ export type DropReason =
   | "campaign_paused"
   | "product_unavailable"
   | "consent"
+  | "past_due"
   | "owned"
   | "audience"
   | "excluded"

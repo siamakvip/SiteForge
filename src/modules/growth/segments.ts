@@ -131,6 +131,9 @@ export const SYSTEM_SEGMENTS: SystemSegmentDef[] = [
 
 export const SYSTEM_SEGMENT_SLUGS = SYSTEM_SEGMENTS.map((s) => s.slug);
 
+/** Segment that marks overdue customers — the engine's past-due gate keys off it. */
+export const PAST_DUE_SEGMENT_SLUG = "past-due-customers";
+
 /** Evaluate a stored segment definition against a profile. */
 export function matchesSegment(
   definition: RuleNode,

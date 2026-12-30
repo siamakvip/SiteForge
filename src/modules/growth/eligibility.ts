@@ -1,12 +1,14 @@
 // Eligibility + selection pipeline (spec §4, §7, §8) — PURE: no DB access.
 // Order of gates is fixed so contradictory rules resolve predictably:
-//   campaign → product availability → consent → ownership → audience
-//   → exclusion (deny ALWAYS wins) → frequency caps → global daily cap
-//   → ranking (take top N; the rest drop as ranked_out).
+//   campaign → product availability → consent → past-due guard → ownership
+//   → audience → exclusion (deny ALWAYS wins) → frequency caps → global daily
+//   cap → ranking (take top N; the rest drop as ranked_out).
 // Past-due customers: marketing offers are suppressed unless the offer itself
-// targets the past-due segment (the debt-recovery offer IS the priority).
+// targets the past-due segment (the debt-recovery offer IS the priority) or
+// the offer is an essential product notice.
 
 import { evaluateRules } from "./rules";
+import { PAST_DUE_SEGMENT_SLUG } from "./segments";
 import { matchesSegment } from "./segments";
 import { GLOBAL_DAILY_OFFER_CAP, checkCaps, resolveFrequency } from "./frequency";
 import { rankOffers, scoreOffer } from "./ranking";
@@ -121,6 +123,21 @@ export function selectOffers(input: EligibilityInput): ServeOutcome {
     // 3. Marketing consent — essential product notices bypass it (spec §5D).
     if (!offer.essential && !input.profile.marketingOptIn) {
       dropped.push({ offer, reason: "consent", matchedSegments });
+      continue;
+    }
+
+    // 3.5 Past-due financial guard (spec §4) — a customer with overdue debt is
+    // never pitched new purchases. Essential product notices pass, and offers
+    // whose audience EXPLICITLY includes the past-due segment (debt-recovery
+    // campaigns) pass too — that offer IS the priority for them.
+    const pastDue =
+      input.profile.subscriptionPastDue || input.profile.pastDueInvoices > 0;
+    if (
+      pastDue &&
+      !offer.essential &&
+      !offer.audience?.segments?.includes(PAST_DUE_SEGMENT_SLUG)
+    ) {
+      dropped.push({ offer, reason: "past_due", matchedSegments });
       continue;
     }
 

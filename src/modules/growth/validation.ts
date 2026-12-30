@@ -244,8 +244,12 @@ export function validateOfferInput(
   if (raw.ctaFa !== undefined) value.ctaFa = ctaFa;
   if (raw.ctaHref !== undefined) {
     const href = optionalTrimmed(raw.ctaHref, 300);
+    // Protocol-relative "//host" is browser shorthand for https://host — it
+    // must not pass the internal-path branch (audit §9 hardening).
     if (href && !href.startsWith("/") && !href.startsWith("http://") && !href.startsWith("https://")) {
       errors.ctaHref = "must be an internal path (/…) or absolute URL";
+    } else if (href && href.startsWith("//")) {
+      errors.ctaHref = "protocol-relative URLs are not allowed (use /path or https://…)";
     } else {
       value.ctaHref = href;
     }

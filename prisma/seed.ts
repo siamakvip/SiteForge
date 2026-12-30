@@ -634,9 +634,16 @@ async function main() {
       productKind: "domain",
       productRef: "REGISTER",
       placements: ["dashboard_recommended", "domain_search"],
+      // Conjunctive rules ONLY (audit §5): audience segments act as an OR
+      // fallback when rules fail, so a segment here would re-allow customers
+      // who already own a managed domain. Requirements: has a site, no custom
+      // domain on any site, and owns no managed domain at all.
       audience: {
-        segments: ["without-custom-domain"],
-        rules: { all: [ { cond: { field: "sites.count", op: "gte", value: 1 } } ] },
+        rules: { all: [
+          { cond: { field: "sites.count", op: "gte", value: 1 } },
+          { cond: { field: "sites.customDomainCount", op: "eq", value: 0 } },
+          { cond: { field: "domains.count", op: "eq", value: 0 } },
+        ] },
       },
       ctaEn: "Find a domain",
       ctaFa: "جستجوی دامنه",

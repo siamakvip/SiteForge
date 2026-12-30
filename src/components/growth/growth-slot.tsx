@@ -157,7 +157,14 @@ export function GrowthSlot({
     const offer = visible[0];
     const Icon = offer.icon ? ICON_MAP[offer.icon] ?? Sparkles : Sparkles;
     return (
-      <div className={`noise relative overflow-hidden rounded-2xl border border-line bg-surface/60 p-4 ${className}`}>
+      // Impression anchors on the BANNER ITSELF (audit §3): an impression means
+      // "the customer saw the offer card", not "the customer saw the CTA
+      // button". CTA-less banners still register impressions this way.
+      <div
+        ref={(node) => trackImpression(node, offer.eventId)}
+        data-event-id={offer.eventId}
+        className={`noise relative overflow-hidden rounded-2xl border border-line bg-surface/60 p-4 ${className}`}
+      >
         <div className="flex items-center gap-3">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.06]">
             <Icon className="h-4 w-4 text-indigo-300" />
@@ -170,8 +177,6 @@ export function GrowthSlot({
             <Link
               href={offer.cta.href}
               onClick={() => postEvent(offer.eventId, "click")}
-              ref={(node) => trackImpression(node, offer.eventId)}
-              data-event-id={offer.eventId}
               className="btn-grad inline-flex h-9 shrink-0 items-center rounded-xl px-4 text-xs font-semibold text-white"
             >
               {offer.cta.label || t("growth.ctaDefault")}

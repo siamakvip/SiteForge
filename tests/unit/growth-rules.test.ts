@@ -181,3 +181,63 @@ test("getRuleField dotted walk", () => {
   assert.equal(getRuleField(p, ctx, "context.siteId"), "s9");
   assert.equal(getRuleField(p, ctx, "no.such.path"), undefined);
 });
+
+// ─── operator + combinator edge cases (audit §1) ────────────────────────────
+
+test("numeric comparisons reject non-numeric operands (predictable false)", () => {
+  const p = profile();
+  const ctx = context();
+  assert.equal(evaluateRules({ cond: { field: "plan.slug", op: "gt", value: 5 } }, p, ctx).ok, false);
+  assert.equal(evaluateRules({ cond: { field: "sites.count", op: "gte", value: "2" } }, p, ctx).ok, true, "string numbers coerce");
+  assert.equal(evaluateRules({ cond: { field: "sites.count", op: "lt", value: "abc" } }, p, ctx).ok, false);
+});
+
+test("in / not_in / contains / not_contains across arrays and strings", () => {
+  const p = profile({ purchases: { skus: ["ai-credit.small", "ssl.pack"] } });
+  const ctx = context();
+  assert.equal(evaluateRules({ cond: { field: "purchases.skus", op: "contains", value: "ssl.pack" } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "purchases.skus", op: "contains", value: "nope" } }, p, ctx).ok, false);
+  assert.equal(evaluateRules({ cond: { field: "purchases.skus", op: "not_contains", value: "nope" } }, p, ctx).ok, true);
+  // `in`/`not_in` are scalar-in-list ops — array membership is `contains`.
+  assert.equal(evaluateRules({ cond: { field: "plan.slug", op: "in", value: ["free", "starter"] } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "plan.slug", op: "not_in", value: ["starter"] } }, p, ctx).ok, true);
+});
+
+test("exists / not_exists / is_empty / not_empty semantics", () => {
+  const p = profile({ plan: { slug: null, isFree: true, priceUsdCents: 0, sitesLimit: 1, agentTokenQuota: 1 } });
+  const ctx = context();
+  assert.equal(evaluateRules({ cond: { field: "plan.slug", op: "not_exists" } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "plan.slug", op: "exists" } }, p, ctx).ok, false);
+  assert.equal(evaluateRules({ cond: { field: "purchases.skus", op: "is_empty" } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "purchases.skus", op: "not_empty" } }, p, ctx).ok, false);
+});
+
+test("NOT negates; negated context conditions never grant the ranking boost", () => {
+  const p = profile();
+  const ctxDomain = context({ domainExpiresInDays: 5 });
+  const r = evaluateRules({ not: { cond: { field: "context.domainExpiresInDays", op: "lte", value: 30 } } }, p, ctxDomain);
+  assert.equal(r.ok, false);
+  assert.equal(r.contextMatched, false);
+  const r2 = evaluateRules({ not: { cond: { field: "sites.count", op: "gte", value: 99 } } }, p, ctxDomain);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.contextMatched, false);
+});
+
+test("contextMatched propagates out of all/any wrappers", () => {
+  const p = profile();
+  const ctxDomain = context({ domainExpiresInDays: 5 });
+  const r = evaluateRules(
+    { all: [{ cond: { field: "sites.count", op: "gte", value: 1 } }, { cond: { field: "context.domainExpiresInDays", op: "lte", value: 30 } }] },
+    p, ctxDomain
+  );
+  assert.equal(r.ok, true);
+  assert.equal(r.contextMatched, true);
+});
+
+test("loose equality: numbers coerce, booleans coerce, rest strict", () => {
+  const p = profile();
+  const ctx = context();
+  assert.equal(evaluateRules({ cond: { field: "sites.count", op: "eq", value: "2" } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "plan.isFree", op: "eq", value: "true" } }, p, ctx).ok, true);
+  assert.equal(evaluateRules({ cond: { field: "plan.isFree", op: "eq", value: false } }, p, ctx).ok, false);
+});

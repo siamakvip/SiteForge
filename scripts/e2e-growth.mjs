@@ -309,11 +309,211 @@ async function main() {
   const userAdminApi = await A("GET", "/api/admin/growth/offers");
   check("L: non-admin blocked from admin growth API", userAdminApi.status === 403, userAdminApi.status);
 
+  // ---------- M. past-due financial guard (audit §1) ----------
+  const pastDueOffer = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-pastdue-${stamp}`,
+    type: "UPSELL",
+    titleEn: "Past-due marketing", titleFa: "بازاریابی برای بدهکار",
+    placements: ["dashboard"],
+    audienceJson: { segments: ["ai-frequent"] },
+    ctaHref: "/dashboard/billing",
+    status: "ACTIVE",
+  });
+  check("M: past-due marketing offer created", pastDueOffer.status === 201, JSON.stringify(pastDueOffer.json));
+
+  const debtorEssential = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-debtor-essential-${stamp}`,
+    type: "RENEWAL_REMINDER",
+    titleEn: "Essential notice for debtor", titleFa: "اطلاعیه ضروری",
+    placements: ["dashboard"],
+    essential: true,
+    status: "ACTIVE",
+  });
+  check("M: essential offer for debtor created", debtorEssential.status === 201);
+
+  await pdb.invoice.create({
+    data: {
+      invoiceNumber: `E2E-GROWTH-${stamp}`,
+      userId: aUser.id,
+      status: "PAST_DUE",
+      currency: "USD",
+      subtotalMinor: 1900n,
+      totalMinor: 1900n,
+      remainingMinor: 1900n,
+      dueAt: new Date(Date.now() - 86_400_000),
+    },
+  });
+
+  const debtorServe = await A("GET", "/api/growth/offers?placement=dashboard&limit=8");
+  const debtorSlugs = debtorServe.json.offers.map((o) => o.slug);
+  check("M: past-due customer sees NO new-sales marketing offers", !debtorSlugs.includes(`e2e-pastdue-${stamp}`), JSON.stringify(debtorSlugs));
+  check("M: essential notice still serves for past-due customer", debtorSlugs.includes(`e2e-debtor-essential-${stamp}`), JSON.stringify(debtorSlugs));
+  await pdb.invoice.delete({ where: { invoiceNumber: `E2E-GROWTH-${stamp}` } });
+
+  // ---------- N. ownership suppression (audit §1: purchased SKUs never re-offered) ----------
+  const e2eSku = `e2e.sku.${stamp}`;
+  const product = await pdb.catalogProduct.create({
+    data: { sku: e2eSku, name: "E2E owned product", category: "ai-credit", saleType: "ONE_TIME" },
+  });
+  const order = await pdb.order.create({
+    data: {
+      orderNumber: `E2E-GROWTH-${stamp}`,
+      userId: aUser.id,
+      status: "PAID",
+      paymentStatus: "PAID",
+      currency: "USD",
+      subtotalMinor: 500n,
+      totalMinor: 500n,
+      items: { create: { sku: e2eSku, name: "E2E owned product", unitAmountMinor: 500n, totalMinor: 500n, currency: "USD" } },
+    },
+  });
+  const ownedOffer = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-owned-${stamp}`,
+    type: "UPSELL",
+    titleEn: "Buy the thing you own", titleFa: "خرید چیزی که دارید",
+    placements: ["dashboard"],
+    productKind: "catalog",
+    productSku: e2eSku,
+    status: "ACTIVE",
+  });
+  check("N: owned-SKU offer created", ownedOffer.status === 201, JSON.stringify(ownedOffer.json));
+  const ownedServe = await A("GET", "/api/growth/offers?placement=dashboard&limit=8");
+  check("N: purchased SKU is never re-offered", !ownedServe.json.offers.some((o) => o.slug === `e2e-owned-${stamp}`), JSON.stringify(ownedServe.json.offers.map((o) => o.slug)));
+
+  // ---------- O. funnel ordering (audit §3): click before impression ----------
+  const oServe = await A("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const oOffer = oServe.json.offers.find((o) => o.slug === `e2e-owned-${stamp}`);
+  if (oOffer) {
+    check("O: reserved setup — owned offer serves on profile_billing (not owned there)", true);
+  }
+  const ordOffer = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-orderfunnel-${stamp}`,
+    type: "FEATURE_DISCOVERY",
+    titleEn: "Funnel order", titleFa: "ترتیب قیف",
+    placements: ["profile_billing"],
+    status: "ACTIVE",
+    frequencyJson: { perDay: 20, perWeek: 40, cooldownHours: 0, dismissDays: 7 },
+  });
+  check("O: funnel offer created", ordOffer.status === 201);
+  const oServe2 = await A("GET", "/api/growth/offers?placement=profile_billing&limit=8");
+  const funnelOffer = oServe2.json.offers.find((o) => o.slug === `e2e-orderfunnel-${stamp}`);
+  check("O: funnel offer served", Boolean(funnelOffer), JSON.stringify(oServe2.json.offers.map((o) => o.slug)));
+  if (funnelOffer) {
+    const earlyClick = await A("POST", "/api/growth/events", { eventId: funnelOffer.eventId, type: "click" });
+    check("O: early click recorded (no prior impression)", earlyClick.status === 200 && earlyClick.json.recorded === true, JSON.stringify(earlyClick.json));
+    const impRows = await pdb.growthEvent.count({ where: { servedEventId: funnelOffer.eventId, type: "IMPRESSION" } });
+    check("O: IMPRESSION synthesized for the early click", impRows === 1, String(impRows));
+    const lateImpression = await A("POST", "/api/growth/events", { eventId: funnelOffer.eventId, type: "impression" });
+    check("O: late client impression is a duplicate (no double count)", lateImpression.status === 200 && lateImpression.json.duplicate === true, JSON.stringify(lateImpression.json));
+    const impRows2 = await pdb.growthEvent.count({ where: { servedEventId: funnelOffer.eventId, type: "IMPRESSION" } });
+    check("O: still exactly one IMPRESSION row", impRows2 === 1, String(impRows2));
+    const stateRow2 = await pdb.growthOfferState.findFirst({ where: { customerId: aUser.id, offerId: ordOffer.json.offer.id }, select: { impressions: true, clicks: true } });
+    check("O: state counters = 1 impression + 1 click", stateRow2?.impressions === 1 && stateRow2?.clicks === 1, JSON.stringify(stateRow2));
+  }
+
+  // ---------- P. ELIGIBLE row semantics (audit §7/§8) ----------
+  const bEligible = await pdb.growthEvent.count({ where: { customerId: bUser.id, type: "ELIGIBLE" } });
+  check("P: audience-failed candidates write ZERO ELIGIBLE rows", bEligible === 0, String(bEligible));
+  const aEligible = await pdb.growthEvent.findMany({
+    where: { customerId: aUser.id, type: "ELIGIBLE" },
+    select: { detailReason: true },
+    take: 200,
+  });
+  const allowedReasons = new Set(["cap_lifetime", "cap_day", "cap_week", "cap_cooldown", "dismissed", "global_cap", "ranked_out"]);
+  check(
+    "P: every ELIGIBLE row carries a cap/ranking detailReason",
+    aEligible.length >= 1 && aEligible.every((r) => r.detailReason && allowedReasons.has(r.detailReason)),
+    JSON.stringify(aEligible.slice(0, 5))
+  );
+
+  // ---------- Q. concurrency: caps hold under parallel serves (audit §2) ----------
+  const concOffer = await admin("POST", "/api/admin/growth/offers", {
+    slug: `e2e-concurrent-${stamp}`,
+    type: "FEATURE_DISCOVERY",
+    titleEn: "Concurrency probe", titleFa: "کاوش هم‌زمانی",
+    placements: ["dashboard"],
+    status: "ACTIVE",
+    frequencyJson: { perDay: 1, perWeek: 5, cooldownHours: 0, dismissDays: 7 },
+  });
+  check("Q: concurrency offer created", concOffer.status === 201);
+  const PARALLEL = 6;
+  const parallelResults = await Promise.all(
+    Array.from({ length: PARALLEL }, () => A("GET", "/api/growth/offers?placement=dashboard&limit=8"))
+  );
+  const servedCount = parallelResults.filter(
+    (r) => r.status === 200 && r.json.offers.some((o) => o.slug === `e2e-concurrent-${stamp}`)
+  ).length;
+  check("Q: exactly ONE of 6 parallel serves delivers the capped offer", servedCount === 1, String(servedCount));
+  const servedRows = await pdb.growthEvent.count({
+    where: { customerId: aUser.id, offerId: concOffer.json.offer.id, type: "SERVED" },
+  });
+  check("Q: exactly ONE SERVED row persisted for the capped offer", servedRows === 1, String(servedRows));
+
+  // Parallel duplicate impressions on one eventId must dedupe via the unique index.
+  const oneServed = parallelResults.find(
+    (r) => r.status === 200 && r.json.offers.some((o) => o.slug === `e2e-concurrent-${stamp}`)
+  );
+  const concEventId = oneServed.json.offers.find((o) => o.slug === `e2e-concurrent-${stamp}`).eventId;
+  await Promise.all(
+    Array.from({ length: 8 }, () => A("POST", "/api/growth/events", { eventId: concEventId, type: "impression" }))
+  );
+  const impCount = await pdb.growthEvent.count({
+    where: { servedEventId: concEventId, type: "IMPRESSION" },
+  });
+  check("Q: 8 parallel impression beacons collapse to ONE row (unique index)", impCount === 1, String(impCount));
+
+  // ---------- R. attribution guards on recordConversion (audit §4) ----------
+  const { recordConversion } = await import("../src/modules/growth/tracking.ts");
+  const convOk = await recordConversion({
+    customerId: aUser.id,
+    offerId: ordOffer.json.offer.id,
+    servedEventId: funnelOffer?.eventId,
+    relatedOrderId: order.id,
+    conversionValueMinor: 500n,
+    currency: "USD",
+  });
+  check("R: conversion recorded for own served event", convOk.recorded === true, JSON.stringify(convOk));
+  const convDup = await recordConversion({
+    customerId: aUser.id,
+    offerId: ordOffer.json.offer.id,
+    servedEventId: funnelOffer?.eventId,
+    relatedOrderId: order.id,
+    conversionValueMinor: 500n,
+    currency: "USD",
+  });
+  check("R: duplicate conversion for the same served event is idempotent", convDup.duplicate === true, JSON.stringify(convDup));
+  let foreignErr = "";
+  try {
+    await recordConversion({ customerId: bUser.id, offerId: ordOffer.json.offer.id, servedEventId: funnelOffer?.eventId });
+  } catch (e) {
+    foreignErr = String(e.code ?? e.message);
+  }
+  check("R: foreign customer cannot attribute to someone else's served event", foreignErr === "GROWTH_EVENT_NOT_FOUND", foreignErr);
+  let mismatchErr = "";
+  try {
+    await recordConversion({ customerId: aUser.id, offerId: concOffer.json.offer.id, servedEventId: funnelOffer?.eventId });
+  } catch (e) {
+    mismatchErr = String(e.code ?? e.message);
+  }
+  check("R: offer/servedEvent mismatch is rejected", mismatchErr === "GROWTH_EVENT_NOT_FOUND", mismatchErr);
+  const convRows = await pdb.growthEvent.count({
+    where: { servedEventId: funnelOffer?.eventId, type: "CONVERTED" },
+  });
+  check("R: exactly ONE CONVERTED row despite retries", convRows === 1, String(convRows));
+  const analyticsAfter = await admin("GET", `/api/admin/growth/analytics?groupBy=offer&from=${new Date(Date.now() - 86_400_000).toISOString()}`);
+  check("R: analytics exposes scanned/truncated scan transparency", Number.isFinite(analyticsAfter.json?.scanned) && typeof analyticsAfter.json?.truncated === "boolean", JSON.stringify({ scanned: analyticsAfter.json?.scanned, truncated: analyticsAfter.json?.truncated }));
+  const convRow = analyticsAfter.json?.rows?.find((r) => r.key === ordOffer.json.offer.id);
+  check("R: analytics counts exactly 1 conversion + 500 revenue", (convRow?.conversions ?? 0) === 1 && convRow?.revenueMinor === "500", JSON.stringify(convRow));
+
   // ---------- cleanup test rows ----------
   await pdb.growthOffer.updateMany({
     where: { slug: { startsWith: "e2e-" } },
     data: { status: "ARCHIVED" },
   });
+  await pdb.growthEvent.deleteMany({ where: { type: "CONVERTED", relatedOrderId: { not: null, in: [order?.id ?? ""] } } });
+  await pdb.invoice.deleteMany({ where: { invoiceNumber: `E2E-GROWTH-${stamp}` } });
+  await pdb.order.deleteMany({ where: { orderNumber: `E2E-GROWTH-${stamp}` } });
+  await pdb.catalogProduct.deleteMany({ where: { sku: { startsWith: "e2e.sku." } } });
   console.log(`\n${failed === 0 ? "ALL PASS" : `${failed} FAILURES`}`);
   process.exitCode = failed === 0 ? 0 : 1;
 }

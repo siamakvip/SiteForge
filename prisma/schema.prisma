@@ -1929,6 +1929,9 @@ model GrowthEvent {
   currency   String?
   // Segment slugs matched at serve time (conversion-by-segment analytics).
   segments   String[]
+  // ELIGIBLE rows only: the deterministic drop reason (cap_day, ranked_out, …)
+  // that stopped an eligible-but-not-shown candidate (audit §7).
+  detailReason String?
   createdAt  DateTime        @default(now())
 
   @@unique([servedEventId, type])
@@ -1936,6 +1939,8 @@ model GrowthEvent {
   @@index([customerId, type, createdAt])
   @@index([campaignId, type])
   @@index([placement, type, createdAt])
+  // Range scans (admin analytics, retention jobs) have no leading column.
+  @@index([createdAt])
 }
 
 // Admin action audit for the growth module (spec §14).
