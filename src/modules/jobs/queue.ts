@@ -84,6 +84,103 @@ export function registerDailySweep(fn: () => Promise<boolean>): void {
   dailySweepFn = fn;
 }
 
+// ---------- finance job queue (Finance Core) ----------
+//
+// FinanceJob rows ride the SAME worker loop (third table): PAYMENT_SYNC,
+// REFUND_SYNC, ORDER_FULFILL_RETRY, INVOICE_PAST_DUE, RESERVATION_EXPIRE.
+// Same SKIP LOCKED claim + heartbeat + backoff semantics as the other queues.
+
+let financeExecutor: ((job: FinanceJobRow) => Promise<void>) | null = null;
+
+export type FinanceJobRow = {
+  id: string;
+  type: string;
+  refId: string | null;
+  payloadJson: unknown;
+  attempts: number;
+  maxAttempts: number;
+};
+
+/** Called by src/modules/finance/runner.ts at import time. */
+export function registerFinanceJobExecutor(fn: (job: FinanceJobRow) => Promise<void>): void {
+  financeExecutor = fn;
+}
+
+export async function claimNextFinanceJob(workerId: string): Promise<FinanceJobRow | null> {
+  const claimed = await db.$queryRaw<{ id: string }[]>`
+    UPDATE "FinanceJob" SET
+      "status" = 'RUNNING',
+      "lockedAt" = NOW(),
+      "lockedBy" = ${workerId},
+      "heartbeatAt" = NOW(),
+      "attempts" = "attempts" + 1,
+      "updatedAt" = NOW()
+    WHERE "id" = (
+      SELECT "id" FROM "FinanceJob"
+      WHERE "status" = 'QUEUED' AND ("runAfter" IS NULL OR "runAfter" <= NOW())
+      ORDER BY "createdAt" ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    )
+    RETURNING "id"`;
+  if (claimed.length === 0) return null;
+  return db.financeJob.findUnique({ where: { id: claimed[0].id } });
+}
+
+async function heartbeatFinanceJob(jobId: string, workerId: string): Promise<void> {
+  await db.financeJob
+    .updateMany({
+      where: { id: jobId, lockedBy: workerId, status: "RUNNING" },
+      data: { heartbeatAt: new Date() },
+    })
+    .catch(() => undefined);
+}
+
+async function releaseFinanceForRetry(job: FinanceJobRow, reason: string): Promise<void> {
+  const delay = backoffMs(job.attempts, queueConfig.backoffMs);
+  await db.financeJob.update({
+    where: { id: job.id },
+    data: {
+      status: "QUEUED",
+      runAfter: new Date(Date.now() + delay),
+      lockedAt: null,
+      lockedBy: null,
+      heartbeatAt: null,
+    },
+  });
+  log.warn("finance", "finance job released for retry", { jobId: job.id, attempt: job.attempts, delayMs: delay, reason });
+}
+
+async function runClaimedFinanceJob(job: FinanceJobRow, workerId: string): Promise<void> {
+  if (!financeExecutor) {
+    await db.financeJob.update({
+      where: { id: job.id },
+      data: { status: "QUEUED", runAfter: new Date(Date.now() + 2_000), lockedAt: null, lockedBy: null, heartbeatAt: null },
+    });
+    return;
+  }
+  const heartbeat = setInterval(() => void heartbeatFinanceJob(job.id, workerId), queueConfig.heartbeatMs);
+  try {
+    await financeExecutor(job);
+    const after = await db.financeJob.findUnique({ where: { id: job.id }, select: { status: true } });
+    if (after?.status === "RUNNING") {
+      await db.financeJob.update({ where: { id: job.id }, data: { status: "DONE", resultJson: { note: "completed (no result payload)" } } });
+    }
+  } catch (e) {
+    if (job.attempts < job.maxAttempts) {
+      await releaseFinanceForRetry(job, errMessage(e));
+    } else {
+      log.error("finance", "finance job failed permanently", { jobId: job.id, type: job.type, error: errMessage(e) });
+      await db.financeJob.update({
+        where: { id: job.id },
+        data: { status: "FAILED", resultJson: { error: errMessage(e) } },
+      }).catch(() => undefined);
+    }
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
 export async function claimNextDomainJob(workerId: string): Promise<DomainJobRow | null> {
   const claimed = await db.$queryRaw<{ id: string }[]>`
     UPDATE "DomainJob" SET
@@ -456,9 +553,21 @@ export function startWorker(opts: { label?: string } = {}): WorkerHandle {
         } catch (e) {
           log.error("domains", "domain claim failed", { error: errMessage(e) });
         }
-        if (!domainJob) break;
-        const dp = runClaimedDomainJob(domainJob, workerId).finally(() => inFlight.delete(dp));
-        inFlight.add(dp);
+        if (domainJob) {
+          const dp = runClaimedDomainJob(domainJob, workerId).finally(() => inFlight.delete(dp));
+          inFlight.add(dp);
+          continue;
+        }
+        // Then finance jobs (payment sync, fulfillment retry, sweeps).
+        let financeJob: FinanceJobRow | null = null;
+        try {
+          financeJob = await claimNextFinanceJob(workerId);
+        } catch (e) {
+          log.error("finance", "finance claim failed", { error: errMessage(e) });
+        }
+        if (!financeJob) break;
+        const fp = runClaimedFinanceJob(financeJob, workerId).finally(() => inFlight.delete(fp));
+        inFlight.add(fp);
         continue;
       }
       const p = runClaimed(job, workerId).finally(() => inFlight.delete(p));

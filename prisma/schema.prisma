@@ -180,6 +180,9 @@ model User {
   // customer ASSET: it survives site deletion and can attach to any site.
   managedDomains ManagedDomain[]
   domainOrders   DomainOrder[]
+  // Finance Core (v2 billing) — billing identity + central orders.
+  billingProfile BillingProfile?
+  financeOrders  Order[]
 }
 
 model Plan {
@@ -500,6 +503,18 @@ model Setting {
   domainAutoRenewDefault   Boolean @default(true)
   // Last daily domain sweep stamp (drives the once-per-day worker sweep).
   domainSweepAt            DateTime?
+  // ---- Finance Core (v2 billing): seller identity for invoice snapshots ----
+  // Empty seller fields → invoices still finalize but with a minimal seller
+  // block (platform name + support email) — never a fabricated tax identity.
+  financeSellerName        String?
+  financeSellerAddress     String?
+  financeSellerTaxId       String?
+  financeSellerCountry     String?
+  // Invoice due days + quote validity (document policies, admin-adjustable).
+  financeInvoiceDueDays    Int       @default(14)
+  financeQuoteValidDays    Int       @default(14)
+  // Last finance sweep stamp (drives the once-per-day heavy sweep).
+  financeSweepAt           DateTime?
   updatedAt          DateTime @updatedAt
 }
 
@@ -1098,4 +1113,619 @@ model DomainSearchCache {
   provider   String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
+}
+
+// ============================================================================
+// FINANCE CORE (v2 billing) — orders, invoices, payments, wallet ledger.
+//
+// MONEY RULES (spec §14): every amount is a BigInt in the currency's SMALLEST
+// unit (cents for USD/EUR, rial for IRR — exponent table in
+// src/modules/finance/currency.ts). Floats are forbidden for money. BigInt
+// survives JSON only through the money serializers (string on the wire).
+//
+// SEPARATION RULES (spec §1): modules may reference each other's IDs but
+// balance/payment/subscription mutations happen ONLY through
+// src/modules/finance/* services (wallet.ts / payments-core.ts / invoices.ts).
+//
+// The legacy plan-purchase flow (Payment + Subscription + Zarinpal above)
+// stays untouched for backward compatibility; migration of that flow onto
+// this core is a documented roadmap item (docs/FINANCE.md §Limits).
+// ============================================================================
+
+// Billing identity, structurally SEPARATE from the auth User. Every invoice
+// freezes a buyer snapshot at finalize time — later profile edits never
+// rewrite old documents (spec §2).
+enum BillingProfileType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+model BillingProfile {
+  id               String             @id @default(cuid())
+  userId           String             @unique
+  type             BillingProfileType @default(INDIVIDUAL)
+  fullName         String
+  companyTaxId     String?
+  billingEmail     String
+  phone            String?
+  country          String             // ISO 3166-1 alpha-2
+  addressLine1     String?
+  addressLine2     String?
+  city             String?
+  state            String?
+  postalCode       String?
+  preferredLanguage String            @default("en")
+  preferredCurrency String            @default("USD")
+  // Data minimisation: verification state only — no government ID storage.
+  verified         Boolean            @default(false)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+// ---- Product & Service Catalog (spec §3) ----------------------------------
+
+enum CatalogSaleType {
+  ONE_TIME
+  RECURRING
+  USAGE
+}
+
+model CatalogProduct {
+  id        String          @id @default(cuid())
+  sku       String          @unique // "wallet.topup", "plan.pro", …
+  name      String
+  description String?
+  category  String // plan | domain | ssl | security | ai-credit | storage | team | wallet-topup
+  saleType  CatalogSaleType @default(ONE_TIME)
+  active    Boolean         @default(true)
+  renewability Boolean      @default(false)
+  taxCategory String        @default("standard") // standard | digital | exempt
+  cancelPolicy  String?
+  refundPolicy  String?
+  // Provisioning handler resolved by the finance registry ("wallet_credit",
+  // "legacy_plan", "none" = manual fulfillment in later phases).
+  provisioningHandler String @default("none")
+  provisioningRef     String?
+  // Entitlement spec consumed by the Phase-2 entitlement service.
+  entitlementsJson Json?
+
+  prices     CatalogPrice[]
+  orderItems OrderItem[]
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+}
+
+// One sellable price point. `interval` NULL = one-time. Prices are immutable
+// once referenced by an order (orders snapshot unit amounts anyway).
+// NOTE: multiple ACTIVE one-time prices per currency are legitimate
+// (top-up presets) — uniqueness per (currency, interval) is enforced in app
+// logic for RECURRING products, not by a DB constraint (a nullable-column
+// unique index would be a no-op in PostgreSQL anyway).
+model CatalogPrice {
+  id             String   @id @default(cuid())
+  productId      String
+  currency       String // ISO 4217
+  unitAmountMinor BigInt // smallest unit — NEVER a float
+  interval       String? // "month" | "year"
+  active         Boolean  @default(true)
+
+  product CatalogProduct @relation(fields: [productId], references: [id])
+
+  @@index([productId, currency])
+}
+
+// ---- Quotation / Proforma (spec §5) ---------------------------------------
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  EXPIRED
+  REJECTED
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  quoteNumber   String      @unique
+  userId        String
+  status        QuoteStatus @default(DRAFT)
+  currency      String
+  subtotalMinor BigInt
+  discountMinor BigInt      @default(0)
+  taxMinor      BigInt      @default(0)
+  totalMinor    BigInt
+  // Line-item snapshot (sku/name/qty/unit/…) — quotes are advisory documents.
+  itemsJson     Json
+  validUntil    DateTime
+  termsJson     Json?
+  orderId       String? // set when converted into an order
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+// ---- Central Order Management (spec §4) -----------------------------------
+//
+// Payment state and fulfillment state are INDEPENDENT: a successful payment
+// alone never completes an order that still has external provisioning to do.
+
+enum OrderStatus {
+  DRAFT
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  COMPLETED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  CANCELLED
+  FAILED
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+model Order {
+  id          String             @id @default(cuid())
+  orderNumber String             @unique
+  userId      String
+  status      OrderStatus        @default(PENDING_PAYMENT)
+  paymentStatus OrderPaymentStatus @default(UNPAID)
+  fulfillmentStatus FulfillmentStatus @default(NOT_STARTED)
+  currency    String
+  subtotalMinor BigInt
+  discountMinor BigInt          @default(0)
+  taxMinor      BigInt          @default(0)
+  totalMinor    BigInt
+  paidMinor     BigInt          @default(0)
+  refundedMinor BigInt          @default(0)
+  // Loose reference into other modules ("site" | "domain" | "subscription").
+  relatedType String?
+  relatedId   String?
+  // Buyer snapshot at creation time (same contract as invoice snapshots).
+  billingSnapshotJson Json?
+  // Client-supplied dedupe key — a retried create returns the SAME order.
+  idempotencyKey String?        @unique
+  quoteId       String?
+  paidAt        DateTime?
+  completedAt   DateTime?
+  cancelledAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id])
+  items        OrderItem[]
+  invoices     Invoice[]
+  transactions PaymentTransaction[]
+  reservations WalletReservation[]
+  events       BillingEvent[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model OrderItem {
+  id           String  @id @default(cuid())
+  orderId      String
+  productId    String?
+  // SNAPSHOT fields — catalog edits never rewrite past orders (spec §3).
+  sku          String
+  name         String
+  quantity     Int     @default(1)
+  unitAmountMinor BigInt
+  discountMinor BigInt @default(0)
+  taxMinor      BigInt @default(0)
+  totalMinor    BigInt
+  currency     String
+  interval     String?
+  provisioningRef String?
+  metadataJson Json?
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product CatalogProduct? @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+}
+
+// ---- Invoices (spec §5) ----------------------------------------------------
+//
+// After finalize an invoice is IMMUTABLE: corrections go through refunds /
+// credit notes (Phase 3), never through direct edits. Seller+buyer+lines are
+// frozen snapshots at finalize time.
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  PAST_DUE
+  VOID
+  UNCOLLECTIBLE
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNumber String        @unique
+  userId        String
+  orderId       String?
+  status        InvoiceStatus @default(DRAFT)
+  currency      String
+  issuedAt      DateTime?
+  dueAt         DateTime?
+  finalizedAt   DateTime?
+  paidAt        DateTime?
+  // PARTY SNAPSHOTS (frozen at finalize) — profile edits never rewrite these.
+  sellerJson    Json?
+  buyerJson     Json?
+  subtotalMinor BigInt
+  discountMinor BigInt        @default(0)
+  taxMinor      BigInt        @default(0)
+  totalMinor    BigInt
+  paidMinor     BigInt        @default(0)
+  remainingMinor BigInt
+  // Per-tax-category breakdown (Phase-3 tax engine consumes this).
+  taxBreakdownJson Json?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  order Order?        @relation(fields: [orderId], references: [id])
+  lines InvoiceLine[]
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([status])
+}
+
+model InvoiceLine {
+  id           String    @id @default(cuid())
+  invoiceId    String
+  description  String
+  sku          String?
+  quantity     Int       @default(1)
+  unitAmountMinor BigInt
+  discountMinor BigInt   @default(0)
+  taxMinor      BigInt   @default(0)
+  totalMinor    BigInt
+  // Service period this line bills for (recurring products).
+  servicePeriodStart DateTime?
+  servicePeriodEnd   DateTime?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+// ---- Payment Core (spec §6) ------------------------------------------------
+//
+// One NORMALIZED transaction row per payment attempt — Billing logic never
+// sees Stripe/Dodo shapes. `Payment` (legacy, plan-specific) is untouched.
+
+enum PaymentTxnStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentMethodKind {
+  PROVIDER
+  WALLET
+}
+
+model PaymentTransaction {
+  id         String            @id @default(cuid())
+  userId     String
+  orderId    String
+  invoiceId  String?
+  method     PaymentMethodKind @default(PROVIDER)
+  provider   String // providerKey: "stripe" | "dodo" | "mock" | "wallet"
+  providerRef          String? // our handle at the provider (checkout session id)
+  providerPaymentRef   String? // provider-side payment id (intent / payment_id)
+  status     PaymentTxnStatus  @default(PENDING)
+  currency   String
+  amountMinor BigInt
+  paidMinor   BigInt          @default(0)
+  refundedMinor BigInt        @default(0)
+  idempotencyKey String?      @unique
+  failureCode    String?
+  failureMessage String?
+  // Wallet-funded portion (split payments) — reservation released on failure.
+  walletReservationId String?
+  rawCheckoutJson Json? // sanitized createCheckout response (no secrets)
+  lastSyncAt  DateTime?
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  order   Order @relation(fields: [orderId], references: [id])
+  refunds RefundRecord[]
+
+  @@index([userId])
+  @@index([orderId])
+  @@index([providerRef])
+  @@index([status])
+}
+
+// Raw webhook inbox — dedupe key is (provider, eventId). FAILED events that
+// exhaust retries land in DEAD (the DLQ) and are admin-replayable.
+enum PaymentEventStatus {
+  RECEIVED
+  PROCESSED
+  SKIPPED_DUPLICATE
+  FAILED
+  DEAD
+}
+
+model PaymentEvent {
+  id         String             @id @default(cuid())
+  provider   String
+  eventId    String // Stripe event.id / Dodo webhook-id header
+  type       String
+  status     PaymentEventStatus @default(RECEIVED)
+  payloadJson Json // verified payload (signature check happened before insert)
+  attempts   Int                @default(0)
+  error      String?
+  txId       String?
+  receivedAt  DateTime          @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, eventId])
+  @@index([status])
+  @@index([provider, receivedAt])
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum RefundDestination {
+  ORIGINAL_METHOD
+  WALLET
+}
+
+model RefundRecord {
+  id            String            @id @default(cuid())
+  txId          String
+  userId        String
+  orderId       String?
+  amountMinor   BigInt
+  currency      String
+  destination   RefundDestination @default(ORIGINAL_METHOD)
+  status        RefundStatus      @default(PENDING)
+  reason        String?
+  providerRefundRef String?
+  // Wallet destination: the journal entry that credited the wallet.
+  walletJournalEntryId String?
+  feeMinor      BigInt            @default(0)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  tx    PaymentTransaction @relation(fields: [txId], references: [id])
+
+  @@index([txId])
+  @@index([userId])
+}
+
+// Admin-managed payment provider settings. Credentials are AES-256-GCM
+// encrypted AT REST (lib/secret-box.ts) and only ever decrypted server-side.
+model ProviderConfig {
+  id          String   @id @default(cuid())
+  providerKey String   @unique // "stripe" | "dodo" | …
+  enabled     Boolean  @default(false)
+  mode        String   @default("test") // "test" | "live"
+  credentialsEnc String? // encrypted JSON blob {apiKey, webhookSecret, …}
+  currenciesJson Json?
+  countryRestrictionsJson Json?
+  priority    Int      @default(100) // lower = preferred for failover
+  healthStatus String? // "ok" | "error"
+  healthDetail String?
+  lastSuccessAt DateTime?
+  lastErrorAt   DateTime?
+  lastErrorMessage String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Ad-hoc provider-side product mapping (Dodo REQUIRES registered products —
+// the adapter get-or-creates one per (sku, currency, amount) and caches it).
+model ProviderProductMap {
+  id                String   @id @default(cuid())
+  providerKey       String
+  sku               String
+  currency          String
+  unitAmountMinor   BigInt
+  providerProductId String
+  createdAt         DateTime @default(now())
+
+  @@unique([providerKey, sku, currency, unitAmountMinor])
+}
+
+// Document numbering (spec §5: adjustable per legal/tax policy). Atomic via
+// INSERT … ON CONFLICT DO UPDATE … RETURNING (single-statement increment).
+model NumberingSequence {
+  key      String   @id // "invoice" | "order" | "quote" | "creditnote"
+  prefix   String   @default("")
+  lastValue Int     @default(0)
+  padding  Int      @default(6)
+  updatedAt DateTime @updatedAt
+}
+
+// ---- Wallet & Credit Ledger (spec §7) --------------------------------------
+//
+// A REAL double-entry ledger. Every entry balances exactly (Σdebit = Σcredit,
+// single currency per entry). Rows are immutable: corrections happen through
+// REVERSAL entries, never through edits or deletes.
+
+enum LedgerAccountType {
+  LIABILITY // customer wallet accounts (platform owes the customer)
+  ASSET // platform cash/holding accounts
+  REVENUE
+  EXPENSE
+  ADJUSTMENT
+}
+
+model LedgerAccount {
+  id       String           @id @default(cuid())
+  code     String           @unique // "WALLET:{userId}:{CUR}:{kind}" | "PLATFORM:*"
+  type     LedgerAccountType
+  currency String
+  title    String?
+  createdAt DateTime        @default(now())
+
+  lines JournalLine[]
+}
+
+enum JournalEntryStatus {
+  POSTED
+  REVERSED
+}
+
+enum JournalEntryKind {
+  TOPUP
+  PAYMENT
+  REFUND_CREDIT
+  GIFT
+  ADMIN_ADJUSTMENT
+  RESERVE
+  RELEASE
+  REFUND_OUT
+  REVERSAL
+}
+
+model JournalEntry {
+  id        String             @id @default(cuid())
+  kind      JournalEntryKind
+  status    JournalEntryStatus @default(POSTED)
+  currency  String
+  referenceType String? // "order" | "payment" | "refund" | "reservation" | "admin"
+  referenceId   String?
+  actorId   String?
+  description String?
+  reversalOfId String? @unique
+  postedAt  DateTime           @default(now())
+
+  lines JournalLine[]
+
+  @@index([referenceType, referenceId])
+  @@index([kind, postedAt])
+}
+
+model JournalLine {
+  id          String @id @default(cuid())
+  entryId     String
+  accountId   String
+  debitMinor  BigInt @default(0)
+  creditMinor BigInt @default(0)
+  currency    String
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id])
+  account LedgerAccount @relation(fields: [accountId], references: [id])
+
+  @@index([accountId])
+  @@index([entryId])
+}
+
+enum WalletCreditKind {
+  CASH // topped up with real money — spendable
+  PROMO // gift credit — spendable, never withdrawable/refundable
+  REFUND // refund-to-wallet — spendable
+  MANUAL // admin adjustment — spendable
+}
+
+// Funds HELD for a specific order between reservation and capture/release.
+// Σ(reservation.amountMinor where status=RESERVED) must equal the HELD
+// account balance — enforced by reconciliation checks.
+enum WalletReservationStatus {
+  RESERVED
+  CAPTURED
+  RELEASED
+  EXPIRED
+}
+
+model WalletReservation {
+  id        String                  @id @default(cuid())
+  userId    String
+  orderId   String
+  currency  String
+  status    WalletReservationStatus @default(RESERVED)
+  amountMinor BigInt
+  // Per-kind breakdown (JSON of {kind: string(minor)}) — capture follows the
+  // SAME spend order the reservation did, so the math stays consistent.
+  amountsJson Json
+  expiresAt  DateTime?
+  capturedAt DateTime?
+  releasedAt DateTime?
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([userId, status])
+  @@index([orderId])
+}
+
+// ---- Finance job queue (PG-table queue, same machinery as BuildJob) --------
+//
+// Types: PAYMENT_SYNC (pull provider truth for a stuck transaction),
+// REFUND_SYNC, INVOICE_PAST_DUE (daily sweep), WALLET_RESERVATION_EXPIRE.
+
+model FinanceJob {
+  id          String     @id @default(cuid())
+  type        String
+  status      JobStatus  @default(QUEUED)
+  refId       String?
+  payloadJson Json?
+  resultJson  Json?
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  runAfter    DateTime?
+  lockedAt    DateTime?
+  lockedBy    String?
+  heartbeatAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([status, runAfter])
+  @@index([type, refId])
+}
+
+// Finance audit/history (spec §14: actor recorded for every change).
+model BillingEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  orderId   String?
+  invoiceId String?
+  txId      String?
+  actorId   String?
+  actorRole String?
+  type      String // "order.created", "payment.settled", "wallet.topup", …
+  detailJson Json?
+  createdAt DateTime @default(now())
+
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([type])
 }

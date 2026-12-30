@@ -516,6 +516,50 @@ async function main() {
     await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
   }
 
+  // ---------- Finance Core catalog (v2 billing) ----------
+  // Sellable presets; admin can edit everything in Admin → Finance. The
+  // wallet top-up product MUST exist for the dashboard top-up buttons.
+  const walletTopup = {
+    sku: "wallet.topup",
+    name: "Wallet top-up",
+    description: "Credit your SiteForge wallet (spends before card payments in the checkout split picker).",
+    category: "wallet-topup",
+    saleType: "ONE_TIME" as const,
+    active: true,
+    renewability: false,
+    taxCategory: "standard",
+    provisioningHandler: "wallet_credit",
+  };
+  await db.catalogProduct.upsert({ where: { sku: walletTopup.sku }, update: walletTopup, create: walletTopup });
+  const walletProduct = await db.catalogProduct.findUnique({ where: { sku: walletTopup.sku }, select: { id: true } });
+  if (walletProduct) {
+    for (const cents of [1000, 2500, 10000]) {
+      const existing = await db.catalogPrice.findFirst({ where: { productId: walletProduct.id, currency: "USD", unitAmountMinor: BigInt(cents) } });
+      if (!existing) {
+        await db.catalogPrice.create({ data: { productId: walletProduct.id, currency: "USD", unitAmountMinor: BigInt(cents) } });
+      }
+    }
+  }
+  const aiCredit = {
+    sku: "ai-credit.small",
+    name: "AI credit package (small)",
+    description: "One-time AI generation credit pack.",
+    category: "ai-credit",
+    saleType: "ONE_TIME" as const,
+    active: true,
+    renewability: false,
+    taxCategory: "digital",
+    provisioningHandler: "none",
+  };
+  await db.catalogProduct.upsert({ where: { sku: aiCredit.sku }, update: aiCredit, create: aiCredit });
+  const creditProduct = await db.catalogProduct.findUnique({ where: { sku: aiCredit.sku }, select: { id: true } });
+  if (creditProduct) {
+    const existing = await db.catalogPrice.findFirst({ where: { productId: creditProduct.id, currency: "USD", unitAmountMinor: 500n } });
+    if (!existing) {
+      await db.catalogPrice.create({ data: { productId: creditProduct.id, currency: "USD", unitAmountMinor: 500n } });
+    }
+  }
+
   console.log("Seed complete:");
   console.log("  admin@siteforge.dev / Admin1234!");
   console.log("  demo@siteforge.dev  / Demo1234!");
