@@ -1,0 +1,8 @@
+[
+  {"out": "public/img/arian/hero-208", "prompt": "Grey-blue compact hatchback car, three-quarter front view, inside a dark modern car showroom with polished concrete floor and soft overhead lights, reflections on paint, no people, no text, no logos, photorealistic automotive photography, high quality", "size": "1344x768"},
+  {"out": "public/img/arian/sportage", "prompt": "White mid-size crossover SUV, three-quarter view in dark showroom, clean paint, soft spotlights, no people, no text, no visible logos, photorealistic automotive photography, high quality", "size": "1344x768"},
+  {"out": "public/img/arian/gallery-hall", "prompt": "Wide view of a car gallery hall with a neat row of cars along glass wall, dark graphite interior, soft ceiling light lines, no people, no text, no readable logos, photorealistic interior photography, high quality", "size": "1344x768"},
+  {"out": "public/img/arian/workshop", "prompt": "Car inspection workshop: vehicle on hydraulic lift, technician under car with flashlight seen from behind, tools on wall, moody industrial light, no faces, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/arian/interior-208", "prompt": "Modern compact car interior detail: steering wheel and digital dashboard, small wheel, dark upholstery with subtle blue-grey ambient light, no readable text, blurred screen glyphs, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/arian/trade-yard", "prompt": "Clean car dealership delivery yard at dusk, a few cars parked in line, warm exterior lights, wet asphalt reflections, no people, no text, no logos, photorealistic, high quality", "size": "1152x864"}
+]

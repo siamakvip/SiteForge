@@ -1,0 +1,1534 @@
+/* ============================================================
+   املاک هفت‌آسمان — theme.css
+   همهٔ سلکتورها زیر .s-haft محدود می‌شوند. توکن‌ها محور همه‌چیز.
+   Layout: داشبورد داده‌محور — نوار فیلتر چسبان، کارت ملک با قیمت
+   درشت، نوار شاخص بازار، Hero با سرچ‌باکس سه‌فیلدی.
+   Palette: bg #F6F4EF / surface #FFFFFF / ink #182430 /
+            muted #5C6B78 / accent #A9853F / deep #10202C
+   Fonts: Estedad (display, 600) + Vazirmatn (body)
+   ============================================================ */
+
+.s-haft {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --ink: #182430;
+  --muted: #5c6b78;
+  --accent: #a9853f;
+  --accent-ink: #7d5f26; /* سطح مشتق تیره‌تر accent برای متن — کنتراست AA روی روشن */
+  --deep: #10202c;
+  --line: #e3ddd2;
+  --line-strong: #d3cabc;
+  --on-deep: #f3efe7;
+  --on-deep-muted: #b9c2ca;
+
+  --font-display: "Estedad", "Vazirmatn", sans-serif;
+  --font-body: "Vazirmatn", sans-serif;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --radius: 6px;
+  --shadow: 0 2px 8px rgba(16, 32, 44, 0.07);
+
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.8;
+}
+
+.s-haft main {
+  flex: 1;
+}
+
+/* ---------- تایپوگرافی ---------- */
+.s-haft h1,
+.s-haft h2,
+.s-haft h3,
+.s-haft h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.s-haft h1 {
+  font-size: clamp(1.9rem, 4vw, 2.9rem);
+}
+
+.s-haft h2 {
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+}
+
+.s-haft h3 {
+  font-size: 1.2rem;
+}
+
+.s-haft h4 {
+  font-size: 1rem;
+}
+
+.s-haft p {
+  max-width: 64ch;
+}
+
+.s-haft .lead {
+  font-size: 1.02rem;
+  color: var(--muted);
+  max-width: 56ch;
+}
+
+.s-haft .kick {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--accent-ink);
+  margin-bottom: 10px;
+}
+
+.s-haft .num-big {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* ---------- نوار بالا ---------- */
+.s-haft .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.s-haft .topbar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+  gap: 16px;
+}
+
+.s-haft .brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-decoration: none;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.s-haft .brand .brand-mark {
+  width: 26px;
+  height: 26px;
+  align-self: center;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-display);
+}
+
+.s-haft .brand b {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.15rem;
+}
+
+.s-haft .nav-links {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.s-haft .nav-links a {
+  text-decoration: none;
+  font-size: 14.5px;
+  color: var(--muted);
+  transition: color 0.15s var(--ease);
+}
+
+.s-haft .nav-links a:hover {
+  color: var(--ink);
+}
+
+.s-haft .nav-links a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.s-haft .nav-links a[aria-current="page"]::after {
+  content: "";
+  display: block;
+  height: 2px;
+  margin-top: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.s-haft .topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.s-haft .fav-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 7px 12px;
+  transition: border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.s-haft .fav-badge:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.s-haft .fav-badge .fav-count {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--accent-ink);
+  min-width: 1.2em;
+  text-align: center;
+}
+
+.s-haft .nav-cta {
+  text-decoration: none;
+  font-size: 14px;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  background: var(--deep);
+  color: var(--on-deep);
+  transition: background-color 0.15s var(--ease);
+}
+
+.s-haft .nav-cta:hover {
+  background: var(--accent-ink);
+}
+
+.s-haft .burger {
+  display: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .s-haft .burger {
+    display: inline-flex;
+  }
+  .s-haft .nav-links {
+    display: none;
+  }
+  .s-haft .nav-links.open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    position: absolute;
+    inset-inline: 0;
+    top: 64px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 18px clamp(16px, 4vw, 32px) 22px;
+    gap: 14px;
+  }
+  .s-haft .nav-links.open a {
+    font-size: 15.5px;
+    padding: 6px 0;
+  }
+}
+
+/* ---------- Hero داشبوردی ---------- */
+.s-haft .hero {
+  background: var(--deep);
+  color: var(--on-deep);
+  border-bottom: 1px solid var(--line);
+}
+
+.s-haft .hero-in {
+  display: grid;
+  grid-template-columns: 1.12fr 0.88fr;
+  gap: clamp(24px, 4vw, 56px);
+  padding: clamp(36px, 6vw, 64px) 0 clamp(36px, 6vw, 56px);
+  align-items: start;
+}
+
+.s-haft .hero .kick {
+  color: var(--accent);
+}
+
+.s-haft .hero-title {
+  font-size: clamp(2rem, 4.4vw, 3.1rem);
+  color: var(--on-deep);
+  line-height: 1.25;
+}
+
+.s-haft .hero-lead {
+  color: var(--on-deep-muted);
+  margin-top: 16px;
+  max-width: 52ch;
+}
+
+.s-haft .hero-claim {
+  margin-top: 18px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--accent);
+  color: var(--on-deep);
+  font-size: 0.95rem;
+  max-width: 46ch;
+}
+
+.s-haft .hero-featured {
+  margin-top: 22px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  max-width: 460px;
+  text-decoration: none;
+}
+
+.s-haft .hero-featured img {
+  width: 132px;
+  height: 88px;
+  object-fit: cover;
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.s-haft .hero-featured .hf-cap {
+  color: var(--on-deep-muted);
+  font-size: 12.5px;
+}
+
+.s-haft .hero-featured .hf-title {
+  color: var(--on-deep);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.s-haft .hero-featured .hf-price {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.s-haft .hero-featured:hover .hf-title {
+  color: var(--accent);
+}
+
+/* سرچ‌باکس سه‌فیلدی */
+.s-haft .search-card {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 22px;
+}
+
+@media (max-width: 880px) {
+  .s-haft .hero-in {
+    grid-template-columns: 1fr;
+  }
+  .s-haft .hero-featured {
+    max-width: none;
+  }
+}
+
+.s-haft .search-card h2 {
+  font-size: 1.1rem;
+}
+
+.s-haft .search-note {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+
+.s-haft .search-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.s-haft .search-card .btn {
+  width: 100%;
+}
+
+/* ---------- شاخص بازار ---------- */
+.s-haft .market {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.s-haft .market-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 22px 0 14px;
+}
+
+.s-haft .market-head h2 {
+  font-size: 1.25rem;
+}
+
+.s-haft .market-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.s-haft .market-in {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border-top: 1px solid var(--line);
+  padding-bottom: 26px;
+}
+
+.s-haft .mcell {
+  padding: 16px 18px 0;
+  border-inline-start: 1px solid var(--line);
+}
+
+.s-haft .mcell:first-child {
+  border-inline-start: 0;
+}
+
+.s-haft .m-region {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.s-haft .m-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.3rem;
+  margin-top: 2px;
+}
+
+.s-haft .m-delta {
+  font-size: 12.5px;
+  color: var(--accent-ink);
+}
+
+.s-haft .m-delta.is-flat {
+  color: var(--muted);
+}
+
+.s-haft .spark {
+  display: block;
+  margin-top: 8px;
+}
+
+@media (max-width: 980px) {
+  .s-haft .market-in {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0 8px;
+  }
+  .s-haft .mcell:nth-child(odd) {
+    border-inline-start: 0;
+  }
+  .s-haft .mcell:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* ---------- بخش‌ها ---------- */
+.s-haft .sec {
+  padding: clamp(40px, 6vw, 72px) 0;
+}
+
+.s-haft .sec-tight {
+  padding: clamp(28px, 4vw, 44px) 0;
+}
+
+.s-haft .sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: clamp(20px, 3vw, 32px);
+}
+
+.s-haft .sec-link {
+  color: var(--accent-ink);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.s-haft .sec-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.s-haft .page-head {
+  padding: clamp(36px, 6vw, 64px) 0 clamp(20px, 3vw, 32px);
+}
+
+/* ---------- نوار اعداد ---------- */
+.s-haft .stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-block: 1px solid var(--line);
+}
+
+.s-haft .stat {
+  padding: 22px 20px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.s-haft .stat:first-child {
+  border-inline-start: 0;
+}
+
+.s-haft .stat-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  line-height: 1.1;
+}
+
+.s-haft .stat-label {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin-top: 6px;
+}
+
+@media (max-width: 760px) {
+  .s-haft .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .s-haft .stat:nth-child(odd) {
+    border-inline-start: 0;
+  }
+  .s-haft .stat:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* ---------- کارت ملک ---------- */
+.s-haft .prop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: clamp(16px, 2.5vw, 28px);
+}
+
+/* فرزند مستقیم، لایهٔ Reveal است؛ کارت‌ها هم‌قد شوند */
+.s-haft .prop-grid > div {
+  display: grid;
+}
+
+@media (max-width: 760px) {
+  .s-haft .prop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .prop-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform 0.25s var(--ease);
+}
+
+.s-haft .prop-card:hover {
+  transform: translateY(-3px);
+}
+
+.s-haft .prop-media {
+  position: relative;
+}
+
+.s-haft .prop-media img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  display: block;
+}
+
+.s-haft .prop-flag {
+  position: absolute;
+  top: 12px;
+  inset-inline-start: 12px;
+  background: var(--deep);
+  color: var(--on-deep);
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.s-haft .fav {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease), transform 0.15s var(--ease);
+}
+
+.s-haft .fav:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.s-haft .fav[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.s-haft .fav.is-static {
+  position: static;
+}
+
+.s-haft .prop-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+.s-haft .prop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.s-haft .chip {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: transparent;
+  transition: border-color 0.15s var(--ease), color 0.15s var(--ease),
+    background-color 0.15s var(--ease);
+}
+
+.s-haft .chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.s-haft .chip[aria-pressed="true"] {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: var(--on-deep);
+}
+
+.s-haft .prop-title {
+  font-size: 1.15rem;
+}
+
+.s-haft .prop-title a {
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.s-haft .prop-title a:hover {
+  color: var(--accent-ink);
+}
+
+.s-haft .prop-metrics {
+  display: flex;
+  gap: 0;
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.s-haft .prop-metrics > div {
+  padding-inline: 14px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.s-haft .prop-metrics > div:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.s-haft .prop-metrics dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.s-haft .prop-metrics dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font-display);
+}
+
+.s-haft .prop-price {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.s-haft .prop-price b {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.45rem;
+  color: var(--ink);
+}
+
+.s-haft .prop-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.s-haft .prop-blurb {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+/* ---------- نوار فیلتر چسبان ---------- */
+.s-haft .filterbar {
+  position: sticky;
+  top: 64px;
+  z-index: 30;
+  background: var(--bg);
+  border-block: 1px solid var(--line);
+}
+
+.s-haft .fb-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.s-haft .fb-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+
+.s-haft .fb-selects .u-select {
+  width: auto;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  background: var(--surface);
+}
+
+.s-haft .fb-count {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.s-haft .fb-count b {
+  color: var(--ink);
+  font-family: var(--font-display);
+}
+
+/* ---------- حالت خالی ---------- */
+.s-haft .empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: clamp(32px, 5vw, 56px) 24px;
+  text-align: center;
+}
+
+.s-haft .empty h3 {
+  margin-bottom: 8px;
+}
+
+.s-haft .empty p {
+  color: var(--muted);
+  font-size: 14.5px;
+  margin-inline: auto;
+}
+
+/* ---------- دکمه‌ها ---------- */
+.s-haft .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  padding: 11px 22px;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-decoration: none;
+  width: fit-content;
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease),
+    border-color 0.15s var(--ease);
+}
+
+.s-haft .btn-solid {
+  background: var(--deep);
+  color: var(--on-deep);
+}
+
+.s-haft .btn-solid:hover {
+  background: var(--accent-ink);
+}
+
+.s-haft .btn-line {
+  border: 1px solid var(--ink);
+  color: var(--ink);
+}
+
+.s-haft .btn-line:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.s-haft .btn-sm {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+/* ---------- فرم‌ها ---------- */
+.s-haft .u-input,
+.s-haft .u-select,
+.s-haft .u-textarea {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.s-haft .u-input:focus-visible,
+.s-haft .u-select:focus-visible,
+.s-haft .u-textarea:focus-visible {
+  border-color: var(--accent);
+}
+
+.s-haft .form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .s-haft .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.s-haft .form-hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---------- جدول مشخصات ---------- */
+.s-haft .spec-table {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.s-haft .spec-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.s-haft .spec-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.s-haft .spec-table td:first-child {
+  color: var(--muted);
+  width: 42%;
+}
+
+/* ---------- برگهٔ قیمت ---------- */
+.s-haft .price-note {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.s-haft .price-note h3 {
+  margin-bottom: 4px;
+}
+
+.s-haft .price-note .pn-text {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.s-haft .pn-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.s-haft .pn-row span:first-child {
+  color: var(--muted);
+}
+
+.s-haft .pn-row.is-total {
+  border-bottom: 0;
+  padding-top: 14px;
+}
+
+.s-haft .pn-row.is-total span {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.1rem;
+  color: var(--accent-ink);
+}
+
+.s-haft .pn-unit {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+/* ---------- سربرگ جزئیات ملک ---------- */
+.s-haft .detail-head {
+  padding: clamp(32px, 5vw, 56px) 0 24px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+  align-items: end;
+}
+
+.s-haft .detail-price {
+  text-align: end;
+}
+
+.s-haft .detail-price .dp-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  line-height: 1.1;
+}
+
+.s-haft .detail-price .dp-unit {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.s-haft .detail-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.s-haft .detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: clamp(24px, 4vw, 40px);
+}
+
+.s-haft .detail-meta > div {
+  padding-inline: 18px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.s-haft .detail-meta > div:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.s-haft .detail-meta dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.s-haft .detail-meta dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+@media (max-width: 760px) {
+  .s-haft .detail-head {
+    grid-template-columns: 1fr;
+  }
+  .s-haft .detail-price {
+    text-align: start;
+  }
+  .s-haft .detail-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* ---------- گالری جزئیات ---------- */
+.s-haft .u-lb-grid {
+  gap: 12px;
+}
+
+.s-haft .u-lb-thumb {
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+}
+
+/* ---------- متن دوستونی ---------- */
+.s-haft .prose p {
+  margin-bottom: 14px;
+  color: var(--ink);
+}
+
+.s-haft .prose .sub-h {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 22px 0 8px;
+  font-weight: 600;
+}
+
+.s-haft .split {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: clamp(24px, 4vw, 48px);
+  align-items: start;
+}
+
+@media (max-width: 880px) {
+  .s-haft .split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- بازدید: فرم و رزروهای من ---------- */
+.s-haft .visit-wrap {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: clamp(20px, 3vw, 32px);
+}
+
+.s-haft .visit-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: clamp(20px, 3vw, 40px);
+}
+
+@media (max-width: 880px) {
+  .s-haft .visit-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .visits-list {
+  border-top: 1px solid var(--line);
+}
+
+.s-haft .visit-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.s-haft .visit-item .vi-code {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+.s-haft .visit-item .vi-info {
+  font-size: 13.5px;
+  color: var(--muted);
+  flex: 1;
+}
+
+.s-haft .visit-item .vi-info b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.s-haft .vi-remove {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.s-haft .vi-remove:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.s-haft .ok-note {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--bg);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+  font-size: 14.5px;
+}
+
+.s-haft .ok-note b {
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+}
+
+.s-haft .ok-note .ok-sub {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+/* ---------- محاسبه‌گر اقساط ---------- */
+.s-haft .calc-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  gap: clamp(20px, 3vw, 40px);
+  align-items: start;
+}
+
+@media (max-width: 880px) {
+  .s-haft .calc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .calc-controls {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.s-haft .range-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.s-haft input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+  height: 28px;
+}
+
+.s-haft .range-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  min-width: 84px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.s-haft .calc-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.s-haft .stat-mini {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.s-haft .stat-mini dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.s-haft .stat-mini dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.15rem;
+}
+
+.s-haft .stat-mini.is-key dd {
+  color: var(--accent-ink);
+}
+
+.s-haft .calc-chart {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.s-haft .calc-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.s-haft .chart-cap {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-top: 8px;
+}
+
+/* ---------- خدمات: تب‌ها و مراحل ---------- */
+.s-haft .tabs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0;
+}
+
+.s-haft .tab-btn {
+  padding: 10px 18px;
+  font-size: 14.5px;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  transition: color 0.15s var(--ease), background-color 0.15s var(--ease);
+}
+
+.s-haft .tab-btn:hover {
+  color: var(--ink);
+}
+
+.s-haft .tab-btn[aria-selected="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.s-haft .svc-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  padding: clamp(20px, 3vw, 32px);
+}
+
+.s-haft .steps {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px 28px;
+  margin-top: 18px;
+}
+
+@media (max-width: 760px) {
+  .s-haft .steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .step {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.s-haft .step-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--accent-ink);
+  font-size: 0.95rem;
+}
+
+.s-haft .step h4 {
+  margin: 4px 0 6px;
+}
+
+.s-haft .step p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ---------- جدول کارمزد ---------- */
+.s-haft .fee-table {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.s-haft .fee-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.s-haft .fee-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.s-haft .fee-table td:first-child {
+  font-weight: 600;
+}
+
+.s-haft .fee-table td:last-child {
+  color: var(--muted);
+}
+
+/* ---------- آکاردئون راهنما ---------- */
+.s-haft .acc-item {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.s-haft .acc-item + .acc-item {
+  margin-top: 10px;
+}
+
+.s-haft .acc-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  text-align: start;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background-color 0.15s var(--ease);
+}
+
+.s-haft .acc-btn:hover {
+  background: var(--bg);
+}
+
+.s-haft .acc-btn .acc-num {
+  font-family: var(--font-display);
+  color: var(--accent-ink);
+}
+
+.s-haft .acc-panel {
+  padding: 0 18px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.s-haft .acc-panel p {
+  color: var(--muted);
+  font-size: 14.5px;
+  padding-top: 12px;
+}
+
+/* ---------- دربارهٔ ما ---------- */
+.s-haft .advisors {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: clamp(16px, 2.5vw, 24px);
+}
+
+@media (max-width: 760px) {
+  .s-haft .advisors {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .advisor {
+  display: flex;
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.s-haft .initials {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--deep);
+  color: var(--on-deep);
+  border-radius: var(--radius);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.15rem;
+}
+
+.s-haft .advisor h3 {
+  font-size: 1.05rem;
+}
+
+.s-haft .advisor .adv-role {
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+
+.s-haft .advisor .adv-note {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin-top: 8px;
+}
+
+.s-haft .ethics {
+  counter-reset: hf-ethic;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: clamp(20px, 3vw, 32px);
+}
+
+.s-haft .ethics li {
+  counter-increment: hf-ethic;
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
+}
+
+.s-haft .ethics li:last-child {
+  border-bottom: 0;
+}
+
+.s-haft .ethics li::before {
+  content: counter(hf-ethic);
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--accent-ink);
+  min-width: 1.6em;
+}
+
+/* ---------- تماس: دفترها ---------- */
+.s-haft .offices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(16px, 2.5vw, 24px);
+}
+
+@media (max-width: 760px) {
+  .s-haft .offices {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .office {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: clamp(20px, 3vw, 28px);
+}
+
+.s-haft .office h3 {
+  margin-bottom: 2px;
+}
+
+.s-haft .office .off-area {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.s-haft .contact-info dt {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s-haft .contact-info dd {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+}
+
+/* ---------- فوتر ---------- */
+.s-haft footer {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding: 44px 0 56px;
+}
+
+.s-haft .foot-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.2fr;
+  gap: clamp(24px, 4vw, 56px);
+}
+
+@media (max-width: 760px) {
+  .s-haft .foot-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.s-haft .foot-grid a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  display: block;
+  padding: 3px 0;
+  transition: color 0.15s var(--ease);
+}
+
+.s-haft .foot-grid a:hover {
+  color: var(--ink);
+}
+
+.s-haft .foot-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.s-haft .foot-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+/* ---------- فوکوس ---------- */
+.s-haft :focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+}
