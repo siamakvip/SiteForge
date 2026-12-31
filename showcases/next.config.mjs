@@ -4,6 +4,7 @@ const nextConfig = {
   images: { unoptimized: true },
   trailingSlash: true,
   eslint: { ignoreDuringBuilds: true },
+  turbopack: { root: import.meta.dirname },
 };
 
 export default nextConfig;
