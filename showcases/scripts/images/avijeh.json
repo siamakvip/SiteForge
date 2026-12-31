@@ -1,0 +1,8 @@
+[
+  {"out": "public/img/avijeh/campaign-hero", "prompt": "Editorial fashion campaign photo, two models in minimal wool coat and cotton shirt in muted grey and bone tones, faces turned away or cropped, plain plaster wall background, soft diffused light, film-like grain, no visible faces, no text, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/avijeh/look-palta", "prompt": "Charcoal grey wool overcoat on a mannequin against plain bone-white studio wall, soft shadow, minimal editorial product photography, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/avijeh/look-pirahan", "prompt": "Natural undyed cotton shirt with visible weave texture on a wooden hanger against warm plaster wall, soft daylight, minimal editorial product photography, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/avijeh/look-shalvar", "prompt": "Loose pleated trousers in warm grey cotton fabric neatly folded on a light oak bench, plaster wall background, soft shadow, minimal editorial product photography, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/avijeh/fabric-detail", "prompt": "Extreme close-up of natural wool and cotton fabric weave in warm grey and bone tones, soft raking light showing fibers, macro photography, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/avijeh/atelier", "prompt": "Small tailoring atelier: cutting table with wool fabric, chalk, scissors and paper patterns, industrial sewing machine nearby, warm daylight from tall window, no people, no text, photorealistic editorial photography, high quality", "size": "1344x768"}
+]

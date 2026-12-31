@@ -1,0 +1,8 @@
+[
+  {"out": "public/img/mehrn/hero-salon", "prompt": "Warm traditional-modern Iranian restaurant dining hall, old brick walls with arched niches, wooden tables with terracotta plates, warm pendant lights, evening ambiance, no people, no text, photorealistic interior photography, high quality", "size": "1344x768"},
+  {"out": "public/img/mehrn/dish-kabab-torsh", "prompt": "Gilani sour kebab (kabab torsh) served on a terracotta plate with grilled tomatoes, saffron rice, fresh herbs, rustic wooden table, natural window light, no people, no text, photorealistic food photography, high quality", "size": "1152x864"},
+  {"out": "public/img/mehrn/dish-zafarani", "prompt": "Homemade saffron dessert (sholeh zard) in a small clay bowl garnished with cinnamon, slivered almonds and dried rose petals, warm side light, rustic background, no people, no text, photorealistic food photography, high quality", "size": "1152x864"},
+  {"out": "public/img/mehrn/dish-mirzaghasemi", "prompt": "Mirza ghasemi (smoked eggplant with tomato and garlic) in a small copper pan, rustic bread beside, warm light, wooden table, no people, no text, photorealistic food photography, high quality", "size": "1152x864"},
+  {"out": "public/img/mehrn/interior-cafe", "prompt": "Corner of a cozy restaurant cafe with a big arched window, single marble bistro table with two chairs, plants, afternoon light streaks on old tiled floor, no people, no text, photorealistic interior photography, high quality", "size": "1152x864"},
+  {"out": "public/img/mehrn/menu-paper", "prompt": "Old handwritten recipe notebook open on a wooden table, ink pen beside, worn pages, warm lamp light, shallow depth of field, blurred handwriting, no readable text, photorealistic, high quality", "size": "1152x864"}
+]

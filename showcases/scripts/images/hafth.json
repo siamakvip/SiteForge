@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/hafth/hero-villa", "prompt": "Modern luxury villa in north Tehran hills, clean geometric facade with warm limestone and wood louvers, small pool terrace, late afternoon light, hazy Alborz mountains behind, no people, no text, photorealistic real-estate photography, high quality", "size": "1344x768"},
+  {"out": "public/img/hafth/prop-apart", "prompt": "Elegant mid-rise Tehran apartment building exterior, stone and brick facade with balconies, cedar trees on the street, soft morning light, no people, no text, photorealistic architectural photography, high quality", "size": "1152x864"},
+  {"out": "public/img/hafth/prop-penthouse", "prompt": "Penthouse terrace with wooden deck, outdoor sofa, glass railing overlooking Tehran skyline at dusk with city lights, warm interior glow, no people, no text, photorealistic real-estate photography, high quality", "size": "1344x768"},
+  {"out": "public/img/hafth/prop-loft", "prompt": "Renovated loft apartment interior, exposed brick wall, tall factory windows, oak floors, minimal modern furniture, warm daylight, no people, no text, photorealistic interior photography, high quality", "size": "1152x864"}
+]
