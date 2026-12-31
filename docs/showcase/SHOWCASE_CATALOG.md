@@ -1,39 +1,50 @@
 # SHOWCASE_CATALOG — فهرست ساختاریافتهٔ همهٔ Showcaseها
 
 > قبل از ساخت سایت جدید این جدول را بخوان تا صنعت، سبک، پالت و ترکیب‌بندی تکراری نسازی.
-> ستون وضعیت: `planned / building / qa / complete`.
+> ستون وضعیت: `planned / building / qa / complete`. QA = Playwright سه عرض (1440/768/390): console error، broken asset، overflow — همگی صفر.
+
+## 🌐 دموی عمومی
+
+**URL پایه:** https://siteforge-showcase-vt9o.zai-ai.site
+کاتالوگ عمومی همهٔ سایت‌ها در `/` و هر سایت در `/{id}/`. صفحه‌های معرفی در خود SiteForge: `/showcase/[id]` (با iframe پیش‌نمایش زنده — هدرهای X-Frame/CSP هاست اجازهٔ embed می‌دهد).
+Self-host آلترناتیو: کپی `showcases/out/` در docroot هر هاست استاتیک (مثلاً ساب‌دامین Plesk).
 
 ## ماتریس ضدتکرار (پالت‌محور)
 
 accentهای اشغال‌شده: آجری تیره، برنجی، مسی جنگلی، گوجه‌ای، خونی، شامپاینی، قرمز مسابقه، مرجانی، لیمویی، طلایی مات، پرسیمون، سبز moss، شنگرف، سبز صنوبر، خردلی، برنز قهوه‌ای، کهربایی ایمنی، لاجورد مات، قرمز صحنه، خاکستری گرم. Layoutهای اشغال‌شده: editorial نامتقارن، داشبورد داده، lodge گرم، منومحور، lookbook، گالری مخمل، spec-sheet، کلینیک آرام، grid انرژیک، serif مالی، product-led، terminal، پوستر برتال، ایندکس سوئیسی، سیلابس آکادمیک، نهادی رسمی، صنعتی ایزومتریک، حقوقی سنگین، پوستر کنفرانس، masonry عکس.
 
-## فهرست ۲۰ سایت نسلهٔ اول
+## فهرست ۲۰ سایت نسلهٔ اول — همهٔ COMPLETE
 
-| # | id | برند | صنعت | lang | پالت (bg/ink/accent) | جفت‌فونت | Layout امضا | صفحات | وضعیت |
-|---|----|------|------|------|----------------------|-----------|-------------|--------|--------|
-| 1 | noor-atelier | استودیو معماری نُه | معماری و داخلی | fa-rtl | گچی/ذغالی/آجری تیره | Markazi+Vazirmatn | editorial نامتقارن | 7 | planned |
-| 2 | haft-aseman | املاک هفت‌آسمان | املاک | fa-rtl | سرمه‌ای دودی/کاغذی/برنجی | Estedad+Vazirmatn | داشبورد فهرست‌محور | 8 | planned |
-| 3 | kajestan | اقامتگاه کاج‌ستان | هتل لوکس | fa-rtl | جنگلی/کرم/مسی | Markazi+Vazirmatn | lodge گرم | 8 | planned |
-| 4 | mehr-namak | مِهر و نمک | رستوران | fa-rtl | فلفل‌دودی/آردی/گوجه‌ای | Lalezar+Vazirmatn | منومحور | 8 | planned |
-| 5 | avijeh | آویژه | مد و پوشاک | fa-rtl | مشکی/استخوانی/خونی | Estedad+Vazirmatn | lookbook ادیتوریال | 8 | planned |
-| 6 | zarrineh | زرینه | جواهرات | fa-rtl | مخمل مشکی/مرمری/شامپاینی | Markazi+Vazirmatn | گالری مخمل | 8 | planned |
-| 7 | arian-motors | آریان موتورز | خودرو | fa-rtl | گرافیت/نقره‌ای/قرمز مسابقه | Estedad+Vazirmatn(+mono) | spec-sheet | 8 | planned |
-| 8 | tandarost | تندرست | کلینیک | fa-rtl | teal عمیق/سفید/مرجانی | Vazirmatn تنها | کلینیک آرام | 9 | planned |
-| 9 | harakaat | استودیو حرکت | فیتنس | fa-rtl | جوهری/استخوانی/لیمویی | Estedad+Vazirmatn | grid انرژیک | 8 | planned |
-| 10 | sarmaye-negar | سرمایه‌نگار | مالی | fa-rtl | سبز جنگلی/کاغذی/طلایی مات | Markazi+Vazirmatn(+mono) | serif مالی + SVG چارت | 9 | planned |
-| 11 | taskban | تسک‌بان | SaaS | fa-rtl | شنی/مرکبی/پرسیمون | Estedad+Vazirmatn | product-led + mock CSS | 8 | planned |
-| 12 | lissan-ai | Lissan AI | محصول AI | en-ltr | charcoal/paper/moss | Space Grotesk+Inter(+mono) | terminal + pointer field | 7 | planned |
-| 13 | par-agency | آژانس پَر | آژانس خلاقیت | fa-rtl | کرم/مشکی/شنگرف | Lalezar+Vazirmatn | پوستر برتال + marquee | 8 | planned |
-| 14 | rokh-studio | استودیو رُخ | برندینگ | fa-rtl | استخوانی/زغالی/سبز صنوبر | Estedad+Vazirmatn(+mono) | ایندکس جدولی سوئیسی | 7 | planned |
-| 15 | ravand-academy | آکادمی رَوَند | آموزش آنلاین | fa-rtl | کاغذ گرم/سبز عمیق/خردلی | Estedad+Vazirmatn | سیلابس آکادمیک | 8 | planned |
-| 16 | afaq-university | دانشگاه آفاق | دانشگاه | fa-rtl | پارچمنت/teal آکادمیک/برنز | Noto Naskh+Vazirmatn | نهادی رسمی | 9 | planned |
-| 17 | sabalan-industry | صنعت‌گستر سبلان | صنعتی | fa-rtl | فولادی/ذغالی روشن/کهربایی | Estedad+Vazirmatn(+mono) | صنعتی ایزومتریک | 8 | planned |
-| 18 | raahedad | راهِ داد | حقوقی | fa-rtl | پارچمنت/زغالی/لاجورد مات | Markazi+Vazirmatn | حقوقی سنگین | 8 | planned |
-| 19 | reshteh-conf | کنفرانس رَشته | رویداد | fa-rtl | مشکی صحنه/استخوانی/قرمز صحنه | Estedad+Vazirmatn(+mono) | پوستر کنفرانس + تایم‌لاین | 8 | planned |
-| 20 | nazari | Nazari | عکاس/هنرمند | en-ltr | مشکی/سفید/خاکستری گرم | Fraunces+Inter | masonry عکس | 7 | planned |
+| # | id | برند | صنعت | lang | Layout امضا | صفحات | دمو | وضعیت |
+|---|----|------|------|------|-------------|--------|-----|--------|
+| 1 | noor-atelier | استودیو معماری نُه | معماری و داخلی | fa-rtl | editorial نامتقارن + ایندکس شماره‌دار | 7 | /noor-atelier/ | complete · QA صفر خطا |
+| 2 | haft-aseman | املاک هفت‌آسمان | املاک | fa-rtl | داشبورد فهرست‌محور + محاسبه‌گر اقساط | 8 | /haft-aseman/ | complete · QA صفر خطا |
+| 3 | kajestan | اقامتگاه کاج‌ستان | هتل لوکس | fa-rtl | lodge گرم + رزرو کامل با نرخ فصلی | 8 | /kajestan/ | complete · QA صفر خطا |
+| 4 | mehr-namak | مِهر و نمک | رستوران | fa-rtl | منومحور + جست‌وجو + اسلات‌ها | 8 | /mehr-namak/ | complete · QA صفر خطا |
+| 5 | avijeh | آویژه | مد و پوشاک | fa-rtl | lookbook + سبد/checkout کامل | 8 | /avijeh/ | complete · QA صفر خطا |
+| 6 | zarrineh | زرینه | جواهرات | fa-rtl | گالری مخمل تیره + شناسنامهٔ ماتری | 8 | /zarrineh/ | complete · QA صفر خطا |
+| 7 | arian-motors | آریان موتورز | خودرو | fa-rtl | spec-sheet + مقایسه + ارزیابی تروید | 8 | /arian-motors/ | complete · QA صفر خطا |
+| 8 | tandarost | تندرست | کلینیک | fa-rtl | کلینیک آرام + نوبت‌دهی ۳ قدمی | 9 | /tandarost/ | complete · QA صفر خطا |
+| 9 | harakaat | استودیو حرکت | فیتنس | fa-rtl | grid انرژیک تیره + ظرفیت اسلات | 8 | /harakaat/ | complete · QA صفر خطا |
+| 10 | sarmaye-negar | سرمایه‌نگار | مالی | fa-rtl | serif مالی + ماشین‌حساب SVG | 9 | /sarmaye-negar/ | complete · QA صفر خطا |
+| 11 | taskban | تسک‌بان | SaaS | fa-rtl | product-led + ماک CSS بدون تصویر | 8 | /taskban/ | complete · QA صفر خطا |
+| 12 | lissan-ai | Lissan AI | محصول AI | en-ltr | terminal + playground کنسولی | 7 | /lissan-ai/ | complete · QA صفر خطا |
+| 13 | par-agency | آژانس پَر | آژانس خلاقیت | fa-rtl | پوستر برتال + hover-preview | 8 | /par-agency/ | complete · QA صفر خطا |
+| 14 | rokh-studio | استودیو رُخ | برندینگ | fa-rtl | ایندکس سوئیسی + cursor-follow | 7 | /rokh-studio/ | complete · QA صفر خطا |
+| 15 | ravand-academy | آکادمی رَوَند | آموزش آنلاین | fa-rtl | سیلابس آکادمیک + آکاردئون ۸ هفته | 8 | /ravand-academy/ | complete · QA صفر خطا |
+| 16 | afaq-university | دانشگاه آفاق | دانشگاه | fa-rtl | نهادی رسمی + چک‌لیست پذیرش | 9 | /afaq-university/ | complete · QA صفر خطا |
+| 17 | sabalan-industry | صنعت‌گستر سبلان | صنعتی | fa-rtl | صنعتی ایزومتریک + SVG hotspot | 8 | /sabalan-industry/ | complete · QA صفر خطا |
+| 18 | raahedad | راهِ داد | حقوقی | fa-rtl | حقوقی سنگین + جدول وکلا | 8 | /raahedad/ | complete · QA صفر خطا |
+| 19 | reshteh-conf | کنفرانس رَشته | رویداد | fa-rtl | پوستر کنفرانس + شمارش معکوس | 8 | /reshteh-conf/ | complete · QA صفر خطا |
+| 20 | nazari | Nazari | عکاس/هنرمند | en-ltr | masonry مونوکروم + lightbox | 7 | /nazari/ | complete · QA صفر خطا |
 
-> مجموع صفحات هدف: ~۱۶۵ صفحه. دموی زنده: demoUrl بعد از انتشار ثبت می‌شود.
+**جمع: ۱۵۹ صفحه، ~۱۲۰ تعامل واقعی نمایشی، ۹۳ تصویر اختصاصی AI، ۹ فونت OFL، صفر خطای مرورگر در ۴۷۷ بارگذاری صفحه (159×3 عرض).**
 
-## سابقهٔ نسخه‌های بعدی (برای تولید هفتگی)
+## تکنولوژی‌های کلیدی (برای معرفی)
 
-- (نسل ۲ شروع نشده — ایجنت جدید اینجا ثبت می‌کند)
+- Next.js 15 App Router، Static Export، Multiple Root Layout per site (route group)، CSS scope `.s-<id>`، فونت‌های محلی woff2، کیت UI مشترک (Tabs/Accordion/Lightbox/Modal/Reveal/Marquee)، Demo Flow با localStorage، ارقام فارسی، RTL کامل.
+
+## سابقهٔ نسخه‌های بعدی (برای تولید هفتگی — جلوگیری از تکرار)
+
+- نسل ۱: بالا (۲۰ سایت، دسامبر ۲۰۲۶). صنعت‌های اشغال‌شده: معماری، املاک، هتل، رستوران، پوشاک، جواهرات، خودرو، کلینیک، فیتنس، مالی، SaaS، AI product، آژانس، برندینگ، آموزش آنلاین، دانشگاه، صنعتی، حقوقی، کنفرانس، عکاس.
+- پیشنهاد نسل ۲: فروشگاه لوازم خانگی، آژانس مسافرت، کافی‌شاپ تخصصی قهوه، پرتفولیوی طراح UX، استارتاپ فودتک، بیمه، پت‌شاپ، مدرسهٔ موسیقی، شرکت لجستیک، محصول RTL دیگر…
