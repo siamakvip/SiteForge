@@ -1,0 +1,7 @@
+[
+  {"out": "public/img/afaq/hero-campus", "prompt": "Modern Iranian university campus building with brick and turquoise tile accents, courtyard with plane trees, students walking seen from far behind (not identifiable), warm afternoon light, no text, no logos, photorealistic architectural photography, high quality", "size": "1344x768"},
+  {"out": "public/img/afaq/library", "prompt": "University library reading room: long wooden tables with brass lamps, tall bookshelves, arched windows with soft light, a few students seen from behind, warm parchment tones, no readable text, photorealistic editorial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/afaq/lab-eng", "prompt": "University engineering lab: workbenches with oscilloscopes, robotic arm kit, tool wall, teal and wood tones, clean and organized, no people, no readable text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/afaq/art-studio", "prompt": "University art studio: easels with unfinished canvases, plaster busts on shelves, north-facing skylight, paint-splattered wooden floor, no people, no text, photorealistic editorial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/afaq/graduation", "prompt": "University graduation ceremony seen from behind the crowd: graduates in dark robes from far away, courtyard with old plane trees, warm golden hour light, faces not identifiable, no readable text, photorealistic, high quality", "size": "1344x768"}
+]

@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/raahedad/hero-office", "prompt": "Law firm library office: dark wooden bookshelves with legal volumes, leather chairs, warm desk lamp, documents neatly stacked, parchment and charcoal tones, no people, no readable text, photorealistic editorial photography, high quality", "size": "1344x768"},
+  {"out": "public/img/raahedad/meeting", "prompt": "Law firm meeting table: fountain pen, legal documents (blurred text), two glasses of water, muted indigo and parchment tones, soft window light, no people, no readable words, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/raahedad/archive", "prompt": "Legal archive room with rows of numbered file boxes on metal shelving, cardboard and muted indigo tones, soft directional light, no people, no readable labels (blurred), photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/raahedad/city-mlk", "prompt": "Tehran commercial district office buildings from street level, muted indigo sky, formal architecture, no people close-up, no readable signs, photorealistic architectural photography, high quality", "size": "1344x768"}
+]

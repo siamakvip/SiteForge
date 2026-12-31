@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/reshteh/hero-stage", "prompt": "Conference main stage seen from the audience: dark hall, warm red stage lighting, silhouetted heads from behind in foreground blur, big screen glow (no readable content), cinematic, no identifiable faces, no text, photorealistic event photography, high quality", "size": "1344x768"},
+  {"out": "public/img/reshteh/speaker-1", "prompt": "Conference speaker on stage seen from behind: gesturing toward a glowing screen, warm red and amber stage light, dark hall, no identifiable face, no readable text on screen, photorealistic event photography, high quality", "size": "1152x864"},
+  {"out": "public/img/reshteh/speaker-2", "prompt": "Panel discussion table on a conference stage: three chairs with microphones, water glasses, warm side lighting from stage, seen from the audience side, no people, no readable text, photorealistic event photography, high quality", "size": "1152x864"},
+  {"out": "public/img/reshteh/venue-hall", "prompt": "Empty conference hall the day before the event: rows of folded chairs facing a stage with red accent lighting, polished concrete floor, technicians' ladder at the side, no people, no readable text, photorealistic, high quality", "size": "1344x768"}
+]
