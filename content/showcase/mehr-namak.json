@@ -1,0 +1,41 @@
+{
+  "id": "mehr-namak",
+  "brand": "رستوران مِهر و نمک",
+  "industry": "رستوران و کافه",
+  "lang": "fa",
+  "accent": "#C4452C",
+  "tagline": "۱۸ غذا از دفترچهٔ مادربزرگ",
+  "story": "رستوران سنتی-مدرن با منوی کوتاه؛ سایت منومحور با جست‌وجوی زنده، رزرو میز با اسلات‌های واقع‌نما و بج «الان باز است» برای شعب.",
+  "designDirection": "منومحور با خط‌چین‌های قدیمی میان نام و قیمت، تیترهای Lalezar درشت و پالت آردی/گوجه‌ای؛ «غذای شنبه» با نوار رنگی.",
+  "features": [
+    "منوی ۴ دسته با جست‌وجوی زنده",
+    "جزئیات غذای امضا",
+    "رزرو میز با اسلات پر/خالی",
+    "«رزروهای من»",
+    "تب شعب با بج باز/بستهٔ زنده",
+    "داستان سه‌نسلی"
+  ],
+  "pages": [
+    "/mehr-namak",
+    "/mehr-namak/menu",
+    "/mehr-namak/menu/kabab-torsh",
+    "/mehr-namak/menu/desser-zafarani",
+    "/mehr-namak/reserve",
+    "/mehr-namak/branches",
+    "/mehr-namak/story",
+    "/mehr-namak/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Dotted-leader menu",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/mehr-namak/home-desktop.webp",
+    "shot1": "/showcase/mehr-namak/shot-1-desktop.webp",
+    "shot2": "/showcase/mehr-namak/shot-2-desktop.webp",
+    "mobile": "/showcase/mehr-namak/home-mobile.webp"
+  }
+}

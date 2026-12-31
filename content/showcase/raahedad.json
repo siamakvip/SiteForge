@@ -1,0 +1,41 @@
+{
+  "id": "raahedad",
+  "brand": "مؤسسهٔ حقوقی راهِ داد",
+  "industry": "خدمات حقوقی و مشاوره",
+  "lang": "fa",
+  "accent": "#2C3A55",
+  "tagline": "نتیجه تضمین نمی‌شود، روند تضمین می‌شود",
+  "story": "مؤسسهٔ حقوقی با دو حوزهٔ تخصصی؛ سایت سنگین و رسمی با آکاردئون حوزه‌ها، جدول وکلا با مرتب‌سازی و رزرو مشاوره.",
+  "designDirection": "حقوقی سنگین: بلوک‌های نقل‌قول مواد قانونی، جدول رسمی وکلا با شمارهٔ پروانهٔ فرضی، پارچمنت با لاجورد مات.",
+  "features": [
+    "آکاردئون ۶ حوزه با نمونهٔ پرونده",
+    "صفحات تخصصی املاک/تجاری",
+    "جدول وکلا با مرتب‌سازی سابقه",
+    "فیلتر مقالات",
+    "رزرو مشاوره با کد",
+    "چک‌لیست قرارداد سالم"
+  ],
+  "pages": [
+    "/raahedad",
+    "/raahedad/hozh-ha",
+    "/raahedad/hozh/amlak",
+    "/raahedad/hozh/tejarib",
+    "/raahedad/vokala",
+    "/raahedad/maqalat",
+    "/raahedad/maqalat/maghale-hoquq-ejare",
+    "/raahedad/moshavere"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Formal tables",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/raahedad/home-desktop.webp",
+    "shot1": "/showcase/raahedad/shot-1-desktop.webp",
+    "shot2": "/showcase/raahedad/shot-2-desktop.webp",
+    "mobile": "/showcase/raahedad/home-mobile.webp"
+  }
+}

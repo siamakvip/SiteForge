@@ -1,0 +1,42 @@
+{
+  "id": "afaq-university",
+  "brand": "دانشگاه آفاق",
+  "industry": "دانشگاه / مؤسسهٔ آموزشی",
+  "lang": "fa",
+  "accent": "#9A7B4F",
+  "tagline": "پژوهش کوچک اما عمیق",
+  "story": "دانشگاه غیرانتفاعی چهار دانشکده‌ای؛ سایت نهادی رسمی با چک‌لیست پذیرش تعاملی، تقویم دانشگاه و اخبار فیلترشدنی.",
+  "designDirection": "نهادی رسمی: display نستعلیق‌گونه (Noto Naskh) + Vazirmatn، پارچمنت با teal آکادمیک، نوار تقویم پذیرش و کارت‌های دانشکده.",
+  "features": [
+    "چک‌لیست پذیرش با persist و نوار پیشرفت",
+    "فیلتر اخبار (خبر/رویداد/اطلاعیه)",
+    "آکاردئون رشته‌ها",
+    "تقویم پذیرش",
+    "پروژه‌های پژوهشی",
+    "گالری پردیس"
+  ],
+  "pages": [
+    "/afaq-university",
+    "/afaq-university/faculties",
+    "/afaq-university/faculties/mohandesih",
+    "/afaq-university/faculties/honar",
+    "/afaq-university/ghabul",
+    "/afaq-university/pajohesh",
+    "/afaq-university/akhbar",
+    "/afaq-university/pardis",
+    "/afaq-university/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Naskh display font",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/afaq-university/home-desktop.webp",
+    "shot1": "/showcase/afaq-university/shot-1-desktop.webp",
+    "shot2": "/showcase/afaq-university/shot-2-desktop.webp",
+    "mobile": "/showcase/afaq-university/home-mobile.webp"
+  }
+}

@@ -10,6 +10,7 @@
 import { headers } from "next/headers";
 import type { MetadataRoute } from "next";
 import { db } from "@/lib/db";
+import { getAllShowcaseDetails } from "@/lib/showcase-content";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
 import { hostSurface, sitePageUrls, type SitemapEntry } from "@/modules/publish/seo";
 import { loadPublicSiteForHost } from "@/modules/publish/host-resolve";
@@ -44,6 +45,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${origin}/pricing`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${origin}/showcase`, changeFrequency: "weekly", priority: 0.8 },
   ];
+
+  // Showcase Factory intro pages (content/showcase/*.json → /showcase/[slug]).
+  for (const d of getAllShowcaseDetails()) {
+    entries.push({ url: `${origin}/showcase/${d.id}`, changeFrequency: "monthly", priority: 0.6 });
+  }
 
   const published = await db.site.findMany({
     where: { published: true, status: { not: "DELETED" }, publicSlug: { not: null } },

@@ -1,0 +1,41 @@
+{
+  "id": "haft-aseman",
+  "brand": "املاک هفت‌آسمان",
+  "industry": "املاک و مستغلات",
+  "lang": "fa",
+  "accent": "#A9853F",
+  "tagline": "قیمت را روی میز می‌گذاریم",
+  "story": "گروه املاک خانوادگی با ۱۴ سال سابقه در شمال تهران؛ سایت داده‌محور با فهرست زندهٔ املاک، شاخص بازار و محاسبه‌گر اقساط.",
+  "designDirection": "داشبورد داده‌محور: نوار فیلتر چسبان، کارت‌های ملک با چیپ‌های مشخصات، اعداد برنجی روی سرمه‌ای دودی؛ جدول‌ها و ارقام فارسی همه‌جا.",
+  "features": [
+    "فهرست املاک با فیلتر منطقه/قیمت/اتاق + مرتب‌سازی",
+    "علاقه‌مندی با persist و بج در nav",
+    "محاسبه‌گر اقساط با چارت SVG دست‌ساز",
+    "فرم بازدید با کد پیگیری",
+    "صفحهٔ راهنمای خرید",
+    "دو دفتر با ساعت کاری"
+  ],
+  "pages": [
+    "/haft-aseman",
+    "/haft-aseman/listings",
+    "/haft-aseman/listings/vilaye-elahieh",
+    "/haft-aseman/listings/aparteman-saadatabad",
+    "/haft-aseman/khadamat",
+    "/haft-aseman/rahnama",
+    "/haft-aseman/about",
+    "/haft-aseman/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "SVG Charts",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/haft-aseman/home-desktop.webp",
+    "shot1": "/showcase/haft-aseman/shot-1-desktop.webp",
+    "shot2": "/showcase/haft-aseman/shot-2-desktop.webp",
+    "mobile": "/showcase/haft-aseman/home-mobile.webp"
+  }
+}

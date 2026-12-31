@@ -1,0 +1,41 @@
+{
+  "id": "par-agency",
+  "brand": "آژانس خلاقیت پَر",
+  "industry": "آژانس تبلیغاتی و خلاقیت",
+  "lang": "fa",
+  "accent": "#E03616",
+  "tagline": "کمپین‌های دو هفته‌ای، یک ایده",
+  "story": "آژانس خلاقیت با کارهای پوستری؛ سایت برتال با hover-preview کنار نشانگر، marquee آرام و فرم برویف واقعی.",
+  "designDirection": "پوستر برتال: تیترهای عظیم Lalezar با یک کلمهٔ شنگرف، ردیف‌های ایندکسی کارها و پالت کرم/مشکی.",
+  "features": [
+    "hover-preview کارها (pointer-follow)",
+    "marquee پروژه‌ها",
+    "فیلتر حوزه‌ها",
+    "Case Study با اعداد معقول",
+    "فرم برویف ۷ فیلدی",
+    "«برویف‌های من»"
+  ],
+  "pages": [
+    "/par-agency",
+    "/par-agency/services",
+    "/par-agency/work",
+    "/par-agency/work/camp-narenj",
+    "/par-agency/work/camp-ketab",
+    "/par-agency/studio",
+    "/par-agency/brief",
+    "/par-agency/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Pointer-follow preview",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/par-agency/home-desktop.webp",
+    "shot1": "/showcase/par-agency/shot-1-desktop.webp",
+    "shot2": "/showcase/par-agency/shot-2-desktop.webp",
+    "mobile": "/showcase/par-agency/home-mobile.webp"
+  }
+}

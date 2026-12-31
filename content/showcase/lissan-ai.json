@@ -1,0 +1,40 @@
+{
+  "id": "lissan-ai",
+  "brand": "Lissan AI",
+  "industry": "محصول هوش مصنوعی",
+  "lang": "en",
+  "accent": "#8FAE5B",
+  "tagline": "Grounded answers over your own documents",
+  "story": "Product playground AI (English site): canned-response playground with streaming text and citation chips, honest about demo mode and model limits.",
+  "designDirection": "Terminal-meets-editorial: dark charcoal with paper text, moss-green accent under 3% of viewport, mono labels, pointer-reactive SVG line field in the hero only.",
+  "features": [
+    "Interactive canned playground",
+    "Word-by-word streaming",
+    "Citation chips with highlight",
+    "Code blocks with copy state",
+    "Annual/monthly pricing",
+    "Pointer field (touch/reduced-motion aware)"
+  ],
+  "pages": [
+    "/lissan-ai",
+    "/lissan-ai/product",
+    "/lissan-ai/docs",
+    "/lissan-ai/pricing",
+    "/lissan-ai/playground",
+    "/lissan-ai/about",
+    "/lissan-ai/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "English/LTR",
+    "Zero deps"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/lissan-ai/home-desktop.webp",
+    "shot1": "/showcase/lissan-ai/shot-1-desktop.webp",
+    "shot2": "/showcase/lissan-ai/shot-2-desktop.webp",
+    "mobile": "/showcase/lissan-ai/home-mobile.webp"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "nazari",
+  "brand": "Nazari",
+  "industry": "هنرمند / عکاس",
+  "lang": "en",
+  "accent": "#8C8578",
+  "tagline": "Photographs of roads, water, and night crossings",
+  "story": "Fictional landscape photographer portfolio (English site): monochrome gallery with masonry series, lightbox with camera-data captions and a limited-prints edition table.",
+  "designDirection": "Gallery-quiet monochrome: Fraunces display, black/white with warm-gray hairlines; color lives only inside the photographs; subtle hover scale, reduced-motion safe.",
+  "features": [
+    "Masonry series with Lightbox",
+    "Keyboard navigation + captions",
+    "Prints edition table",
+    "Prints inquiry with reference code",
+    "Series index with years",
+    "Newsletter validation"
+  ],
+  "pages": [
+    "/nazari",
+    "/nazari/series",
+    "/nazari/series/salt-roads",
+    "/nazari/series/night-ferries",
+    "/nazari/about",
+    "/nazari/prints",
+    "/nazari/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "English/LTR",
+    "Fraunces + Inter"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/nazari/home-desktop.webp",
+    "shot1": "/showcase/nazari/shot-1-desktop.webp",
+    "shot2": "/showcase/nazari/shot-2-desktop.webp",
+    "mobile": "/showcase/nazari/home-mobile.webp"
+  }
+}

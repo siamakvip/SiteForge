@@ -1,0 +1,41 @@
+{
+  "id": "taskban",
+  "brand": "تسک‌بان",
+  "industry": "فناوری و SaaS",
+  "lang": "fa",
+  "accent": "#D9622B",
+  "tagline": "مدیریت کار تیمی به فارسی",
+  "story": "SaaS مدیریت کار با قیمت تومان و راه‌اندازی ۴ دقیقه‌ای؛ سایت محصول‌محور با ماک UI کاملاً CSS، toggle قیمت و ثبت‌نام سه‌قدمی.",
+  "designDirection": "product-led: ماک رابط کاربری ساخته‌شده با CSS خالص (لیست/کانبان/گزارش)، پالت شنی/پرسیمون و toggle ماهانه/سالانه.",
+  "features": [
+    "ماک UI تب‌دار در Hero",
+    "Toggle قیمت با محاسبهٔ صرفه‌جویی",
+    "جدول مقایسهٔ ۱۰ فیلد",
+    "ثبت‌نام ۳ قدمی با پیش‌نمایش workspace",
+    "FAQ آکاردئون",
+    "بدون تصویر — همه CSS"
+  ],
+  "pages": [
+    "/taskban",
+    "/taskban/features",
+    "/taskban/pricing",
+    "/taskban/rahnama",
+    "/taskban/sabtenam",
+    "/taskban/moshtarian",
+    "/taskban/blog",
+    "/taskban/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "CSS product mock",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/taskban/home-desktop.webp",
+    "shot1": "/showcase/taskban/shot-1-desktop.webp",
+    "shot2": "/showcase/taskban/shot-2-desktop.webp",
+    "mobile": "/showcase/taskban/home-mobile.webp"
+  }
+}

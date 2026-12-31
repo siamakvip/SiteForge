@@ -1,0 +1,41 @@
+{
+  "id": "arian-motors",
+  "brand": "گالری خودرو آریان",
+  "industry": "خودرو و نمایشگاه",
+  "lang": "fa",
+  "accent": "#D22B2B",
+  "tagline": "با گزارش ۱۸۰ چک‌پوینت",
+  "story": "گالری خودرو با برگهٔ تست برای هر خودرو؛ سایت spec-sheet با جدول فنی کامل، مقایسهٔ دو خودرو و ارزیابی تروید قانون‌مند.",
+  "designDirection": "spec-sheet تیرهٔ گرافیت: کارت‌های ردیفی موجودی، اعداد mono فنی، نقطه‌های وضعیت چک‌پوینت و accent قرمز مسابقه‌ای خیلی محدود.",
+  "features": [
+    "فیلتر چندبعدی موجودی + مرتب‌سازی",
+    "مقایسهٔ ۸ فیلدی دو خودرو",
+    "ارزیابی تروید deterministic",
+    "رزرو تست‌درایو با کد",
+    "گزارش ۱۲ چک‌پوینت",
+    "SVG خطی نمای خودرو"
+  ],
+  "pages": [
+    "/arian-motors",
+    "/arian-motors/inventory",
+    "/arian-motors/inventory/peugeot-208-gt",
+    "/arian-motors/inventory/kia-sportage",
+    "/arian-motors/khadamat",
+    "/arian-motors/trade",
+    "/arian-motors/about",
+    "/arian-motors/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Mono numerals",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/arian-motors/home-desktop.webp",
+    "shot1": "/showcase/arian-motors/shot-1-desktop.webp",
+    "shot2": "/showcase/arian-motors/shot-2-desktop.webp",
+    "mobile": "/showcase/arian-motors/home-mobile.webp"
+  }
+}

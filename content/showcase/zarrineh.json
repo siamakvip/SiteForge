@@ -1,0 +1,41 @@
+{
+  "id": "zarrineh",
+  "brand": "زرینه",
+  "industry": "جواهرات و ساعت",
+  "lang": "fa",
+  "accent": "#D9C08F",
+  "tagline": "کارگاه جواهرات سه‌نسلی",
+  "story": "جواهرفروشی بازار طلا با شناسنامهٔ ماتری برای هر قطعه؛ سایت تیرهٔ مخملی با کالکشن‌ها، فیلتر و فرم سفارش طراحی.",
+  "designDirection": "گالری مخمل مشکی با جداکننده‌های طلایی مویی، ماکروی Hero، hover-zoom ظریف روی کارت‌ها و جدول‌های شناسنامهٔ فنی.",
+  "features": [
+    "فیلتر کالکشن با شمارنده",
+    "شناسنامهٔ ماتری (وزن/عیار/نگین)",
+    "hover-zoom تصویر",
+    "فرم استعلام با کد",
+    "سفارش طراحی CAD با «درخواست‌های من»",
+    "تم تیره با کنتراست AA"
+  ],
+  "pages": [
+    "/zarrineh",
+    "/zarrineh/collections",
+    "/zarrineh/collections/marvasi-1404",
+    "/zarrineh/shop/products/ring-ava",
+    "/zarrineh/shop/products/gholabai-shab",
+    "/zarrineh/atelier",
+    "/zarrineh/services",
+    "/zarrineh/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Dark theme",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/zarrineh/home-desktop.webp",
+    "shot1": "/showcase/zarrineh/shot-1-desktop.webp",
+    "shot2": "/showcase/zarrineh/shot-2-desktop.webp",
+    "mobile": "/showcase/zarrineh/home-mobile.webp"
+  }
+}

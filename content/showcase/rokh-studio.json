@@ -1,0 +1,40 @@
+{
+  "id": "rokh-studio",
+  "brand": "استودیو رُخ",
+  "industry": "استودیو طراحی و برندینگ",
+  "lang": "fa",
+  "accent": "#2F5233",
+  "tagline": "ایندکس‌محور، بدون شعار",
+  "story": "استودیو برندینگ با روش ایندکس؛ سایت سوئیسی با جدول کارهای شماره‌دار، preview دنبال‌کنندهٔ نشانگر و ژورنال متنی.",
+  "designDirection": "ایندکس جدولی سوئیسی: گرید مرئی کم‌رنگ، جدول‌های شماره‌دار با mono، hover-preview تصویری و accent سبز صنوبر.",
+  "features": [
+    "جدول کارها با cursor-follow preview",
+    "Modal خلاصهٔ پروژه",
+    "فیلتر حوزه",
+    "فازهای خدمات با خروجی دقیق",
+    "ژورنال با مقالهٔ کامل",
+    "فرم پروژه با کد"
+  ],
+  "pages": [
+    "/rokh-studio",
+    "/rokh-studio/work",
+    "/rokh-studio/studio",
+    "/rokh-studio/services",
+    "/rokh-studio/journal",
+    "/rokh-studio/journal/yaddasht-07",
+    "/rokh-studio/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Swiss grid",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/rokh-studio/home-desktop.webp",
+    "shot1": "/showcase/rokh-studio/shot-1-desktop.webp",
+    "shot2": "/showcase/rokh-studio/shot-2-desktop.webp",
+    "mobile": "/showcase/rokh-studio/home-mobile.webp"
+  }
+}

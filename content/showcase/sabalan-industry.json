@@ -1,0 +1,41 @@
+{
+  "id": "sabalan-industry",
+  "brand": "صنعت‌گستر سبلان",
+  "industry": "شرکت صنعتی و تولیدی",
+  "lang": "fa",
+  "accent": "#E8A020",
+  "tagline": "ماشین‌آلات بسته‌بندی، ۲۶ سال",
+  "story": "سازندهٔ ماشین‌آلات صنعتی با کاتالوگ فنی؛ سایت تیرهٔ صنعتی با SVG ایزومتریک تعاملی خط تولید و استعلام فنی.",
+  "designDirection": "صنعتی ایزومتریک: جدول‌های فنی با mono، SVG hairline با ۵ hotspot قابل‌فوکوس، accent کهربایی ایمنی و گوشه‌های تیز.",
+  "features": [
+    "فیلتر ماشین‌آلات (دسته/صنعت/ظرفیت)",
+    "SVG ایزومتریک با hotspotهای کیبوردی",
+    "جدول ظرفیت قابل‌مرتب‌سازی",
+    "استعلام فنی با کد",
+    "خط زمانی ۲۶ ساله",
+    "برگهٔ فنی MBR-220 و NM-40"
+  ],
+  "pages": [
+    "/sabalan-industry",
+    "/sabalan-industry/products",
+    "/sabalan-industry/products/mashin-bastebandi-rotary",
+    "/sabalan-industry/products/nam-naghaleh-modular",
+    "/sabalan-industry/tavanmandi",
+    "/sabalan-industry/projects",
+    "/sabalan-industry/about",
+    "/sabalan-industry/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Interactive SVG",
+    "Dark industrial"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/sabalan-industry/home-desktop.webp",
+    "shot1": "/showcase/sabalan-industry/shot-1-desktop.webp",
+    "shot2": "/showcase/sabalan-industry/shot-2-desktop.webp",
+    "mobile": "/showcase/sabalan-industry/home-mobile.webp"
+  }
+}

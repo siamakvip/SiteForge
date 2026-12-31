@@ -1,0 +1,41 @@
+{
+  "id": "harakaat",
+  "brand": "استودیو حرکت",
+  "industry": "سلامت و تناسب اندام",
+  "lang": "fa",
+  "accent": "#C6F24E",
+  "tagline": "۴۵ دقیقه، بدون حاشیه",
+  "story": "استودیوی فیتنس با برنامهٔ هفتگی زنده؛ سایت تیرهٔ انرژیک با رزرو اسلات و ظرفیت واقعی نمایشی.",
+  "designDirection": "Grid انرژیک تیره: تیتر بزرگ با یک کلمهٔ لیمویی، جدول برنامه با ساعت‌های mono، کارت‌های افقی کلاس با نقطه‌های سطح.",
+  "features": [
+    "برنامهٔ هفتگی با تب روزها",
+    "رزرو اسلات با ظرفیت کم‌شونده",
+    "«تکمیل» برای اسلات پر",
+    "مقایسهٔ ۳ پلن",
+    "ساختار دقیقه‌به‌دقیقهٔ کلاس",
+    "فرم جلسهٔ آزمایشی"
+  ],
+  "pages": [
+    "/harakaat",
+    "/harakaat/classes",
+    "/harakaat/classes/strength-45",
+    "/harakaat/classes/mobility-flow",
+    "/harakaat/coaches",
+    "/harakaat/schedule",
+    "/harakaat/plans",
+    "/harakaat/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Dark theme",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/harakaat/home-desktop.webp",
+    "shot1": "/showcase/harakaat/shot-1-desktop.webp",
+    "shot2": "/showcase/harakaat/shot-2-desktop.webp",
+    "mobile": "/showcase/harakaat/home-mobile.webp"
+  }
+}

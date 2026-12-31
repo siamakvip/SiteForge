@@ -361,6 +361,72 @@ async function main() {
     await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
   }
 
+  // ---------- Showcase Factory (20 full showcase sites) ----------
+  // One template row per generated showcase site (see docs/showcase/). The
+  // intro pages live at /showcase/[slug] driven by content/showcase/<slug>.json;
+  // these rows make them visible in the public grid and usable as wizard
+  // starting points (kind:"template" + bizType + templatePages). Idempotent by
+  // slug like every other seed block.
+  const sfShowcases: Array<{
+    title: string;
+    slug: string;
+    description: string;
+    accent: string;
+    deep: string;
+    tags: string;
+    locale: "fa" | "en";
+    bizType: string;
+    templatePages: string;
+  }> = [
+    { title: "استودیو معماری نُه", slug: "noor-atelier", description: "آتلیهٔ معماری با ایندکس پروژه‌ها، روایت کامل دو بازسازی و فرم پروژهٔ پیگیری‌دار.", accent: "#8C4A2F", deep: "#211E19", tags: "معماری,ادیتوریال,RTL", locale: "fa", bizType: "other", templatePages: "home,projects,process,studio,contact" },
+    { title: "املاک هفت‌آسمان", slug: "haft-aseman", description: "املاک داده‌محور با فهرست فیلترشدنی، علاقه‌مندی و محاسبه‌گر اقساط با چارت SVG.", accent: "#A9853F", deep: "#10202C", tags: "املاک,داشبورد,فیلتر", locale: "fa", bizType: "other", templatePages: "home,listings,listing-detail,services,guide,about,contact" },
+    { title: "اقامتگاه بوتیک کاج‌ستان", slug: "kajestan", description: "هتل بوتیک جنگلی با رزرو کامل نمایشی، نرخ فصلی و گالری Lightbox.", accent: "#B4633A", deep: "#14231C", tags: "هتل,رزرو,گردشگری", locale: "fa", bizType: "hotel", templatePages: "home,rooms,room-detail,amenities,gallery,reserve,contact" },
+    { title: "رستوران مِهر و نمک", slug: "mehr-namak", description: "منوی خط‌چین با جست‌وجوی زنده، رزرو میز با اسلات و بج باز/بستهٔ شعب.", accent: "#C4452C", deep: "#191512", tags: "رستوران,منو,رزرو", locale: "fa", bizType: "restaurant", templatePages: "home,menu,dish-detail,reserve,branches,story,contact" },
+    { title: "آویژه", slug: "avijeh", description: "برند پوشاک با سبد خرید کامل، کد تخفیف و checkout سه‌مرحله‌ای نمایشی.", accent: "#6E1E2A", deep: "#101010", tags: "پوشاک,فروشگاه,سبد", locale: "fa", bizType: "other", templatePages: "home,shop,product-detail,cart,checkout,brand,contact" },
+    { title: "زرینه", slug: "zarrineh", description: "جواهرات تیرهٔ مخملی با شناسنامهٔ ماتری، فیلتر کالکشن و سفارش طراحی.", accent: "#D9C08F", deep: "#0B0A0D", tags: "جواهرات,تم تیره,لوکس", locale: "fa", bizType: "other", templatePages: "home,collections,product-detail,atelier,services,contact" },
+    { title: "گالری خودرو آریان", slug: "arian-motors", description: "نمایشگاه خودرو با برگهٔ تست فنی، مقایسهٔ دو خودرو و ارزیابی تروید.", accent: "#D22B2B", deep: "#101214", tags: "خودرو,فنی,مقایسه", locale: "fa", bizType: "other", templatePages: "home,inventory,car-detail,services,trade,about,contact" },
+    { title: "کلینیک تندرست", slug: "tandarost", description: "کلینیک با نوبت‌دهی سه‌قدمی، تعرفهٔ شفاف و FAQ جست‌وجودار.", accent: "#D96C4F", deep: "#0E2E30", tags: "کلینیک,نوبت‌دهی,سلامت", locale: "fa", bizType: "clinic", templatePages: "home,services,service-detail,doctors,appointment,faq,about,contact" },
+    { title: "استودیو حرکت", slug: "harakaat", description: "استودیو فیتنس تیره با برنامهٔ هفتگی، رزرو اسلات با ظرفیت و مقایسهٔ پلن.", accent: "#C6F24E", deep: "#0A0C0A", tags: "فیتنس,برنامه,رزرو", locale: "fa", bizType: "other", templatePages: "home,classes,class-detail,coaches,schedule,plans,contact" },
+    { title: "سرمایه‌نگار", slug: "sarmaye-negar", description: "مشاور مالی با ماشین‌حساب ترکیب SVG و گزارش‌های تحلیلی با دیسکلیمر.", accent: "#A98845", deep: "#102317", tags: "مالی,تحلیل,ماشین‌حساب", locale: "fa", bizType: "other", templatePages: "home,services,insights,article,calculator,team,about,contact" },
+    { title: "تسک‌بان", slug: "taskban", description: "SaaS مدیریت کار با ماک UI کاملاً CSS، toggle قیمت و ثبت‌نام ۳ قدمی.", accent: "#D9622B", deep: "#141210", tags: "SaaS,محصولی,قیمت", locale: "fa", bizType: "saas", templatePages: "home,features,pricing,docs,signup,customers,blog,contact" },
+    { title: "Lissan AI", slug: "lissan-ai", description: "English AI product with a canned-response playground, citations and pointer field.", accent: "#8FAE5B", deep: "#0D0D0C", tags: "AI,English,Terminal", locale: "en", bizType: "saas", templatePages: "home,product,docs,pricing,playground,about,contact" },
+    { title: "آژانس خلاقیت پَر", slug: "par-agency", description: "آژانس پوستری با hover-preview کارها، marquee و فرم برویف واقعی.", accent: "#E03616", deep: "#0F0F0F", tags: "آژانس,پوستر,کمپین", locale: "fa", bizType: "other", templatePages: "home,services,work,case-study,studio,brief,contact" },
+    { title: "استودیو رُخ", slug: "rokh-studio", description: "استودیو برندینگ سوئیسی با جدول کارها، cursor-follow preview و ژورنال.", accent: "#2F5233", deep: "#111110", tags: "برندینگ,سوئیسی,ایندکس", locale: "fa", bizType: "other", templatePages: "home,work,studio,services,journal,journal-detail,contact" },
+    { title: "آکادمی رَوَند", slug: "ravand-academy", description: "آکادمی آنلاین با سیلابس ۸ هفته‌ای، ثبت‌نام نمایشی و فیلتر دوره‌ها.", accent: "#B98A24", deep: "#123528", tags: "آموزش,دوره,سیلابس", locale: "fa", bizType: "education", templatePages: "home,courses,course-detail,instructors,method,faq,contact" },
+    { title: "دانشگاه آفاق", slug: "afaq-university", description: "دانشگاه نهادی با چک‌لیست پذیرش، تقویم و اخبار فیلترشدنی.", accent: "#9A7B4F", deep: "#0A282E", tags: "دانشگاه,پذیرش,نهادی", locale: "fa", bizType: "other", templatePages: "home,faculties,faculty-detail,admissions,research,news,campus,contact" },
+    { title: "صنعت‌گستر سبلان", slug: "sabalan-industry", description: "سایت صنعتی تیره با SVG ایزومتریک تعاملی، جدول ظرفیت و استعلام فنی.", accent: "#E8A020", deep: "#121518", tags: "صنعتی,فنی,ایزومتریک", locale: "fa", bizType: "other", templatePages: "home,products,product-detail,capabilities,projects,about,contact" },
+    { title: "مؤسسهٔ حقوقی راهِ داد", slug: "raahedad", description: "موسسهٔ حقوقی سنگین با آکاردئون حوزه‌ها، جدول وکلا و رزرو مشاوره.", accent: "#2C3A55", deep: "#171512", tags: "حقوقی,رسمی,مشاوره", locale: "fa", bizType: "other", templatePages: "home,practice-areas,practice-detail,lawyers,articles,article-detail,consultation" },
+    { title: "کنفرانس رَشته", slug: "reshteh-conf", description: "کنفرانس تیرهٔ پوستری با شمارش معکوس، برنامهٔ سه‌روزه و خرید تیکت.", accent: "#E23B3B", deep: "#0B0A0D", tags: "کنفرانس,برنامه,تیکت", locale: "fa", bizType: "other", templatePages: "home,schedule,session-detail,speakers,venue,tickets,contact" },
+    { title: "Nazari", slug: "nazari", description: "English photographer portfolio: monochrome masonry series, lightbox, prints table.", accent: "#8C8578", deep: "#0F0F0F", tags: "Photography,English,Gallery", locale: "en", bizType: "other", templatePages: "home,series,series-detail,about,prints,contact" },
+  ];
+  for (const s of sfShowcases) {
+    const row = {
+      title: s.title,
+      slug: s.slug,
+      description: s.description,
+      coverGradient: `linear-gradient(135deg,${s.deep},${s.accent})`,
+      tags: s.tags,
+      locale: s.locale,
+      featured: false,
+      kind: "template",
+      bizType: s.bizType,
+      templatePages: s.templatePages,
+      specJson: asJson(
+        generateSiteSpec({
+          siteName: s.title,
+          businessType: s.bizType,
+          description: s.description,
+          audience: "",
+          pages: s.templatePages.split(",").map((x) => x.trim()),
+          contentLocales: s.locale === "fa" ? ["fa"] : ["en"],
+          domainMode: "SUBDOMAIN",
+          theme: "dark",
+        }),
+      ),
+    };
+    await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
+  }
+
   // ---------- Industry templates (Phase 5 — roadmap: template/industry library) ----------
   // kind="template" entries power the wizard's "start from an industry template"
   // flow: clicking one prefills businessType/pages/locale and attaches the

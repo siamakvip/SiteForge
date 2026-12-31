@@ -1,0 +1,41 @@
+{
+  "id": "kajestan",
+  "brand": "اقامتگاه بوتیک کاج‌ستان",
+  "industry": "هتل و گردشگری لوکس",
+  "lang": "fa",
+  "accent": "#B4633A",
+  "tagline": "۱۲ اتاق در دل جنگل کاج",
+  "story": "اقامتگاه بوتیک جنگلی با رزرو واقعی نمایشی؛ سایت با عکس‌های بزرگ آرام و فرایند رزرو کامل (نرخ فصلی، کد رزرو، «رزروهای من»).",
+  "designDirection": "Lodge گرم: Hero تمام‌صفحه با کارت overlap، کارت‌های افقی اتاق، پالت کرم/جنگلی با accent مسی؛ تایپ Markazi آرام.",
+  "features": [
+    "رزرو کامل با محاسبهٔ شب و نرخ فصلی",
+    "«رزروهای من» با لغو",
+    "تب‌های رفاهیات",
+    "گالری دسته‌بندی‌شده با Lightbox",
+    "صفحهٔ اتاق با رزرو مستقیم",
+    "مسیر دسترسی از تهران/ساری"
+  ],
+  "pages": [
+    "/kajestan",
+    "/kajestan/rooms",
+    "/kajestan/rooms/otagh-atr",
+    "/kajestan/rooms/otagh-dorrahe-baran",
+    "/kajestan/amenities",
+    "/kajestan/gallery",
+    "/kajestan/reserve",
+    "/kajestan/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Intl fa-IR calendar",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/kajestan/home-desktop.webp",
+    "shot1": "/showcase/kajestan/shot-1-desktop.webp",
+    "shot2": "/showcase/kajestan/shot-2-desktop.webp",
+    "mobile": "/showcase/kajestan/home-mobile.webp"
+  }
+}

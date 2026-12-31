@@ -1,0 +1,41 @@
+{
+  "id": "ravand-academy",
+  "brand": "آکادمی رَوَند",
+  "industry": "آموزش و دوره‌های آنلاین",
+  "lang": "fa",
+  "accent": "#B98A24",
+  "tagline": "سیلابس شفاف، بازخورد واقعی",
+  "story": "آکادمی سه مسیر با سیلابس هفته‌به‌هفته؛ سایت آکادمیک با آکاردئون سیلابس، ثبت‌نام نمایشی و فیلتر دوره‌ها.",
+  "designDirection": "سیلابس آکادمیک: کارت‌های بلند دوره با نوار هفته‌ها، آکاردئون ۸ هفته‌ای و پالت کاغذ گرم/سبز عمیق با خردلی.",
+  "features": [
+    "فیلتر دوره‌ها (مسیر/سطح/وضعیت)",
+    "سیلابس ۸ هفته آکاردئونی",
+    "ثبت‌نام نمایشی با کد",
+    "«ثبت‌نام‌های من»",
+    "FAQ با جست‌وجو",
+    "پروفایل مدرس‌ها"
+  ],
+  "pages": [
+    "/ravand-academy",
+    "/ravand-academy/courses",
+    "/ravand-academy/courses/dade-bazargani",
+    "/ravand-academy/courses/mahsul-metrik",
+    "/ravand-academy/ostadanha",
+    "/ravand-academy/ravesh",
+    "/ravand-academy/faq",
+    "/ravand-academy/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Accordion syllabus",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/ravand-academy/home-desktop.webp",
+    "shot1": "/showcase/ravand-academy/shot-1-desktop.webp",
+    "shot2": "/showcase/ravand-academy/shot-2-desktop.webp",
+    "mobile": "/showcase/ravand-academy/home-mobile.webp"
+  }
+}

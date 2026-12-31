@@ -1,0 +1,41 @@
+{
+  "id": "avijeh",
+  "brand": "آویژه",
+  "industry": "مد و پوشاک",
+  "lang": "fa",
+  "accent": "#6E1E2A",
+  "tagline": "دوازده طرح در هر فصل",
+  "story": "برند پوشاک با تولید محدود و شفافیت قیمت؛ سایت با سبد خرید کامل نمایشی، کد تخفیف و checkout سه‌مرحله‌ای با کد سفارش.",
+  "designDirection": "Lookbook ادیتوریال: کمپین تمام‌عرض، تایپ درشت Estedad، گرید نامتقارن محصولات و سبد Drawer؛ accent خونی روی استخوانی.",
+  "features": [
+    "سبد خرید کامل با سایز/رنگ اجباری",
+    "Drawer سبد + صفحهٔ سبد",
+    "کد تخفیف AVIJEH10",
+    "Checkout ۳ مرحله‌ای با کد سفارش",
+    "فیلتر دسته/رنگ/قیمت",
+    "تفکیک هزینهٔ پارچه/دوخت"
+  ],
+  "pages": [
+    "/avijeh",
+    "/avijeh/shop",
+    "/avijeh/shop/palta-pashmi",
+    "/avijeh/shop/pirahan-katan",
+    "/avijeh/cart",
+    "/avijeh/checkout",
+    "/avijeh/brand",
+    "/avijeh/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Cart Context",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/avijeh/home-desktop.webp",
+    "shot1": "/showcase/avijeh/shot-1-desktop.webp",
+    "shot2": "/showcase/avijeh/shot-2-desktop.webp",
+    "mobile": "/showcase/avijeh/home-mobile.webp"
+  }
+}

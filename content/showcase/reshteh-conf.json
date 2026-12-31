@@ -1,0 +1,41 @@
+{
+  "id": "reshteh-conf",
+  "brand": "کنفرانس رَشته",
+  "industry": "رویداد و کنفرانس",
+  "lang": "fa",
+  "accent": "#E23B3B",
+  "tagline": "نسخهٔ چهارم — سخت‌افزار مصرفی",
+  "story": "کنفرانس فناوری با ۳۲ جلسه در ۳ سالن؛ سایت پوستری با شمارش معکوس، برنامهٔ سه‌روزه و خرید تیکت نمایشی.",
+  "designDirection": "پوستر کنفرانس تیره: تیتر درشت با قرمز صحنه، تایم‌لاین برنامه با ساعت‌های mono و قطرهای دیاگونال کنترل‌شده.",
+  "features": [
+    "شمارش معکوس تا روز کنفرانس",
+    "برنامهٔ ۳ روزه با تب و مودال جلسه",
+    "فیلتر سخنران‌ها",
+    "خرید تیکت ۳ ردیفه با کد",
+    "بورسیهٔ دانشجویی",
+    "نقشهٔ متنی محل"
+  ],
+  "pages": [
+    "/reshteh-conf",
+    "/reshteh-conf/schedule",
+    "/reshteh-conf/sessions/jalase-ai-sakhtafzar",
+    "/reshteh-conf/sessions/jalase-bord-sabz",
+    "/reshteh-conf/speakers",
+    "/reshteh-conf/mahal",
+    "/reshteh-conf/ticket",
+    "/reshteh-conf/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Countdown",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/reshteh-conf/home-desktop.webp",
+    "shot1": "/showcase/reshteh-conf/shot-1-desktop.webp",
+    "shot2": "/showcase/reshteh-conf/shot-2-desktop.webp",
+    "mobile": "/showcase/reshteh-conf/home-mobile.webp"
+  }
+}

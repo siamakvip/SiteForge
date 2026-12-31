@@ -1,0 +1,42 @@
+{
+  "id": "tandarost",
+  "brand": "کلینیک تندرست",
+  "industry": "خدمات پزشکی و کلینیک",
+  "lang": "fa",
+  "accent": "#D96C4F",
+  "tagline": "نوبت بدون صف، هزینهٔ شفاف",
+  "story": "کلینیک چندتخصصی با نوبت‌دهی سه‌قدمی واقعی نمایشی؛ سایت آرام با تعرفهٔ شفاف، پزشکان فیلترشدنی و FAQ جست‌وجودار.",
+  "designDirection": "کلینیک آرام: فقط Vazirmatn با سلسله‌مراتب وزنی، پالت teal عمیق/سفید با accent مرجانی، کارت نوبت در Hero.",
+  "features": [
+    "نوبت‌دهی ۳ قدمی با اسلات‌های پر",
+    "«نوبت‌های من» با لغو",
+    "FAQ با جست‌وجو",
+    "فیلتر پزشکان",
+    "جدول تعرفه و بیمه‌های قراردادی",
+    "تب تخصص‌ها"
+  ],
+  "pages": [
+    "/tandarost",
+    "/tandarost/services",
+    "/tandarost/services/checkup-salaneh",
+    "/tandarost/services/post-daramad",
+    "/tandarost/doctors",
+    "/tandarost/nobat",
+    "/tandarost/faq-tarife",
+    "/tandarost/about",
+    "/tandarost/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Intl fa-IR dates",
+    "localStorage Demo"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/tandarost/home-desktop.webp",
+    "shot1": "/showcase/tandarost/shot-1-desktop.webp",
+    "shot2": "/showcase/tandarost/shot-2-desktop.webp",
+    "mobile": "/showcase/tandarost/home-mobile.webp"
+  }
+}

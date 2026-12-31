@@ -1,0 +1,42 @@
+{
+  "id": "sarmaye-negar",
+  "brand": "سرمایه‌نگار",
+  "industry": "خدمات مالی و سرمایه‌گذاری",
+  "lang": "fa",
+  "accent": "#A98845",
+  "tagline": "مشاور دستمزدی، بدون فروش محصول",
+  "story": "مشاور سرمایه‌گذاری مستقل با گزارش «عدد و تفسیر»؛ سایت serif سنگین با ماشین‌حساب آرام و چارت‌های SVG دست‌ساز و دیسکلیمر صادقانه.",
+  "designDirection": "serif مالی: Markazi + اعداد mono، چارت خطی SVG آرام در Hero، ایندکس شماره‌دار گزارش‌ها، پالت کاغذی/سبز جنگلی با طلایی مات.",
+  "features": [
+    "ماشین‌حساب ترکیبی با جدول سال‌به‌سال",
+    "چارت SVG زنده",
+    "«چه می‌کنیم/چه نمی‌کنیم»",
+    "ایندکس گزارش‌ها با فیلتر",
+    "دیسکلیمر ریسک همه‌جا",
+    "کد اخلاق"
+  ],
+  "pages": [
+    "/sarmaye-negar",
+    "/sarmaye-negar/khadamat",
+    "/sarmaye-negar/didgahha",
+    "/sarmaye-negar/didgahha/tahlil-no-14",
+    "/sarmaye-negar/didgahha/tahlil-no-13",
+    "/sarmaye-negar/mohasebe",
+    "/sarmaye-negar/team",
+    "/sarmaye-negar/about",
+    "/sarmaye-negar/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "Hand-drawn SVG charts",
+    "Compounding engine"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/sarmaye-negar/home-desktop.webp",
+    "shot1": "/showcase/sarmaye-negar/shot-1-desktop.webp",
+    "shot2": "/showcase/sarmaye-negar/shot-2-desktop.webp",
+    "mobile": "/showcase/sarmaye-negar/home-mobile.webp"
+  }
+}

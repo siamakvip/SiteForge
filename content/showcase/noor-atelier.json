@@ -1,0 +1,40 @@
+{
+  "id": "noor-atelier",
+  "brand": "استودیو معماری نُه",
+  "industry": "معماری و طراحی داخلی",
+  "lang": "fa",
+  "accent": "#8C4A2F",
+  "tagline": "بازسازی خانه‌های قدیمی، با حوصله",
+  "story": "آتلیه‌ای پنج‌نفره در دروازهٔ دولت که بازسازی خانه‌های قدیمی و فضاهای کوچک را با ماکت مقوایی و جلسه‌های قهوه شروع می‌کند. سایت حول «ایندکس پروژه‌ها» ساخته شده است.",
+  "designDirection": "ادیتوریال نامتقارن با تیترهای بزرگ Markazi، خطوط مویی تمام‌عرض و شماره‌های درشت فارسی؛ پالت گچی/ذغالی با accent آجری؛ حرکت فقط در Revealهای ظریف.",
+  "features": [
+    "ایندکس پروژه‌ها با فیلتر دسته",
+    "روایت کامل دو پروژه با جدول مشخصات",
+    "گالری Lightbox با کیبورد",
+    "فرم پروژه با کد پیگیری",
+    "فرایند ۵ مرحله‌ای",
+    "Responsive کامل RTL"
+  ],
+  "pages": [
+    "/noor-atelier",
+    "/noor-atelier/projects",
+    "/noor-atelier/projects/khaneh-darvazeh",
+    "/noor-atelier/projects/cafeye-dahan",
+    "/noor-atelier/process",
+    "/noor-atelier/studio",
+    "/noor-atelier/contact"
+  ],
+  "tech": [
+    "Next.js 15",
+    "Static Export",
+    "RTL",
+    "Zero runtime deps"
+  ],
+  "demoUrl": "",
+  "shots": {
+    "home": "/showcase/noor-atelier/home-desktop.webp",
+    "shot1": "/showcase/noor-atelier/shot-1-desktop.webp",
+    "shot2": "/showcase/noor-atelier/shot-2-desktop.webp",
+    "mobile": "/showcase/noor-atelier/home-mobile.webp"
+  }
+}
