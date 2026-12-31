@@ -1,0 +1,7 @@
+[
+  {"out": "public/img/par/cover-narenj", "prompt": "Abstract flat graphic poster artwork, bold vermilion orange and cream shapes, hard-edged geometric composition inspired by mid-century Iranian poster design, subtle paper texture, no text, no gradients, flat design, high quality", "size": "1152x864"},
+  {"out": "public/img/par/cover-ketab", "prompt": "Artistic flat-lay of stacked hardcover books with cream, black and vermilion covers arranged diagonally on kraft paper background, studio light, no readable text on covers (blank spines), photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/par/campaign-billboard", "prompt": "Large blank cream-colored billboard on a Tehran city street at dusk, minimalist abstract vermilion shape on it (no text), buildings and plane trees around, warm street lights, no people close-up, no readable signs, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/par/studio-desk", "prompt": "Creative agency studio desk from above: printed posters, marker pens, coffee cup, paper proofs in cream black and vermilion palette, flat lay, no readable text, photorealistic editorial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/par/print-detail", "prompt": "Close-up of offset printing press sheets with bold cream and vermilion abstract shapes coming off the press, ink rollers blurred in background, no readable text, photorealistic, high quality", "size": "1152x864"}
+]

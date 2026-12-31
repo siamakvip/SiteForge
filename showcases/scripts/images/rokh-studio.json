@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/rokh/work-cover-1", "prompt": "Swiss-style brand identity flat lay: cream and black printed cards, letterheads and a small green accent booklet arranged on concrete surface, precise grid-like alignment, top-down studio photo, no readable text (blurred/greeked), photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/rokh/work-cover-2", "prompt": "Minimal grayscale product interface displayed on a laptop screen on a white desk, neutral UI with soft grey panels (no readable text), studio softbox light, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/rokh/work-cover-3", "prompt": "Bold typography-driven packaging design: cream paper bags and boxes with large abstract black letterform shapes (not readable), deep green accent tape, studio light, no readable words, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/rokh/studio-wall", "prompt": "Design studio cork pin-board wall with sketches, note cards, color swatches in cream black and forest green, straight pins, daylight, no readable text, photorealistic editorial photography, high quality", "size": "1344x768"}
+]

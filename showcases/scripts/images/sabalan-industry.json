@@ -1,0 +1,8 @@
+[
+  {"out": "public/img/sabalan/hero-line", "prompt": "Industrial packaging line inside a modern factory: conveyor with boxes, robotic arm, amber safety lights, steel and dark tones, cinematic industrial photography, no people close-up, no text, no logos, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/sabalan/mbr220", "prompt": "Stainless steel rotary filling and capping machine in a clean factory hall, painted steel guards, amber indicator lamp, control cabinet, no people, no text or logos, photorealistic industrial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/sabalan/nm40", "prompt": "Modular belt conveyor system line in a factory, aluminium profiles and grey belts, low angle, industrial lighting, no people, no text or logos, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/sabalan/workshop-weld", "prompt": "Welder working behind safety screen with bright sparks in a dark fabrication workshop, amber and steel tones, face not visible, no text, photorealistic industrial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/sabalan/factory-hall", "prompt": "Assembly hall of a machine factory: overhead crane rails, rows of part-finished machines, warm sodium lights mixed with daylight from high windows, no people close-up, no text, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/sabalan/pallets", "prompt": "Organized factory warehouse with stacked wooden pallets and boxed machine parts on steel racks, forklift blurred in distance, amber lighting, no people close-up, no text, photorealistic, high quality", "size": "1152x864"}
+]

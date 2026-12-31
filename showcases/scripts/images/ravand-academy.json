@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/ravand/course-data", "prompt": "Warm study desk scene: laptop with spreadsheet-like charts on screen (blurred, no readable text), notebook with hand-drawn graphs, cup of tea, warm paper and pine-green tones, no people, photorealistic editorial photography, high quality", "size": "1344x768"},
+  {"out": "public/img/ravand/course-product", "prompt": "Product planning board: whiteboard with sticky notes and simple diagrams (no readable words), green and mustard accents, warm daylight, no people, no readable text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/ravand/live-session", "prompt": "Online live class seen as a laptop screen from behind: grid of small video tiles (tiny, blurred, no identifiable faces), warm room ambience, no readable text on screen, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/ravand/mentor-desk", "prompt": "Mentor's desk with marked-up printed assignments, red and green pen marks, reading glasses, warm lamp light, paper textures, no readable words, photorealistic editorial photography, high quality", "size": "1152x864"}
+]
