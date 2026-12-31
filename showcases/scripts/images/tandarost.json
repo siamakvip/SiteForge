@@ -1,0 +1,6 @@
+[
+  {"out": "public/img/tandarost/hero-clinic", "prompt": "Calm modern medical clinic reception, warm white walls with deep teal accents, wooden reception desk, soft daylight, a few green plants, no people, no text, photorealistic interior photography, high quality", "size": "1344x768"},
+  {"out": "public/img/tandarost/lab", "prompt": "Clean bright medical laboratory bench with sample tubes in rack and modern analyzer, teal and white tones, soft light, no people, no readable text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/tandarost/doctor-fa", "prompt": "Female doctor in white coat seen from behind walking down a bright clinic corridor, teal accent wall, soft daylight, no identifiable face, no text, photorealistic editorial photography, high quality", "size": "1152x864"},
+  {"out": "public/img/tandarost/consult-room", "prompt": "Medical examination room with exam table, wooden cabinet, blood pressure monitor on desk, warm calm tones, window with soft light, no people, no readable text, photorealistic interior photography, high quality", "size": "1152x864"}
+]

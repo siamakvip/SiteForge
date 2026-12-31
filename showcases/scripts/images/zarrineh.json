@@ -1,0 +1,8 @@
+[
+  {"out": "public/img/zarrineh/hero-macro", "prompt": "Macro photograph of a gold ring with a small rose-cut diamond on black velvet, dramatic soft spotlight, deep shadows, luxury jewelry photography, no text, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/zarrineh/ring-ava", "prompt": "Minimal thin gold ring with tiny diamond on dark charcoal stone surface, macro jewelry photography, warm champagne highlights, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/zarrineh/gholabai", "prompt": "Delicate gold pendant necklace with small ruby, laid on black silk fabric, soft warm spotlight, macro jewelry photography, no text, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/zarrineh/collection", "prompt": "Curated flat lay of several gold jewelry pieces (rings, thin bangle, small earrings) on dark velvet with subtle warm reflections, top-down luxury photography, no text, photorealistic, high quality", "size": "1344x768"},
+  {"out": "public/img/zarrineh/cad-sketch", "prompt": "Jewelry designer workshop desk with computer screen showing a CAD ring design in warm tones, wax model of a ring beside it, calipers, dark moody workshop light, no readable text on screen, blurred interface, photorealistic, high quality", "size": "1152x864"},
+  {"out": "public/img/zarrineh/workshop", "prompt": "Jeweler hands with loupe examining a gold ring at a workbench, tiny tools and gold dust, warm focused lamp light, dark background, faces not visible, no text, photorealistic editorial photography, high quality", "size": "1152x864"}
+]
