@@ -55,7 +55,7 @@ python3 scripts/optimize.py public/shots/<id> --wide
 
 ## ۸. ثبت و انتشار
 
-- کاتالوگ + LEARNINGS به‌روز؛ commit + **push فوری به origin/main** (نه انتهای پروژه!).
+- کاتالوگ + LEARNINGS به‌روز؛ commit + **push فوری به origin/main** (نه انتهای پروژه!). سپس **برنچ dev را هم به‌روز کن** — سرور لایو burya.ir از dev دیپلوی می‌شود: `git push origin origin/main:refs/heads/dev` (فقط اگر dev ancestor باشد؛ وگرنه merge کن).
 
 ## ۹. حلقهٔ هفتگی
 
