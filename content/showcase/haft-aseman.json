@@ -37,5 +37,27 @@
     "shot1": "/showcase/haft-aseman/shot-1-desktop.webp",
     "shot2": "/showcase/haft-aseman/shot-2-desktop.webp",
     "mobile": "/showcase/haft-aseman/home-mobile.webp"
+  },
+  "brandEn": "Haft Aseman Realty",
+  "translations": {
+    "en": {
+      "industry": "Real Estate",
+      "tagline": "We put the price on the table",
+      "story": "A family real-estate group with 14 years in north Tehran; a data-driven site with a live listings index, market indicator and installment calculator.",
+      "designDirection": "Data-dashboard: sticky filter bar, listing cards with spec chips, brass numerals over smoky navy; Persian digits and tables everywhere.",
+      "features": [
+        "Listings with district/price/rooms filter + sorting",
+        "Favorites with persistence and a nav badge",
+        "Installment calculator with hand-drawn SVG chart",
+        "Viewing request form with tracking code",
+        "Buyer's guide page",
+        "Two offices with opening hours"
+      ],
+      "tags": [
+        "Real estate",
+        "Dashboard",
+        "Filters"
+      ]
+    }
   }
 }

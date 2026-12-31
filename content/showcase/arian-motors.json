@@ -37,5 +37,27 @@
     "shot1": "/showcase/arian-motors/shot-1-desktop.webp",
     "shot2": "/showcase/arian-motors/shot-2-desktop.webp",
     "mobile": "/showcase/arian-motors/home-mobile.webp"
+  },
+  "brandEn": "Arian Motors",
+  "translations": {
+    "en": {
+      "industry": "Automotive & Showroom",
+      "tagline": "With a 180-checkpoint report",
+      "story": "A car gallery with a test sheet for every car; a spec-sheet site with a full technical table, two-car comparison and a deterministic trade-in evaluation.",
+      "designDirection": "Dark graphite spec-sheet: row-style inventory cards, technical mono numerals, checkpoint status dots and a very limited racing-red accent.",
+      "features": [
+        "Multi-facet inventory filter + sorting",
+        "8-field two-car comparison",
+        "Deterministic trade-in evaluation",
+        "Test-drive reservation with a code",
+        "12-checkpoint report",
+        "Line-art SVG car view"
+      ],
+      "tags": [
+        "Automotive",
+        "Technical",
+        "Comparison"
+      ]
+    }
   }
 }

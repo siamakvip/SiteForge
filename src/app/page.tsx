@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/footer";
 import { HeroStage } from "@/components/landing/hero-stage";
 import { FilmPlayer } from "@/components/landing/film-player";
 import { PubPlans } from "@/components/pub-plans";
+import { getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
 
 export default async function LandingPage() {
   const { t, locale } = await getT();
@@ -19,6 +20,15 @@ export default async function LandingPage() {
     db.showcase.findMany({ orderBy: [{ featured: "desc" }, { createdAt: "desc" }], take: 3 }),
     db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } }),
   ]);
+
+  // Bilingual teaser titles: Showcase Factory rows show their localized brand
+  // (intro JSON), community rows keep the DB title.
+  const detailBySlug = new Map(getAllShowcaseDetails().map((d) => [d.id, d]));
+  const showcaseCards = showcases.map((s) => {
+    const base = detailBySlug.get(s.slug);
+    const title = base ? localizeShowcaseDetail(base, locale).brand : s.title;
+    return { ...s, title };
+  });
 
   const steps = [
     { t: t("how.s1t"), d: t("how.s1p") },
@@ -129,7 +139,7 @@ export default async function LandingPage() {
                 <p>{t("show.p")}</p>
               </div>
               <div className="shows">
-                {showcases.map((s) => (
+                {showcaseCards.map((s) => (
                   <Link className="show" href="/showcase" key={s.id}>
                     <div className="th" aria-hidden="true">
                       <div className="bar">

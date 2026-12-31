@@ -37,5 +37,27 @@
     "shot1": "/showcase/mehr-namak/shot-1-desktop.webp",
     "shot2": "/showcase/mehr-namak/shot-2-desktop.webp",
     "mobile": "/showcase/mehr-namak/home-mobile.webp"
+  },
+  "brandEn": "Mehr o Namak",
+  "translations": {
+    "en": {
+      "industry": "Restaurant & Cafe",
+      "tagline": "Eighteen dishes from grandma's notebook",
+      "story": "A traditional-modern restaurant with a short menu; a menu-first site with live search, realistic table-booking slots and open/closed badges for branches.",
+      "designDirection": "Menu-first with old-fashioned dotted leaders between name and price, chunky Lalezar headlines and a floury/tomato palette; the Saturday dish gets a colored strip.",
+      "features": [
+        "Four-part menu with live search",
+        "Signature dish detail",
+        "Table reservation with full/free slots",
+        "My reservations",
+        "Branches tab with live open/closed badges",
+        "A three-generation story"
+      ],
+      "tags": [
+        "Restaurant",
+        "Menu",
+        "Booking"
+      ]
+    }
   }
 }

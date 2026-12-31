@@ -37,5 +37,27 @@
     "shot1": "/showcase/kajestan/shot-1-desktop.webp",
     "shot2": "/showcase/kajestan/shot-2-desktop.webp",
     "mobile": "/showcase/kajestan/home-mobile.webp"
+  },
+  "brandEn": "Kajestan Boutique Lodge",
+  "translations": {
+    "en": {
+      "industry": "Boutique Hotel & Tourism",
+      "tagline": "Twelve rooms in a pine forest",
+      "story": "A forest boutique lodge with a realistic demo booking flow; large calm photographs and a complete reservation process (seasonal rates, booking code, my reservations).",
+      "designDirection": "Warm lodge: full-page hero with an overlap card, horizontal room cards, cream/forest palette with a copper accent; calm Markazi type.",
+      "features": [
+        "Full booking with nights and seasonal rates",
+        "My reservations with cancellation",
+        "Amenities tabs",
+        "Categorized gallery with lightbox",
+        "Room pages with direct booking",
+        "Directions from Tehran/Sari"
+      ],
+      "tags": [
+        "Hotel",
+        "Booking",
+        "Tourism"
+      ]
+    }
   }
 }

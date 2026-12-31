@@ -37,5 +37,27 @@
     "shot1": "/showcase/harakaat/shot-1-desktop.webp",
     "shot2": "/showcase/harakaat/shot-2-desktop.webp",
     "mobile": "/showcase/harakaat/home-mobile.webp"
+  },
+  "brandEn": "Harakaat Studio",
+  "translations": {
+    "en": {
+      "industry": "Health & Fitness",
+      "tagline": "45 minutes, no noise",
+      "story": "A fitness studio with a live weekly schedule; a dark energetic site with slot booking and realistic capacity.",
+      "designDirection": "Dark energetic grid: huge headline with one lime word, schedule table with mono hours, horizontal class cards with level dots.",
+      "features": [
+        "Weekly schedule with day tabs",
+        "Slot booking with decreasing capacity",
+        "Full markers for taken slots",
+        "Comparison of three plans",
+        "Minute-by-minute class structure",
+        "Trial session form"
+      ],
+      "tags": [
+        "Fitness",
+        "Schedule",
+        "Booking"
+      ]
+    }
   }
 }

@@ -1,7 +1,7 @@
 {
   "id": "nazari",
   "brand": "Nazari",
-  "industry": "هنرمند / عکاس",
+  "industry": "Artist / Photographer",
   "lang": "en",
   "accent": "#8C8578",
   "tagline": "Photographs of roads, water, and night crossings",
@@ -36,5 +36,27 @@
     "shot1": "/showcase/nazari/shot-1-desktop.webp",
     "shot2": "/showcase/nazari/shot-2-desktop.webp",
     "mobile": "/showcase/nazari/home-mobile.webp"
+  },
+  "brandEn": "Nazari",
+  "translations": {
+    "fa": {
+      "industry": "هنرمند / عکاس",
+      "tagline": "عکس‌های جاده، آب و گذرهای شبانه",
+      "story": "پورتفولیوی عکاس منظرهٔ خیالی (سایت انگلیسی): گالری تک‌رنگ با سری‌های ماسونری، لایت‌باکس با کپشن دادهٔ دوربین و جدول ادیشن چاپ محدود.",
+      "designDirection": "تک‌رنگ آرام گالری: نمایش Fraunces، سیاه/سفید با خطوط مویی خاکستری گرم؛ رنگ فقط داخل عکس‌ها؛ اسکیل ظریف hover و پشتیبانی reduced-motion.",
+      "features": [
+        "سری‌های ماسونری با لایت‌باکس",
+        "ناوبری کیبورد + کپشن",
+        "جدول ادیشن چاپ",
+        "استعلام چاپ با کد مرجع",
+        "ایندکس سری‌ها با سال‌ها",
+        "اعتبارسنجی خبرنامه"
+      ],
+      "tags": [
+        "عکاسی",
+        "انگلیسی",
+        "گالری"
+      ]
+    }
   }
 }

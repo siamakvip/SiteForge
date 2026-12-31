@@ -37,5 +37,27 @@
     "shot1": "/showcase/raahedad/shot-1-desktop.webp",
     "shot2": "/showcase/raahedad/shot-2-desktop.webp",
     "mobile": "/showcase/raahedad/home-mobile.webp"
+  },
+  "brandEn": "Raah-e Dad Law Institute",
+  "translations": {
+    "en": {
+      "industry": "Legal Services & Advisory",
+      "tagline": "Outcomes are not guaranteed; the process is",
+      "story": "A law institute with two specialty areas; a heavy formal site with a practice-area accordion, sortable lawyer table and consultation booking.",
+      "designDirection": "Heavy legal: quote blocks of statute articles, formal lawyer tables with fictional license numbers, parchment with matte lapis.",
+      "features": [
+        "Six-area accordion with a sample case",
+        "Property/commercial specialty pages",
+        "Lawyer table sortable by experience",
+        "Article filter",
+        "Consultation booking with a code",
+        "Healthy-contract checklist"
+      ],
+      "tags": [
+        "Legal",
+        "Formal",
+        "Advisory"
+      ]
+    }
   }
 }

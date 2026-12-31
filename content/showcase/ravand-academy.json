@@ -37,5 +37,27 @@
     "shot1": "/showcase/ravand-academy/shot-1-desktop.webp",
     "shot2": "/showcase/ravand-academy/shot-2-desktop.webp",
     "mobile": "/showcase/ravand-academy/home-mobile.webp"
+  },
+  "brandEn": "Ravand Academy",
+  "translations": {
+    "en": {
+      "industry": "Education & Online Courses",
+      "tagline": "Transparent syllabus, real feedback",
+      "story": "An academy with three tracks and week-by-week syllabi; an academic site with an accordion syllabus, demo enrollment and course filters.",
+      "designDirection": "Academic syllabus: tall course cards with a weeks bar, an 8-week accordion and a warm-paper/deep-green palette with mustard.",
+      "features": [
+        "Course filter (track/level/status)",
+        "8-week accordion syllabus",
+        "Demo enrollment with a code",
+        "My enrollments",
+        "Searchable FAQ",
+        "Instructor profiles"
+      ],
+      "tags": [
+        "Education",
+        "Courses",
+        "Syllabus"
+      ]
+    }
   }
 }

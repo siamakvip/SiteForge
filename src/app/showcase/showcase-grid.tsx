@@ -16,6 +16,17 @@ export type ShowcaseItem = {
   featured: boolean;
 };
 
+/** Locale-resolved card copy for showcase sites that have an intro JSON
+ * (Showcase Factory rows). Community rows keep their DB title/description. */
+export type ShowcaseCardMeta = {
+  title: string;
+  description: string;
+  /** Localized tag list for the chips and the tag filter. */
+  tags: string[];
+  /** Site language for the FA/EN chip. */
+  lang: "fa" | "en";
+};
+
 /** Light-area showcase grid (approved brand language: white cards on cream).
  * Cards with a Showcase Factory detail page (slug in `covers`) link to
  * /showcase/[slug] and show the real browser screenshot as cover. */
@@ -23,10 +34,12 @@ export function ShowcaseGrid({
   items,
   locale,
   covers,
+  meta,
 }: {
   items: ShowcaseItem[];
   locale: string;
   covers: Map<string, string>;
+  meta: Map<string, ShowcaseCardMeta>;
 }) {
   const t = makeT(locale);
   const [tag, setTag] = useState<string | null>(null);
@@ -34,17 +47,29 @@ export function ShowcaseGrid({
   const allTags = useMemo(() => {
     const set = new Set<string>();
     for (const it of items) {
-      it.tags.split(",").forEach((x) => {
-        const v = x.trim();
-        if (v) set.add(v);
-      });
+      const m = meta.get(it.slug);
+      if (m) {
+        m.tags.forEach((v) => v && set.add(v));
+      } else {
+        it.tags.split(",").forEach((x) => {
+          const v = x.trim();
+          if (v) set.add(v);
+        });
+      }
     }
     return Array.from(set).sort();
-  }, [items]);
+  }, [items, meta]);
 
-  const filtered = tag
-    ? items.filter((it) => it.tags.split(",").map((x) => x.trim()).includes(tag))
-    : items;
+  const tagsOf = (it: ShowcaseItem): string[] => {
+    const m = meta.get(it.slug);
+    if (m) return m.tags.filter(Boolean);
+    return it.tags
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  };
+
+  const filtered = tag ? items.filter((it) => tagsOf(it).includes(tag)) : items;
 
   if (items.length === 0) {
     return <p className="py-16 text-center text-sm text-muted">{t("show.empty")}</p>;
@@ -81,6 +106,9 @@ export function ShowcaseGrid({
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((it) => {
           const cover = covers.get(it.slug);
+          const m = meta.get(it.slug);
+          const title = m?.title ?? it.title;
+          const description = m?.description ?? it.description;
           const detailHref = `/showcase/${it.slug}`;
           const card = (
             <>
@@ -109,16 +137,24 @@ export function ShowcaseGrid({
                 </div>
               )}
               <div className="p-5">
-                <h3 className="text-base font-bold text-ink">{it.title}</h3>
-                <p className="mt-1.5 line-clamp-2 text-sm text-muted">{it.description}</p>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-bold text-ink">{title}</h3>
+                  {m ? (
+                    <span
+                      className="mt-0.5 shrink-0 rounded-full border border-rule bg-soft px-2 py-0.5 text-[10px] font-medium text-muted"
+                      title={m.lang === "en" ? t("show.detail.langEn") : t("show.detail.langFa")}
+                    >
+                      {m.lang.toUpperCase()}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-sm text-muted">{description}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  {it.tags.split(",").map((x) =>
-                    x.trim() ? (
-                      <span key={x} className="rounded-full border border-rule bg-soft px-2 py-0.5 text-[11px] text-muted">
-                        {x.trim()}
-                      </span>
-                    ) : null
-                  )}
+                  {tagsOf(it).map((x) => (
+                    <span key={x} className="rounded-full border border-rule bg-soft px-2 py-0.5 text-[11px] text-muted">
+                      {x}
+                    </span>
+                  ))}
                 </div>
                 {cover ? (
                   <span className="mt-4 flex h-10 w-full items-center justify-center rounded-full border border-ink/30 bg-paper text-sm font-medium text-ink transition-colors group-hover:border-ink">

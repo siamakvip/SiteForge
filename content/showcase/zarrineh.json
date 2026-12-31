@@ -37,5 +37,27 @@
     "shot1": "/showcase/zarrineh/shot-1-desktop.webp",
     "shot2": "/showcase/zarrineh/shot-2-desktop.webp",
     "mobile": "/showcase/zarrineh/home-mobile.webp"
+  },
+  "brandEn": "Zarrineh",
+  "translations": {
+    "en": {
+      "industry": "Jewelry & Watches",
+      "tagline": "A three-generation jewelry workshop",
+      "story": "A gold-market jeweler with a certified dossier for every piece; a dark velvet site with collections, filters and a custom-design order form.",
+      "designDirection": "Black-velvet gallery with hairline gold dividers, hero macro shots, subtle hover zoom on cards and technical dossier tables.",
+      "features": [
+        "Collection filter with counter",
+        "Certified dossier (weight/karat/stones)",
+        "Image hover zoom",
+        "Inquiry form with a code",
+        "CAD design orders with my requests",
+        "Dark theme with AA contrast"
+      ],
+      "tags": [
+        "Jewelry",
+        "Dark theme",
+        "Luxury"
+      ]
+    }
   }
 }

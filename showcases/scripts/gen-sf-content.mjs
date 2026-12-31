@@ -201,9 +201,21 @@ for (const s of SITES) {
   if (!m) throw new Error("missing meta for " + s.id);
   const shotsDir = path.join(SF, "public", "showcase", s.id);
   const hasShots = existsSync(shotsDir) && existsSync(path.join(shotsDir, "home-desktop.webp"));
+  // Preserve the bilingual layer (brandEn + translations.{fa,en}) added after
+  // the first generation — these live only in the JSON files, not in META.
+  const prevPath = path.join(OUT, s.id + ".json");
+  let bi = { brandEn: "", translations: {} };
+  if (existsSync(prevPath)) {
+    try {
+      const prev = JSON.parse(readFileSync(prevPath, "utf8"));
+      bi.brandEn = typeof prev.brandEn === "string" ? prev.brandEn : "";
+      if (prev.translations && typeof prev.translations === "object") bi.translations = prev.translations;
+    } catch { /* stale JSON — regenerate without it */ }
+  }
   const json = {
     id: s.id,
     brand: s.brand,
+    ...(bi.brandEn ? { brandEn: bi.brandEn } : {}),
     industry: s.industry,
     lang: s.lang,
     accent: s.accent,
@@ -213,6 +225,7 @@ for (const s of SITES) {
     features: m.features,
     pages: s.pages,
     tech: m.tech,
+    ...(Object.keys(bi.translations).length ? { translations: bi.translations } : {}),
     demoUrl: "",
     shots: hasShots
       ? {

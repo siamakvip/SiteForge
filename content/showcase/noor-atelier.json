@@ -36,5 +36,27 @@
     "shot1": "/showcase/noor-atelier/shot-1-desktop.webp",
     "shot2": "/showcase/noor-atelier/shot-2-desktop.webp",
     "mobile": "/showcase/noor-atelier/home-mobile.webp"
+  },
+  "brandEn": "Noor Atelier",
+  "translations": {
+    "en": {
+      "industry": "Architecture & Interior Design",
+      "tagline": "Old houses, restored patiently",
+      "story": "A five-person atelier near Darvazeh Dowlat that starts the renovation of old houses and small spaces with cardboard models and coffee sessions. The site is built around a project index.",
+      "designDirection": "Asymmetric editorial with large Markazi headlines, full-width hairlines and big Persian numerals; plaster/charcoal palette with a brick accent; motion limited to subtle reveals.",
+      "features": [
+        "Project index with category filter",
+        "Full narrative of two projects with a spec table",
+        "Lightbox gallery with keyboard support",
+        "Project brief form with tracking code",
+        "Five-step process",
+        "Fully responsive RTL"
+      ],
+      "tags": [
+        "Architecture",
+        "Editorial",
+        "RTL"
+      ]
+    }
   }
 }

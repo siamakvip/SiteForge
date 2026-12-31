@@ -37,5 +37,27 @@
     "shot1": "/showcase/reshteh-conf/shot-1-desktop.webp",
     "shot2": "/showcase/reshteh-conf/shot-2-desktop.webp",
     "mobile": "/showcase/reshteh-conf/home-mobile.webp"
+  },
+  "brandEn": "Reshteh Conference",
+  "translations": {
+    "en": {
+      "industry": "Event & Conference",
+      "tagline": "Fourth edition - consumer hardware",
+      "story": "A tech conference with 32 sessions in 3 halls; a poster site with a countdown, three-day schedule and demo ticket purchase.",
+      "designDirection": "Dark conference poster: chunky headline with stage red, timeline with mono hours and controlled diagonal cuts.",
+      "features": [
+        "Countdown to conference day",
+        "3-day schedule with tabs and session modal",
+        "Speaker filter",
+        "3-tier ticket purchase with a code",
+        "Student scholarship",
+        "Text map of the venue"
+      ],
+      "tags": [
+        "Conference",
+        "Schedule",
+        "Tickets"
+      ]
+    }
   }
 }

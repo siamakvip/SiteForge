@@ -4,15 +4,16 @@ import { notFound } from "next/navigation";
 import { Check, ArrowRight, ExternalLink, LayoutTemplate } from "lucide-react";
 import { getT } from "@/i18n";
 import { PubShell } from "@/components/pub-shell";
-import { getShowcaseDetail, getAllShowcaseDetails } from "@/lib/showcase-content";
+import { getShowcaseDetail, getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
 
 type Params = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
-  const detail = getShowcaseDetail(slug);
-  if (!detail) return { title: "Showcase" };
-  const { t } = await getT();
+  const base = getShowcaseDetail(slug);
+  if (!base) return { title: "Showcase" };
+  const { t, locale } = await getT();
+  const detail = localizeShowcaseDetail(base, locale);
   return {
     title: `${detail.brand} — ${t("show.detail.detailFor")}`,
     description: `${detail.tagline} — ${detail.story}`.slice(0, 180),
@@ -26,10 +27,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function ShowcaseDetailPage({ params }: Params) {
   const { slug } = await params;
-  const detail = getShowcaseDetail(slug);
-  if (!detail) notFound();
+  const base = getShowcaseDetail(slug);
+  if (!base) notFound();
 
-  const { t } = await getT();
+  const { t, locale } = await getT();
+  const detail = localizeShowcaseDetail(base, locale);
   const others = getAllShowcaseDetails().filter((d) => d.id !== detail.id).slice(0, 4);
   const buildHref = "/register";
 

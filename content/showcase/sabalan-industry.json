@@ -37,5 +37,27 @@
     "shot1": "/showcase/sabalan-industry/shot-1-desktop.webp",
     "shot2": "/showcase/sabalan-industry/shot-2-desktop.webp",
     "mobile": "/showcase/sabalan-industry/home-mobile.webp"
+  },
+  "brandEn": "Sabalan Industry",
+  "translations": {
+    "en": {
+      "industry": "Industrial & Manufacturing",
+      "tagline": "Packaging machinery, 26 years",
+      "story": "An industrial machinery maker with a technical catalog; a dark industrial site with an interactive isometric SVG production line and technical inquiries.",
+      "designDirection": "Industrial isometric: technical tables with mono type, hairline SVG with 5 keyboard-focusable hotspots, safety-amber accent and sharp corners.",
+      "features": [
+        "Machinery filter (category/industry/capacity)",
+        "Isometric SVG with keyboard hotspots",
+        "Sortable capacity table",
+        "Technical inquiry with a code",
+        "26-year timeline",
+        "MBR-220 and NM-40 spec sheets"
+      ],
+      "tags": [
+        "Industrial",
+        "Technical",
+        "Isometric"
+      ]
+    }
   }
 }

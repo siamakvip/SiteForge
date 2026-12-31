@@ -37,5 +37,27 @@
     "shot1": "/showcase/avijeh/shot-1-desktop.webp",
     "shot2": "/showcase/avijeh/shot-2-desktop.webp",
     "mobile": "/showcase/avijeh/home-mobile.webp"
+  },
+  "brandEn": "Avijeh",
+  "translations": {
+    "en": {
+      "industry": "Fashion & Apparel",
+      "tagline": "Twelve designs per season",
+      "story": "An apparel brand with limited runs and transparent pricing; a full demo cart, discount code and a three-step checkout with an order code.",
+      "designDirection": "Editorial lookbook: full-bleed campaign, chunky Estedad type, asymmetric product grid and a cart drawer; a blood accent over bone.",
+      "features": [
+        "Full cart with required size/color",
+        "Cart drawer + cart page",
+        "AVIJEH10 discount code",
+        "Three-step checkout with order code",
+        "Category/color/price filter",
+        "Fabric vs. sewing cost breakdown"
+      ],
+      "tags": [
+        "Fashion",
+        "Shop",
+        "Cart"
+      ]
+    }
   }
 }

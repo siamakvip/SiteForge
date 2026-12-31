@@ -15,6 +15,8 @@ import path from "path";
 export type ShowcaseDetail = {
   id: string;
   brand: string;
+  /** Latin brand name shown in the EN locale (Persian brands otherwise). */
+  brandEn: string;
   industry: string;
   lang: "fa" | "en";
   accent: string;
@@ -24,6 +26,8 @@ export type ShowcaseDetail = {
   features: string[];
   pages: string[];
   tech: string[];
+  /** Opposite-locale intro copy (en sites carry fa, fa sites carry en). */
+  translations: { fa?: ShowcaseTranslation; en?: ShowcaseTranslation };
   /** Public demo URL once the static export is deployed; empty until then. */
   demoUrl: string;
   shots: {
@@ -34,7 +38,76 @@ export type ShowcaseDetail = {
   } | null;
 };
 
+/** Localizable intro copy of a showcase site. */
+export type ShowcaseTranslation = {
+  industry: string;
+  tagline: string;
+  story: string;
+  designDirection: string;
+  features: string[];
+  /** Localized tag chips for the grid card and its filter. */
+  tags?: string[];
+};
+
+/** Detail fields resolved for the current locale (native copy as fallback). */
+export type LocalizedShowcaseDetail = ShowcaseDetail & {
+  /** Whether the copy shown is the site's own language (true) or a translation (false). */
+  nativeCopy: boolean;
+};
+
+/** Resolve intro copy per locale: native fields when locale === site lang,
+ * otherwise the opposite-locale translation block; fall back to native copy
+ * when a translation block is missing (older JSON). */
+export function localizeShowcaseDetail(
+  d: ShowcaseDetail,
+  locale: string
+): LocalizedShowcaseDetail {
+  const wantsEn = locale === "en";
+  const nativeIsEn = d.lang === "en";
+  if (wantsEn === nativeIsEn) return { ...d, nativeCopy: true };
+  const tr = wantsEn ? d.translations.en : d.translations.fa;
+  if (!tr) return { ...d, nativeCopy: true };
+  return {
+    ...d,
+    brand: wantsEn && d.brandEn ? d.brandEn : d.brand,
+    industry: tr.industry || d.industry,
+    tagline: tr.tagline || d.tagline,
+    story: tr.story || d.story,
+    designDirection: tr.designDirection || d.designDirection,
+    features: tr.features?.length ? tr.features : d.features,
+    nativeCopy: false,
+  };
+}
+
+/** Localized tags for a detail: translation block tags when present, else native DB tags. */
+export function localizedTags(
+  d: ShowcaseDetail,
+  locale: string,
+  fallback: string
+): string[] {
+  const wantsEn = locale === "en";
+  const nativeIsEn = d.lang === "en";
+  const tr = wantsEn === nativeIsEn ? undefined : wantsEn ? d.translations.en : d.translations.fa;
+  if (tr?.tags?.length) return tr.tags;
+  return fallback
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
 const CONTENT_DIR = path.join(process.cwd(), "content", "showcase");
+
+function isTranslation(v: unknown): v is ShowcaseTranslation {
+  if (!v || typeof v !== "object") return false;
+  const t = v as Partial<ShowcaseTranslation>;
+  return typeof t.tagline === "string" && typeof t.story === "string";
+}
+
+function parseTags(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const tags = v.filter((x): x is string => typeof x === "string" && x.trim() !== "");
+  return tags.length ? tags : undefined;
+}
 
 function parseDetail(raw: string): ShowcaseDetail | null {
   try {
@@ -43,6 +116,7 @@ function parseDetail(raw: string): ShowcaseDetail | null {
     return {
       id: j.id,
       brand: j.brand,
+      brandEn: typeof j.brandEn === "string" ? j.brandEn : "",
       industry: j.industry,
       lang: j.lang === "en" ? "en" : "fa",
       accent: typeof j.accent === "string" ? j.accent : "#666666",
@@ -52,6 +126,17 @@ function parseDetail(raw: string): ShowcaseDetail | null {
       features: Array.isArray(j.features) ? j.features.filter((f) => typeof f === "string") : [],
       pages: Array.isArray(j.pages) ? j.pages.filter((p) => typeof p === "string") : [],
       tech: Array.isArray(j.tech) ? j.tech.filter((t) => typeof t === "string") : [],
+      translations:
+        j.translations && typeof j.translations === "object"
+          ? {
+              fa: isTranslation(j.translations.fa)
+                ? { ...j.translations.fa, tags: parseTags(j.translations.fa.tags) }
+                : undefined,
+              en: isTranslation(j.translations.en)
+                ? { ...j.translations.en, tags: parseTags(j.translations.en.tags) }
+                : undefined,
+            }
+          : {},
       demoUrl: typeof j.demoUrl === "string" ? j.demoUrl : "",
       shots:
         j.shots && typeof j.shots.home === "string"

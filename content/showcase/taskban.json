@@ -37,5 +37,27 @@
     "shot1": "/showcase/taskban/shot-1-desktop.webp",
     "shot2": "/showcase/taskban/shot-2-desktop.webp",
     "mobile": "/showcase/taskban/home-mobile.webp"
+  },
+  "brandEn": "Taskban",
+  "translations": {
+    "en": {
+      "industry": "Technology & SaaS",
+      "tagline": "Team task management in Persian",
+      "story": "A task-management SaaS priced in tomans with a 4-minute setup; a product-led site with a pure-CSS UI mock, pricing toggle and a three-step signup.",
+      "designDirection": "Product-led: a UI mock built with pure CSS (list/kanban/report), sandy/persimmon palette, monthly/annual toggle.",
+      "features": [
+        "Tabbed UI mock in the hero",
+        "Pricing toggle with savings math",
+        "10-field comparison table",
+        "Three-step signup with workspace preview",
+        "Accordion FAQ",
+        "No images - all CSS"
+      ],
+      "tags": [
+        "SaaS",
+        "Product",
+        "Pricing"
+      ]
+    }
   }
 }

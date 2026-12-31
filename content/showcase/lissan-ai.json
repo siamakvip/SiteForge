@@ -1,7 +1,7 @@
 {
   "id": "lissan-ai",
   "brand": "Lissan AI",
-  "industry": "محصول هوش مصنوعی",
+  "industry": "AI Product",
   "lang": "en",
   "accent": "#8FAE5B",
   "tagline": "Grounded answers over your own documents",
@@ -36,5 +36,27 @@
     "shot1": "/showcase/lissan-ai/shot-1-desktop.webp",
     "shot2": "/showcase/lissan-ai/shot-2-desktop.webp",
     "mobile": "/showcase/lissan-ai/home-mobile.webp"
+  },
+  "brandEn": "Lissan AI",
+  "translations": {
+    "fa": {
+      "industry": "محصول هوش مصنوعی",
+      "tagline": "پاسخ‌های مستند به اسناد خودتان",
+      "story": "پلی‌گراند محصولی هوش مصنوعی (سایت انگلیسی): پاسخ‌های آماده با استریم کلمه‌به‌کلمه و چیپ‌های استناد؛ دربارهٔ حالت دمو و محدودیت مدل صادق است.",
+      "designDirection": "ترمینال و ادیتوریال: زغال‌سنگی تیره با متن کاغذی، accent سبز خزانه زیر ۳٪ viewport، لیبل‌های mono و میدان خطی SVG واکنش‌گرا به نشانگر در Hero.",
+      "features": [
+        "پلی‌گراند تعاملی با پاسخ آماده",
+        "استریم کلمه‌به‌کلمه",
+        "چیپ‌های استناد با هایلایت",
+        "بلوک کد با حالت کپی",
+        "قیمت‌گذاری سالانه/ماهانه",
+        "میدان اشاره‌گر (مصون از لمس و reduced-motion)"
+      ],
+      "tags": [
+        "هوش مصنوعی",
+        "انگلیسی",
+        "ترمینال"
+      ]
+    }
   }
 }

@@ -37,5 +37,27 @@
     "shot1": "/showcase/par-agency/shot-1-desktop.webp",
     "shot2": "/showcase/par-agency/shot-2-desktop.webp",
     "mobile": "/showcase/par-agency/home-mobile.webp"
+  },
+  "brandEn": "Par Creative Agency",
+  "translations": {
+    "en": {
+      "industry": "Advertising & Creative Agency",
+      "tagline": "Two-week campaigns, one idea",
+      "story": "A creative agency with poster work; a brutalist site with pointer-follow hover previews, a slow marquee and a real brief form.",
+      "designDirection": "Poster brutalism: huge Lalezar headlines with one vermilion word, index rows of work and a cream/black palette.",
+      "features": [
+        "Pointer-follow work previews",
+        "Project marquee",
+        "Field filter",
+        "Case study with reasonable numbers",
+        "7-field brief form",
+        "My briefs"
+      ],
+      "tags": [
+        "Agency",
+        "Poster",
+        "Campaign"
+      ]
+    }
   }
 }

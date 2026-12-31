@@ -38,5 +38,27 @@
     "shot1": "/showcase/sarmaye-negar/shot-1-desktop.webp",
     "shot2": "/showcase/sarmaye-negar/shot-2-desktop.webp",
     "mobile": "/showcase/sarmaye-negar/home-mobile.webp"
+  },
+  "brandEn": "Sarmaye-negar",
+  "translations": {
+    "en": {
+      "industry": "Financial & Investment Advisory",
+      "tagline": "Fee-only advice, no product sales",
+      "story": "An independent investment advisor with a number-and-interpretation report; a heavy serif site with a calm calculator, hand-drawn SVG charts and honest disclaimers.",
+      "designDirection": "Financial serif: Markazi with mono numerals, calm SVG line chart in the hero, numbered report index, paper/forest-green palette with muted gold.",
+      "features": [
+        "Compound calculator with a year-by-year table",
+        "Live SVG chart",
+        "What we do / what we don't",
+        "Report index with filter",
+        "Risk disclaimers throughout",
+        "Code of ethics"
+      ],
+      "tags": [
+        "Finance",
+        "Analysis",
+        "Calculator"
+      ]
+    }
   }
 }
