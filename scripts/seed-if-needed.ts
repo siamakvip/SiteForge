@@ -53,22 +53,27 @@ process.env.DATABASE_URL ??= databaseUrl;
 async function main() {
   const db = createPgClient();
   try {
-    const [admins, plans] = await Promise.all([
+    // Showcase Factory rows (kind:"template") are shipped with later releases;
+    // an already-initialized DB must still pick them up — otherwise the public
+    // /showcase grid stays stuck on the legacy community rows only.
+    const [admins, plans, factoryShowcases] = await Promise.all([
       db.user.count({ where: { role: "ADMIN" } }),
       db.plan.count(),
+      db.showcase.count({ where: { kind: "template" } }),
     ]);
 
-    if (admins > 0 && plans > 0) {
+    if (admins > 0 && plans > 0 && factoryShowcases > 0) {
       console.log(
-        `seed: database already initialized (admin users: ${admins}, plans: ${plans}) — skipped`
+        `seed: database already initialized (admin users: ${admins}, plans: ${plans}, showcase rows: ${factoryShowcases}) — skipped`
       );
       return;
     }
 
     console.log(
-      `seed: database needs initialization (admin users: ${admins}, plans: ${plans}) — running prisma/seed.ts`
+      `seed: database needs initialization or showcase update (admin users: ${admins}, plans: ${plans}, showcase factory rows: ${factoryShowcases}) — running prisma/seed.ts`
     );
-    // prisma/seed.ts executes main() at module load and disconnects its own client.
+    // prisma/seed.ts executes main() at module load and disconnects its own
+    // client. It is idempotent (upserts; existing users are never modified).
     await import("../prisma/seed");
   } finally {
     await db.$disconnect();
