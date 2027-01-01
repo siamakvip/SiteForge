@@ -48,23 +48,14 @@ async function waitJob(path, timeoutMs = 45000) {
   return { status: "TIMEOUT" };
 }
 
-/** Fetch the site's served stylesheet — the preview inlines the bundle CSS
- *  in a <style> block; fall back to a linked assets/styles.css if split out. */
-async function stylesheetOf(ownerId, slug, homeHtml) {
-  const inline = [...((homeHtml ?? "").matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g))]
-    .map((m) => m[1])
-    .find((css) => css.includes("--sf-"));
-  if (inline) return inline;
-  const m = (homeHtml ?? "").match(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/);
-  if (!m) return "";
-  const href = m[1].startsWith("http") ? m[1] : `${BASE}/preview/${ownerId}/${slug}/${m[1].replace(/^\.\//, "")}`;
-  const res = await fetch(href).catch(() => null);
-  return res && res.ok ? await res.text() : "";
-}
-
-function cssToken(css, name) {
-  const m = (css ?? "").match(new RegExp("--" + name + "\\s*:\\s*([^;]+);"));
-  return m ? m[1].trim() : "";
+/** Design identity of a rendered preview page: the runtime shell's motion
+ *  class + the inline theme variables on the wrapper div. The engine pivot
+ *  removed the old per-build stylesheet — the shell carries the tokens now. */
+function shellFingerprint(html) {
+  const motion = (html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
+  const style = (html.match(/style="([^"]*--sf-[^"]*)"/) ?? ["", ""])[1];
+  const val = (name) => (style.match(new RegExp(`${name}\\s*:\\s*([^;"]+)`)) ?? ["", ""])[1];
+  return [motion, val("--sf-primary"), val("--sf-bg"), val("--sf-radius"), val("--sf-pad-y")].join("|");
 }
 
 async function previewHtml(ownerId, slug, page = "") {
@@ -123,10 +114,9 @@ async function main() {
     (home.html.match(/<title>([^<]*)<\/title>/) ?? [, "MISSING"])[1]);
   check("S1: OG meta rendered", /property="og:title"/.test(home.html) && /property="og:description"/.test(home.html));
   {
-    const css = await stylesheetOf(ownerId, siteSlug, home.html);
-    const motion = cssToken(css, "sf-motion");
-    check("S1: design motion token applied (stylesheet --sf-motion)", ["none", "subtle", "expressive"].includes(motion), motion);
-    globalThis.__cssA = css;
+    const motion = (home.html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
+    check("S1: design motion applied (sf-motion-* class on the runtime shell)", ["none", "subtle", "expressive"].includes(motion), motion);
+    globalThis.__shellA = shellFingerprint(home.html);
   }
   check("S1: nav lists ALL confirmed pages", 
     ["About", "Contact", "Gallery", "تاریخچه ما"].every((label) => home.html.includes(label)),
@@ -214,14 +204,11 @@ async function main() {
   const ownerB = siteBInfo.json?.site?.ownerId;
   const siteSlugB = siteBInfo.json?.site?.slug;
   const homeB = await previewHtml(ownerB, siteSlugB);
-  const cssA = globalThis.__cssA ?? "";
-  const cssB = await stylesheetOf(ownerB, siteSlugB, homeB.html);
-  const names = ["sf-motion", "sf-radius", "sf-pad-y", "sf-btn"];
-  const tokensA = names.map((n) => cssToken(cssA, n)).join("|");
-  const tokensB = names.map((n) => cssToken(cssB, n)).join("|");
-  const differs = tokensA !== tokensB;
+  const fpA = globalThis.__shellA ?? "";
+  const fpB = shellFingerprint(homeB.html);
+  const differs = fpA !== "" && fpA !== fpB;
   check("S1-c4: two intakes differ in layout identity (design tokens)",
-    differs, `A[${tokensA}] vs B[${tokensB}]`);
+    differs, `A[${fpA}] vs B[${fpB}]`);
 
   // ---------- cleanup site B BEFORE FA site (sitesLimit) ----------
   const delB = await api("DELETE", `/api/sites/${siteB}`);
