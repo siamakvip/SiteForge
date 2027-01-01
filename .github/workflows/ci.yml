@@ -75,7 +75,9 @@ jobs:
         run: node scripts/e2e-phase1.mjs
 
       - name: E2E — phase 2 (S3 versions, S4 images)
-        run: node scripts/e2e-phase2.mjs
+        # tsx: the Prisma 7 client is generated TypeScript — plain node
+        # cannot resolve ../src/generated/prisma/client (extensionless .ts).
+        run: npx tsx scripts/e2e-phase2.mjs
 
       - name: E2E — phase 3 (queue sweep, 10x load, gateway fake server)
         run: npx tsx scripts/e2e-phase3.mjs

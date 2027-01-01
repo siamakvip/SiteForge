@@ -20,7 +20,7 @@
     "smoke:mock": "tsx scripts/smoke-mock-kill-switch.ts",
     "smoke:p503": "tsx scripts/smoke-provider-503.ts",
     "smoke:phase1": "node scripts/e2e-phase1.mjs",
-    "smoke:phase2": "node scripts/e2e-phase2.mjs",
+    "smoke:phase2": "tsx scripts/e2e-phase2.mjs",
     "smoke:phase3": "tsx scripts/e2e-phase3.mjs",
     "smoke:phase4": "tsx scripts/e2e-phase4.mjs",
     "smoke:phase5": "tsx scripts/e2e-phase5.mjs",
