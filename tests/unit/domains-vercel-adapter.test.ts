@@ -102,11 +102,29 @@ test("buy: success returns the provider order id; payload carries expectedPrice"
 
 test("timeout → TIMEOUT code (spec: never re-send on timeout)", async () => {
   // fetch that only rejects when the adapter's AbortSignal fires.
+  // The bail timer is REF'D on purpose: AbortSignal.timeout timers are
+  // unref'd (they never keep the loop alive), so on a quiet 2-core CI
+  // runner the event loop could drain mid-await — tsx would resolve the
+  // module early and the runner would cancel every test after this one
+  // ("Promise resolution is still pending but the event loop has already
+  // resolved"). The ref'd timer pins the loop until the abort rejects.
   const fetchFn: typeof fetch = ((_url: string | URL, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
       const signal = (init as RequestInit | undefined)?.signal;
-      if (signal?.aborted) reject(new DOMException("The operation was aborted", "AbortError"));
-      else signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted", "AbortError")));
+      const bail = setTimeout(() => reject(new DOMException("fetch hang", "AbortError")), 2000);
+      if (signal?.aborted) {
+        clearTimeout(bail);
+        reject(new DOMException("The operation was aborted", "AbortError"));
+        return;
+      }
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(bail);
+          reject(new DOMException("The operation was aborted", "AbortError"));
+        },
+        { once: true }
+      );
     })) as typeof fetch;
   const adapter = createVercelAdapter({ token: "t", fetchFn, baseUrl: "https://api.vercel.test/v1/registrar", timeoutMs: 30 });
   await assert.rejects(
