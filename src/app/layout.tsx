@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 import { getLocale } from "@/i18n";
 import { localeDir } from "@/i18n/locales";
+import { absoluteBaseUrl } from "@/lib/base-url";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { ToastProvider } from "@/components/ui/toast";
 import { LogoRestart } from "@/components/logo-restart";
@@ -11,11 +12,18 @@ import { LogoRestart } from "@/components/logo-restart";
 // renders dynamically.
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "SiteForge — AI-native website builder",
-  description:
-    "Describe your site, confirm the AI plan, and ship a production-ready website.",
-};
+// metadataBase from PUBLIC_BASE_URL (env) — stable canonical/OG resolution
+// even though the production domain is not final (0.19.0). Public pages
+// override title/description/alternates per locale.
+export async function generateMetadata(): Promise<Metadata> {
+  const base = await absoluteBaseUrl().catch(() => "http://localhost:3000");
+  return {
+    metadataBase: new URL(base),
+    title: "SiteForge — AI-native website builder",
+    description:
+      "Describe your site, confirm the AI plan, and ship a production-ready website.",
+  };
+}
 
 export default async function RootLayout({
   children,

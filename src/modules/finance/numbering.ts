@@ -20,8 +20,11 @@ export function formatNumber(prefix: string, value: number, padding: number, now
 }
 
 /** Pure formatting decision (unit-tested). */
-export function nextNumberPreview(prev: { prefix: string; lastValue: number; padding: number }): string {
-  return formatNumber(prev.prefix, prev.lastValue + 1, prev.padding);
+export function nextNumberPreview(
+  prev: { prefix: string; lastValue: number; padding: number },
+  now = new Date()
+): string {
+  return formatNumber(prev.prefix, prev.lastValue + 1, prev.padding, now);
 }
 
 /**

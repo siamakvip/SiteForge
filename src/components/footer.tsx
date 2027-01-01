@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getT } from "@/i18n";
+import { localeHomeAnchor, localeUrl } from "@/i18n/url";
 import { BrandLogo } from "@/components/logo";
 
 /**
@@ -7,9 +8,14 @@ import { BrandLogo } from "@/components/logo";
  * the original animated logo, and the giant brand word as a deliberate,
  * low-contrast watermark on the bottom edge (no longer a busy background).
  * Scoped under .pub (light area) — the app shell keeps its own chrome.
+ *
+ * Marketing + legal links are locale-prefixed (0.19.0 — URL-based locales).
+ * The domain line comes from PLATFORM_ROOT_HOST so a deployment can move to
+ * its final domain without a code change (hidden when the env is unset).
  */
 export async function SiteFooter() {
-  const { t } = await getT();
+  const { t, locale } = await getT();
+  const platformRoot = (process.env.PLATFORM_ROOT_HOST ?? "").trim();
   return (
     <footer>
       <div className="container">
@@ -24,22 +30,22 @@ export async function SiteFooter() {
             </h4>
             <ul>
               <li>
-                <Link href="/#how">
+                <Link href={localeHomeAnchor(locale, "how")}>
                   <span>{t("nav.how")}</span>
                 </Link>
               </li>
               <li>
-                <Link href="/#features">
+                <Link href={localeHomeAnchor(locale, "features")}>
                   <span>{t("nav.features")}</span>
                 </Link>
               </li>
               <li>
-                <Link href="/pricing">
+                <Link href={localeUrl(locale, "pricing")}>
                   <span>{t("nav.pricing")}</span>
                 </Link>
               </li>
               <li>
-                <Link href="/showcase">
+                <Link href={localeUrl(locale, "showcase")}>
                   <span>{t("nav.showcase")}</span>
                 </Link>
               </li>
@@ -56,7 +62,7 @@ export async function SiteFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/#film">
+                <Link href={localeHomeAnchor(locale, "film")}>
                   <span>{t("film.kicker")}</span>
                 </Link>
               </li>
@@ -73,12 +79,12 @@ export async function SiteFooter() {
             </h4>
             <ul>
               <li>
-                <Link href="/legal/terms">
+                <Link href={localeUrl(locale, "legal/terms")}>
                   <span>{t("footer.terms")}</span>
                 </Link>
               </li>
               <li>
-                <Link href="/legal/privacy">
+                <Link href={localeUrl(locale, "legal/privacy")}>
                   <span>{t("footer.privacy")}</span>
                 </Link>
               </li>
@@ -89,7 +95,7 @@ export async function SiteFooter() {
           <span>
             © {new Date().getFullYear()} SiteForge — {t("footer.rights")}
           </span>
-          <span dir="ltr">burya.ir</span>
+          {platformRoot ? <span dir="ltr">{platformRoot}</span> : null}
         </div>
       </div>
       <div className="foot-mark" aria-hidden="true">

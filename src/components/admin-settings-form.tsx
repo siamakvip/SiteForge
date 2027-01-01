@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { LOCALES } from "@/i18n/locales";
 
 type SettingsPayload = {
   aiBaseUrl: string;
@@ -40,6 +41,7 @@ type SettingsPayload = {
   supportMaxReplyTokens: number;
   supportHistoryTurns: number;
   supportMaxMsgChars: number;
+  defaultLocale: string;
 };
 
 type AiProbeResult = {
@@ -101,6 +103,7 @@ const empty: SettingsPayload = {
   supportMaxReplyTokens: 900,
   supportHistoryTurns: 12,
   supportMaxMsgChars: 2000,
+  defaultLocale: "en",
 };
 
 export function AdminSettingsForm() {
@@ -196,6 +199,7 @@ export function AdminSettingsForm() {
           supportMaxReplyTokens: Number(form.supportMaxReplyTokens) || 900,
           supportHistoryTurns: Number(form.supportHistoryTurns) || 12,
           supportMaxMsgChars: Number(form.supportMaxMsgChars) || 2000,
+          defaultLocale: form.defaultLocale,
         }),
       });
       if (res.ok) {
@@ -629,6 +633,37 @@ export function AdminSettingsForm() {
               value={form.maxImagesPerBuild}
               onChange={(e) => set("maxImagesPerBuild", Number(e.target.value))}
             />
+          </div>
+        </div>
+      </div>
+
+      {/* Localization (0.19.0 — URL-based locales) */}
+      <div className="rounded-2xl border border-line bg-surface/60 p-6">
+        <h2 className="text-base font-semibold text-white">Localization</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Default language of this deployment. Visitors without a remembered
+          language or a matching browser language land on the default locale
+          path (e.g. /en or /fa), and legacy unprefixed URLs (e.g. /pricing)
+          redirect there. Public pages are always available under /en and /fa;
+          the dashboard and admin keep the per-user cookie preference.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="defaultLocale">Default language</Label>
+            <select
+              id="defaultLocale"
+              value={form.defaultLocale}
+              onChange={(e) => set("defaultLocale", e.target.value)}
+              className="h-10 w-full rounded-xl border border-line bg-white/[0.03] px-3 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25"
+            >
+              {Object.values(LOCALES)
+                .filter((l) => l.enabled)
+                .map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.name} ({l.code.toUpperCase()})
+                  </option>
+                ))}
+            </select>
           </div>
         </div>
       </div>

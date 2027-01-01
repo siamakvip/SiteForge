@@ -6,10 +6,10 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
   PublicSiteView,
-  absoluteBaseUrl,
   buildPublicMetadata,
   loadPublicSiteBySlug,
 } from "@/modules/publish/public-view";
+import { absoluteBaseUrl } from "@/lib/base-url";
 import { getT } from "@/i18n";
 
 export const dynamic = "force-dynamic";

@@ -212,6 +212,44 @@ async function main() {
   const faDel = await api("DELETE", `/api/sites/${faSiteId}`);
   check("persian site deleted", faDel.status === 200);
 
+  // ---------- URL-based locales (0.19.0) ----------
+  // Bare "/" resolves the language: cookie → Accept-Language → Setting default.
+  const root = await fetch(`${BASE}/`, { redirect: "manual" });
+  const rootLoc = root.headers.get("location") ?? "";
+  check("root redirects (307) to a locale", root.status === 307 && /^\/(en|fa)/.test(rootLoc),
+    `${root.status} → ${rootLoc}`);
+  check("root honors accept-language", await (async () => {
+    const r = await fetch(`${BASE}/`, { redirect: "manual", headers: { "Accept-Language": "fa-IR,fa;q=0.9" } });
+    const loc = r.headers.get("location") ?? "";
+    return r.status === 307 && loc.startsWith("/fa");
+  })());
+
+  // Legacy unprefixed public URLs → permanent redirect to the default locale.
+  const legacy = await fetch(`${BASE}/showcase`, { redirect: "manual" });
+  const legacyLoc = legacy.headers.get("location") ?? "";
+  check("legacy /showcase 308s to /{default}/showcase",
+    (legacy.status === 301 || legacy.status === 308) && /^\/(en|fa)\/showcase$/.test(legacyLoc),
+    `${legacy.status} → ${legacyLoc}`);
+
+  // Locale-prefixed page renders with the right <html lang/dir> + hreflang.
+  const faPage = await fetch(`${BASE}/fa/showcase`);
+  const faHtml = await faPage.text().catch(() => "");
+  check("prefixed /fa/showcase renders → 200", faPage.status === 200, String(faPage.status));
+  check("/fa/showcase html lang=fa dir=rtl", /<html[^>]+lang="fa"[^>]*dir="rtl"|<html[^>]+dir="rtl"[^>]*lang="fa"/.test(faHtml));
+  check("/fa/showcase advertises hreflang alternates",
+    faHtml.includes('hreflang="en"') && faHtml.includes('hreflang="fa"') && faHtml.includes('hreflang="x-default"'));
+  const enPage = await fetch(`${BASE}/en/pricing`);
+  const enHtml = await enPage.text().catch(() => "");
+  check("prefixed /en/pricing renders → 200", enPage.status === 200, String(enPage.status));
+  check("/en/pricing canonical points at /en/pricing",
+    enHtml.includes('rel="canonical"') && /href="[^"]*\/en\/pricing"/.test(enHtml));
+
+  // Prefixed app areas bounce back to the clean path (307).
+  const prefixedDash = await fetch(`${BASE}/fa/dashboard`, { redirect: "manual" });
+  check("prefixed /fa/dashboard bounces to /dashboard",
+    prefixedDash.status === 307 && (prefixedDash.headers.get("location") ?? "").endsWith("/dashboard"),
+    `${prefixedDash.status} → ${prefixedDash.headers.get("location")}`);
+
   console.log(failed === 0 ? "\nE2E smoke: all checks passed." : `\n${failed} check(s) FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 }

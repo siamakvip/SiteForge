@@ -514,6 +514,15 @@ model Setting {
   // (`growth=<eventId>` → order). Admin-adjustable; 0..8760h (≤ 1 year).
   growthAttributionWindowHours Int @default(72)
 
+  // ---- URL-based locales (0.19.0): public platform surface (/fa, /en) ----
+  // Default language of the deployment: drives the root redirect
+  // (/ → /{defaultLocale}) and legacy unprefixed public URLs
+  // (/showcase → /{defaultLocale}/showcase). Admin-adjustable
+  // (Admin → Settings → Localization) so each branded deployment picks its
+  // own primary language without code changes; validated against the
+  // enabled locale registry (src/i18n/locales.ts).
+  defaultLocale            String    @default("en")
+
   // ---- Finance Core (v2 billing): seller identity for invoice snapshots ----
   // Empty seller fields → invoices still finalize but with a minimal seller
   // block (platform name + support email) — never a fabricated tax identity.

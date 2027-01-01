@@ -1222,6 +1222,12 @@ export const en = {
   "growth.recommendedSub": "A few suggestions based on how you use SiteForge.",
   "growth.ctaDefault": "See offer",
   "growth.dismiss": "Dismiss",
+  // SEO metadata for locale-prefixed public pages (0.19.0 — URL locales).
+  "seo.home.title": "SiteForge — AI-native website builder",
+  "seo.home.desc":
+    "Describe your site, confirm the AI plan, and ship a production-ready website.",
+  "seo.pricing.title": "Pricing | SiteForge",
+  "seo.showcase.title": "Showcase | SiteForge",
 };
 
 export type TranslationKey = keyof typeof en;

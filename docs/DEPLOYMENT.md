@@ -54,6 +54,15 @@ nano .env                      # DATABASE_URL="postgresql://USER:PASS@host:5432/
 The app refuses to start signing sessions in production without a real
 `AUTH_SECRET` (>= 16 chars) — this is intentional (Phase 0 hardening).
 
+**URL-based locales (0.19.0):** set `PUBLIC_BASE_URL=https://YOUR-DOMAIN` in
+`.env` — it anchors every canonical/hreflang/OG/sitemap URL so they survive a
+domain move (burya.ir is a test domain; the final domain needs only this env
+change, no code change). The default language is NOT an env var: pick it in
+Admin → Settings → Localization (`Setting.defaultLocale`), per deployment.
+Deploy note: `scripts/db-sync.ts` (deploy step 7/10) adds the new
+`Setting.defaultLocale` column additively on the first deploy of 0.19.0 —
+no manual SQL.
+
 ## 3. Build
 
 ```bash

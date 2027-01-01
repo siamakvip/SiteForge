@@ -2,13 +2,16 @@
 // Static, bilingual (fa/en via the shared dictionaries); linked from the
 // platform footer. Content covers the MVP reality: what the service does,
 // owner responsibilities for published content, abuse handling, payments.
+//
+// 0.19.0: served under /{locale}/legal/terms; the bare /legal/terms is a
+// legacy URL → permanent redirect to the default locale.
 
 import { getT } from "@/i18n";
+import { requireLocalePrefix, publicPageMetadata } from "@/i18n/public-page";
 import { PubShell } from "@/components/pub-shell";
 
-export const metadata = { title: "Terms of Service | SiteForge" };
-
 export default async function TermsPage() {
+  await requireLocalePrefix("legal/terms");
   const { t, locale } = await getT();
   const sections: { titleKey: Parameters<typeof t>[0]; bodyKey: Parameters<typeof t>[0] }[] = [
     { titleKey: "tos.s1.title", bodyKey: "tos.s1.body" },
@@ -36,4 +39,14 @@ export default async function TermsPage() {
       </div>
     </PubShell>
   );
+}
+
+export async function generateMetadata(): Promise<ReturnType<typeof publicPageMetadata>> {
+  const { t, locale } = await getT();
+  return publicPageMetadata({
+    locale,
+    path: "legal/terms",
+    title: `${t("tos.title")} | SiteForge`,
+    description: t("foot.tag"),
+  });
 }

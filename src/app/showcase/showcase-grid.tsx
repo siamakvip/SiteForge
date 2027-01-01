@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { makeT } from "@/i18n/client";
+import { localeUrl } from "@/i18n/url";
 import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -109,7 +110,7 @@ export function ShowcaseGrid({
           const m = meta.get(it.slug);
           const title = m?.title ?? it.title;
           const description = m?.description ?? it.description;
-          const detailHref = `/showcase/${it.slug}`;
+          const detailHref = localeUrl(locale, `showcase/${it.slug}`);
           const card = (
             <>
               {cover ? (

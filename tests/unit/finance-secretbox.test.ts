@@ -37,7 +37,8 @@ test("maskSecret: never returns the secret", () => {
 test("numbering: deterministic format + preview", () => {
   const t0 = new Date("2026-03-05T00:00:00Z");
   assert.equal(formatNumber("INV", 42, 6, t0), "INV-2026-000042");
-  assert.equal(nextNumberPreview({ prefix: "SO", lastValue: 9, padding: 6 }), "SO-2026-000010");
+  // Preview is date-pinned so the suite stays green across year boundaries.
+  assert.equal(nextNumberPreview({ prefix: "SO", lastValue: 9, padding: 6 }, t0), "SO-2026-000010");
 });
 
 test("stripe payload classification (post-verification mapper)", () => {

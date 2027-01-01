@@ -2,13 +2,16 @@
 // Reflects what the code actually does: session cookie, first-party pageview
 // analytics (referrer reduced to host, no IP storage), AI processing of the
 // user's brief by the configured provider, Zarinpal for payments.
+//
+// 0.19.0: served under /{locale}/legal/privacy; the bare /legal/privacy is a
+// legacy URL → permanent redirect to the default locale.
 
 import { getT } from "@/i18n";
+import { requireLocalePrefix, publicPageMetadata } from "@/i18n/public-page";
 import { PubShell } from "@/components/pub-shell";
 
-export const metadata = { title: "Privacy Policy | SiteForge" };
-
 export default async function PrivacyPage() {
+  await requireLocalePrefix("legal/privacy");
   const { t, locale } = await getT();
   const sections: { titleKey: Parameters<typeof t>[0]; bodyKey: Parameters<typeof t>[0] }[] = [
     { titleKey: "priv.s1.title", bodyKey: "priv.s1.body" },
@@ -35,4 +38,14 @@ export default async function PrivacyPage() {
       </div>
     </PubShell>
   );
+}
+
+export async function generateMetadata(): Promise<ReturnType<typeof publicPageMetadata>> {
+  const { t, locale } = await getT();
+  return publicPageMetadata({
+    locale,
+    path: "legal/privacy",
+    title: `${t("priv.title")} | SiteForge`,
+    description: t("foot.tag"),
+  });
 }

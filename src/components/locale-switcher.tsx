@@ -1,20 +1,47 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { localeUrl, matchLocalePath } from "@/i18n/url";
 
 /**
  * Locale switcher — two skins:
  *  - "dark" (default): app-shell pill (dashboard / admin headers)
  *  - "pub": the approved .lang-sw pill for the light public area
- * Both switch the sf_locale cookie and refresh the server components.
+ *
+ * Two modes (0.19.0 — URL-based locales):
+ *  - "cookie" (default): app areas have no locale in the URL — switch the
+ *    sf_locale cookie and refresh the server components, like before.
+ *  - "url": public pages have their own /{locale}/… address — remember the
+ *    choice in the cookie (so /login and /dashboard follow it) and navigate
+ *    to the same page under the other locale prefix. A full location.assign
+ *    keeps <html lang/dir> and the RSC tree exactly in sync.
  */
-export function LocaleSwitcher({ locale, tone = "dark" }: { locale: string; tone?: "dark" | "pub" }) {
+export function LocaleSwitcher({
+  locale,
+  tone = "dark",
+  mode = "cookie",
+}: {
+  locale: string;
+  tone?: "dark" | "pub";
+  mode?: "cookie" | "url";
+}) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
 
   function set(next: "en" | "fa") {
     if (next === locale) return;
     document.cookie = `sf_locale=${next}; path=/; max-age=31536000; samesite=lax`;
+    if (mode === "url") {
+      // The path may arrive already rewritten (/showcase/…) or prefixed
+      // (/fa/showcase/…) — both normalize to the same locale-relative rest.
+      const m = matchLocalePath(pathname ?? "/");
+      const rest = m ? m.rest : (pathname ?? "/").replace(/^\//, "").replace(/\/+$/, "");
+      const qs = searchParams?.toString();
+      window.location.assign(`${localeUrl(next, rest)}${qs ? `?${qs}` : ""}`);
+      return;
+    }
     router.refresh();
   }
 

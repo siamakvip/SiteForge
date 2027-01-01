@@ -7,11 +7,11 @@
 
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { absoluteBaseUrl } from "@/lib/base-url";
 import { db } from "@/lib/db";
 import type { Metadata } from "next";
 import {
   PublicSiteView,
-  absoluteBaseUrl,
   buildPublicMetadata,
   decodeParam,
   loadPublicSiteById,

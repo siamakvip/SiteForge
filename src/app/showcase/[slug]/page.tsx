@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Check, ArrowRight, ExternalLink, LayoutTemplate } from "lucide-react";
 import { getT } from "@/i18n";
+import { requireLocalePrefix, publicPageMetadata } from "@/i18n/public-page";
+import { localeUrl } from "@/i18n/url";
 import { PubShell } from "@/components/pub-shell";
 import { getShowcaseDetail, getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
 
@@ -14,21 +16,21 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!base) return { title: "Showcase" };
   const { t, locale } = await getT();
   const detail = localizeShowcaseDetail(base, locale);
-  return {
+  return await publicPageMetadata({
+    locale,
+    path: `showcase/${slug}`,
     title: `${detail.brand} — ${t("show.detail.detailFor")}`,
     description: `${detail.tagline} — ${detail.story}`.slice(0, 180),
-    openGraph: {
-      title: `${detail.brand} | ${t("show.title")}`,
-      description: detail.tagline,
-      ...(detail.shots?.home ? { images: [detail.shots.home] } : {}),
-    },
-  };
+    images: detail.shots?.home ? [detail.shots.home] : undefined,
+  });
 }
 
 export default async function ShowcaseDetailPage({ params }: Params) {
   const { slug } = await params;
   const base = getShowcaseDetail(slug);
   if (!base) notFound();
+  // Legacy unprefixed URL → permanent redirect to the default locale.
+  await requireLocalePrefix(`showcase/${slug}`);
 
   const { t, locale } = await getT();
   const detail = localizeShowcaseDetail(base, locale);
@@ -39,7 +41,7 @@ export default async function ShowcaseDetailPage({ params }: Params) {
     <PubShell>
       <div className="page-head">
         <nav aria-label="breadcrumb" className="mb-3 text-sm">
-          <Link href="/showcase" className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
+          <Link href={localeUrl(locale, "showcase")} className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             {t("show.detail.back")}
           </Link>
@@ -202,7 +204,7 @@ export default async function ShowcaseDetailPage({ params }: Params) {
             {others.map((o) => (
               <Link
                 key={o.id}
-                href={`/showcase/${o.id}`}
+                href={localeUrl(locale, `showcase/${o.id}`)}
                 className="card-hover overflow-hidden rounded-2xl border border-rule bg-paper"
               >
                 {o.shots?.home ? (

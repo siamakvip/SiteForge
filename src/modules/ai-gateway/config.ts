@@ -55,6 +55,9 @@ export type SystemSettings = {
   supportMaxReplyTokens: number;
   supportHistoryTurns: number;
   supportMaxMsgChars: number;
+  /** URL-based locales (0.19.0): default language of the deployment —
+   *  drives "/" → "/{defaultLocale}" and legacy 308 redirects. */
+  defaultLocale: string;
 };
 
 export async function getSystemSettings() {

@@ -3,6 +3,7 @@ import { requireApiAdmin } from "@/lib/auth";
 import { getSystemSettings, updateSystemSettings } from "@/modules/ai-gateway/config";
 import { bad, ok, errorResponse } from "@/lib/api";
 import { redactSettingsForClient, resolveSecretUpdate } from "@/lib/secret-mask";
+import { sanitizeDefaultLocale } from "@/i18n/default-locale";
 
 // GET returns MASKED secrets (aiApiKey/smtpPass never leave the server in
 // cleartext); PUT below resolves the masked echo back to the stored value.
@@ -58,6 +59,7 @@ export async function PUT(req: NextRequest) {
     supportMaxReplyTokens?: number;
     supportHistoryTurns?: number;
     supportMaxMsgChars?: number;
+    defaultLocale?: string;
   } | null;
 
   if (!body) return bad("Invalid payload.");
@@ -105,6 +107,7 @@ async function updateSettings(body: {
   supportMaxReplyTokens?: number;
   supportHistoryTurns?: number;
   supportMaxMsgChars?: number;
+  defaultLocale?: string;
 }) {
   const maxTokens =
     typeof body.aiMaxTokensPerJob === "number" && body.aiMaxTokensPerJob > 0
@@ -168,6 +171,10 @@ async function updateSettings(body: {
   const supportHistoryTurns = clampNum(body.supportHistoryTurns, 12, 1, 50);
   const supportMaxMsgChars = clampNum(body.supportMaxMsgChars, 2000, 100, 8000);
 
+  // URL-based locales (0.19.0): the deployment's default language. Validated
+  // against the enabled locale registry — invalid values fall back to "en".
+  const defaultLocale = sanitizeDefaultLocale(body.defaultLocale);
+
   return updateSystemSettings({
     aiBaseUrl: body.aiBaseUrl ?? null,
     aiApiKey,
@@ -201,6 +208,7 @@ async function updateSettings(body: {
     supportMaxReplyTokens,
     supportHistoryTurns,
     supportMaxMsgChars,
+    defaultLocale,
   });
 }
 

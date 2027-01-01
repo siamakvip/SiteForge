@@ -1222,4 +1222,10 @@ export const fa: Record<TranslationKey, string> = {
   "growth.recommendedSub": "چند پیشنهاد بر اساس نحوه استفاده شما از SiteForge.",
   "growth.ctaDefault": "مشاهده پیشنهاد",
   "growth.dismiss": "نمایش نده",
+  // SEO metadata for locale-prefixed public pages (0.19.0 — URL locales).
+  "seo.home.title": "سایت‌فورج — سازنده وب‌سایت با هوش مصنوعی",
+  "seo.home.desc":
+    "سایتت را توصیف کن، پلن هوش مصنوعی را تایید کن و یک وب‌سایت آماده انتشار تحویل بگیر.",
+  "seo.pricing.title": "تعرفه‌ها | سایت‌فورج",
+  "seo.showcase.title": "نمایشگاه | سایت‌فورج",
 };

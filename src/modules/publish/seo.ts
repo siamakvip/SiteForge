@@ -9,12 +9,17 @@
 // src/app/robots.ts) do only DB + header plumbing.
 
 import type { SiteSpec } from "@/modules/ai-gateway/spec";
+import { ENABLED_LOCALE_CODES } from "@/i18n/locales";
+import { localeUrl } from "@/i18n/url";
 
 export type SitemapEntry = {
   url: string;
   lastModified?: Date;
   changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
   priority?: number;
+  /** hreflang alternates (0.19.0, platform surface only) — emitted as
+   *  xhtml:link rel=alternate by Next's sitemap renderer. */
+  alternates?: { languages: Record<string, string> };
 };
 
 /**
@@ -87,4 +92,35 @@ export function siteRobotsRules(origin: string): {
     rules: { userAgent: "*", allow: "/", disallow: [] },
     sitemap: `${origin}/sitemap.xml`,
   };
+}
+
+/**
+ * hreflang alternates for a platform page (0.19.0 — URL-based locales):
+ * one entry per enabled locale at its prefixed URL + "x-default" pointing
+ * at the language-resolver root. Pure and unit-tested.
+ */
+export function localeAlternatesFor(origin: string, path: string): { languages: Record<string, string> } {
+  const languages: Record<string, string> = { "x-default": `${origin}/` };
+  for (const code of ENABLED_LOCALE_CODES) {
+    languages[code] = `${origin}${localeUrl(code, path)}`;
+  }
+  return { languages };
+}
+
+/**
+ * Platform public page URL pair (one entry per enabled locale) with hreflang
+ * alternates attached — used by the platform surface of sitemap.ts.
+ */
+export function platformLocaleEntries(
+  origin: string,
+  path: string,
+  opts: { changeFrequency: SitemapEntry["changeFrequency"]; priority: number; lastModified?: Date }
+): SitemapEntry[] {
+  return ENABLED_LOCALE_CODES.map((code) => ({
+    url: `${origin}${localeUrl(code, path)}`,
+    changeFrequency: opts.changeFrequency,
+    priority: opts.priority,
+    ...(opts.lastModified ? { lastModified: opts.lastModified } : {}),
+    alternates: localeAlternatesFor(origin, path),
+  }));
 }

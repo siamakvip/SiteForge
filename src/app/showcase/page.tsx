@@ -1,4 +1,5 @@
 import { getT } from "@/i18n";
+import { requireLocalePrefix, publicPageMetadata } from "@/i18n/public-page";
 import { db } from "@/lib/db";
 import { PubShell } from "@/components/pub-shell";
 import {
@@ -9,7 +10,10 @@ import {
 } from "@/lib/showcase-content";
 import { ShowcaseGrid, type ShowcaseCardMeta, type ShowcaseItem } from "./showcase-grid";
 
+/** Locale-prefixed public page (0.19.0): /en/showcase, /fa/showcase. The bare
+ *  /showcase is a legacy URL → permanent redirect to the default locale. */
 export default async function ShowcasePage() {
+  await requireLocalePrefix("showcase");
   const { t, locale } = await getT();
   const [rows, covers] = await Promise.all([
     db.showcase.findMany({
@@ -55,4 +59,14 @@ export default async function ShowcasePage() {
       <ShowcaseGrid items={items} locale={locale} covers={covers} meta={meta} />
     </PubShell>
   );
+}
+
+export async function generateMetadata(): Promise<ReturnType<typeof publicPageMetadata>> {
+  const { t, locale } = await getT();
+  return publicPageMetadata({
+    locale,
+    path: "showcase",
+    title: t("seo.showcase.title"),
+    description: t("show.sub"),
+  });
 }

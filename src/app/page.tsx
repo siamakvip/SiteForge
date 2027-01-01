@@ -1,5 +1,20 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { getT } from "@/i18n";
+import { defaultLocale } from "@/i18n/default-locale";
+import { publicPageMetadata } from "@/i18n/public-page";
+import {
+  ENABLED_LOCALE_CODES,
+  type SiteLocale,
+} from "@/i18n/locales";
+import {
+  LOCALE_HEADER,
+  localeFromAcceptLanguage,
+  localeUrl,
+} from "@/i18n/url";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { formatNumber } from "@/lib/utils";
@@ -10,11 +25,22 @@ import { FilmPlayer } from "@/components/landing/film-player";
 import { PubPlans } from "@/components/pub-plans";
 import { getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
 
+// Landing page. Under URL-based locales (0.19.0) it renders ONLY at
+// /en and /fa (middleware stamps x-sf-locale there). The bare "/" is the
+// language resolver: cookie → Accept-Language → admin-configured default
+// (Setting.defaultLocale), each step falling through to the next.
 export default async function LandingPage() {
+  const h = await headers();
+  const urlLocale = h.get(LOCALE_HEADER);
+  if (!urlLocale || !ENABLED_LOCALE_CODES.includes(urlLocale as SiteLocale)) {
+    redirect(await initialLocaleTarget());
+  }
+
   const { t, locale } = await getT();
   const session = await getSession();
   const ctaHref = session ? "/dashboard/new" : "/register";
   const numLocale = locale === "fa" ? "fa-IR" : "en-US";
+  const platformRoot = (process.env.PLATFORM_ROOT_HOST ?? "").trim() || null;
 
   const [showcases, plans] = await Promise.all([
     db.showcase.findMany({ orderBy: [{ featured: "desc" }, { createdAt: "desc" }], take: 3 }),
@@ -140,7 +166,7 @@ export default async function LandingPage() {
               </div>
               <div className="shows">
                 {showcaseCards.map((s) => (
-                  <Link className="show" href="/showcase" key={s.id}>
+                  <Link className="show" href={localeUrl(locale, "showcase")} key={s.id}>
                     <div className="th" aria-hidden="true">
                       <div className="bar">
                         <i style={{ background: s.coverGradient }}></i>
@@ -156,13 +182,13 @@ export default async function LandingPage() {
                     </div>
                     <div className="meta">
                       <b>{s.title}</b>
-                      <code>{s.slug}.burya.ir</code>
+                      {platformRoot ? <code>{s.slug}.{platformRoot}</code> : <code>{s.slug}</code>}
                     </div>
                   </Link>
                 ))}
               </div>
               <div style={{ textAlign: "center", marginTop: 26 }}>
-                <Link href="/showcase" className="btn btn-sky" style={{ display: "inline-flex" }}>
+                <Link href={localeUrl(locale, "showcase")} className="btn btn-sky" style={{ display: "inline-flex" }}>
                   <span>{t("show.viewAll")}</span>
                 </Link>
               </div>
@@ -211,6 +237,32 @@ export default async function LandingPage() {
   );
 }
 
+/**
+ * Language resolution for the bare "/": remembered cookie → browser languages
+ * → admin-configured default (Setting.defaultLocale). 307 via redirect() —
+ * Google's guidance for language negotiation redirects.
+ */
+async function initialLocaleTarget(): Promise<string> {
+  const store = await cookies();
+  const cookie = store.get("sf_locale")?.value;
+  if (cookie && ENABLED_LOCALE_CODES.includes(cookie as SiteLocale)) {
+    return localeUrl(cookie, "");
+  }
+  const h = await headers();
+  const fromAccept = localeFromAcceptLanguage(h.get("accept-language"));
+  if (fromAccept) return localeUrl(fromAccept, "");
+  return localeUrl(await defaultLocale(), "");
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t, locale } = await getT();
+  return publicPageMetadata({
+    locale,
+    path: "",
+    title: t("seo.home.title"),
+    description: t("seo.home.desc"),
+  });
+}
 /* Feature icons — the approved étude's inline SVGs, verbatim. */
 const FeatureIcon = {
   chat: (

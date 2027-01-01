@@ -63,3 +63,51 @@ plausible later. Audit result per layer:
 gateway + locale copy guidance in prompts, 4) add its webfont to the root
 layout font links (generated sites load the registry stack). No render,
 serve, sanitize or bundle code changes — direction/Intl/font are data.
+
+## URL-based locales (0.19.0 — per-language addresses for SEO)
+
+Requirement from the product owner: Google must see that the platform exists
+in several languages. A cookie-only locale is invisible to crawlers —
+Googlebot (cookieless) saw exactly one language at every URL, so Persian
+content was unindexable too. Decision: **subdirectory per locale on the
+platform host** (`/en/…`, `/fa/…`) — Google's recommended pattern for one
+domain, and the shape that scales to future locales without DNS/SSL work.
+
+### Surface split
+
+| Surface | Locale source | Why |
+|---|---|---|
+| Public platform pages (`/en`, `/fa`, `/en/pricing`, `/fa/showcase`, `/en/showcase/[slug]`, `/en/legal/*`) | **URL** | indexable, one address per language |
+| `/` (bare root) | resolver → 307 | cookie → Accept-Language → `Setting.defaultLocale` |
+| Legacy unprefixed public URLs (`/pricing`, `/showcase`, …) | page-level 308 → `Setting.defaultLocale` version | Google consolidates on one address; deterministic, never personalized |
+| Dashboard / admin / editor / login / register / suspended | `sf_locale` cookie (unchanged) | behind auth, not SEO targets; admin stays English-only |
+| Customer sites (`/s/…`, site hosts via bridge, `/preview`) | `spec.locale` (unchanged) | the published site's own language |
+
+### Mechanics
+
+- **Middleware** (`src/middleware.ts`, job 2): `/{locale}/…` is rewritten to
+  the plain route with an `x-sf-locale` request header; the route tree is
+  unchanged (no `[locale]` directory — pages read the header through the
+  locale resolver). Prefixed app paths (`/fa/dashboard`) bounce 307 to the
+  clean path. Runs only on the platform host (after the site-bridge check).
+- **Locale resolver** (`src/i18n/index.ts`): header → cookie → `DEFAULT_LOCALE`.
+- **Default language is data**: `Setting.defaultLocale` (Admin → Settings →
+  Localization) — multi-brand deployments pick their primary language without
+  code changes. Validation against the registry in
+  `src/i18n/default-locale.ts`.
+- **SEO layer**: every public page gets per-locale `alternates` (canonical +
+  hreflang `fa`/`en` + `x-default` → `/`) and `og:locale`; sitemap.xml lists
+  each platform page per locale with hreflang alternates
+  (`src/modules/publish/seo.ts → platformLocaleEntries`). Base URL =
+  `PUBLIC_BASE_URL` env (survives domain moves — the domain is not final).
+- **Switcher** (`src/components/locale-switcher.tsx`): public pages navigate
+  to the sibling locale URL (`mode="url"`, cookie remembered for app areas);
+  dashboard/admin keep cookie + refresh (`mode="cookie"`).
+
+### Adding a locale afterwards
+
+Same three registry steps as before — the URL layer needs **nothing**: the
+middleware prefix regex, root resolver, hreflang builders and sitemap pairs
+all derive from `ENABLED_LOCALE_CODES`. The new locale gets valid URLs and
+alternates as soon as its dictionary exists and `enabled` flips.
+

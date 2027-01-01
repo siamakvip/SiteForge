@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { localeUrl } from "@/i18n/url";
 import {
   ArrowLeft,
   ArrowRight,
@@ -527,7 +528,7 @@ export function Wizard({
                   <p className="text-sm font-semibold text-white">{t("wiz.inspiration")}</p>
                   <p className="mt-1 text-xs text-slate-400">{t("wiz.inspirationDesc")}</p>
                 </div>
-                <Link href="/showcase" className="shrink-0 text-xs font-medium text-indigo-300 hover:text-indigo-200">
+                <Link href={localeUrl(locale, "showcase")} className="shrink-0 text-xs font-medium text-indigo-300 hover:text-indigo-200">
                   {t("show.viewAll")} →
                 </Link>
               </div>

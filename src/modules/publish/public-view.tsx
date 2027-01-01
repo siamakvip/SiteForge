@@ -8,7 +8,6 @@
 // RUNNING (zero-downtime rebuilds) — specJson only swaps on commit.
 
 import { notFound } from "next/navigation";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getSystemSettings } from "@/modules/ai-gateway/config";
 import { sanitizeSpec, type SiteSpec, type SiteSpecPage } from "@/modules/ai-gateway/spec";
@@ -266,12 +265,3 @@ export async function PublicSiteView(input: PublicViewInput) {
   );
 }
 
-/** Absolute platform origin: PUBLIC_BASE_URL env, else derived from request headers. */
-export async function absoluteBaseUrl(): Promise<string> {
-  const env = (process.env.PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
-  if (env) return env;
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
-  return `${proto}://${host}`;
-}

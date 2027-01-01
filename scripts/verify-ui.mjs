@@ -145,7 +145,7 @@ await mpage.screenshot({ path: `${OUT}/09-landing-mob-fa.png` });
 await noHScroll(mpage, "landing FA mobile");
 
 // ---------- 5) public light pages ----------
-for (const [path, shot] of [["/pricing", "10-pricing-en"], ["/showcase", "11-showcase-en"], ["/legal/terms", "12-terms-en"]]) {
+for (const [path, shot] of [["/en/pricing", "10-pricing-en"], ["/en/showcase", "11-showcase-en"], ["/en/legal/terms", "12-terms-en"]]) {
   await page.goto(BASE + path, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/${shot}.png` });

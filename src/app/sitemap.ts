@@ -10,9 +10,15 @@
 import { headers } from "next/headers";
 import type { MetadataRoute } from "next";
 import { db } from "@/lib/db";
+import { absoluteBaseUrl } from "@/lib/base-url";
 import { getAllShowcaseDetails } from "@/lib/showcase-content";
 import { sanitizeSpec } from "@/modules/ai-gateway/spec";
-import { hostSurface, sitePageUrls, type SitemapEntry } from "@/modules/publish/seo";
+import {
+  hostSurface,
+  platformLocaleEntries,
+  sitePageUrls,
+  type SitemapEntry,
+} from "@/modules/publish/seo";
 import { loadPublicSiteForHost } from "@/modules/publish/host-resolve";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +31,9 @@ async function requestOrigin(): Promise<string> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const origin = await requestOrigin();
+  const requestBase = await requestOrigin();
   const root = (process.env.PLATFORM_ROOT_HOST ?? "").trim().toLowerCase();
-  const host = origin.replace(/^https?:\/\//, "");
+  const host = requestBase.replace(/^https?:\/\//, "");
 
   // Site-host surface: one published site's own pages on its own origin.
   // Roadmap V3: lastmod = site's last update so crawlers see fresh dates.
@@ -36,19 +42,29 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!site) return [];
     const spec = sanitizeSpec(site.specJson);
     if (!spec) return [];
-    return sitePageUrls(spec, origin, "", site.updatedAt ?? site.publishedAt ?? undefined);
+    return sitePageUrls(spec, requestBase, "", site.updatedAt ?? site.publishedAt ?? undefined);
   }
 
-  // Platform surface: platform pages + one entry per published site.
+  // Platform surface. Origin = PUBLIC_BASE_URL (env) when set, so the
+  // canonical URLs survive a domain move (0.19.0); header origin otherwise.
+  const origin = await absoluteBaseUrl();
+
   const entries: SitemapEntry[] = [
-    { url: `${origin}/`, changeFrequency: "daily", priority: 1 },
-    { url: `${origin}/pricing`, changeFrequency: "weekly", priority: 0.8 },
-    { url: `${origin}/showcase`, changeFrequency: "weekly", priority: 0.8 },
+    // Public pages exist per locale (/en/…, /fa/…) with hreflang alternates;
+    // the bare "/" is a redirect resolver and intentionally NOT listed.
+    ...platformLocaleEntries(origin, "", { changeFrequency: "daily", priority: 1 }),
+    ...platformLocaleEntries(origin, "pricing", { changeFrequency: "weekly", priority: 0.8 }),
+    ...platformLocaleEntries(origin, "showcase", { changeFrequency: "weekly", priority: 0.8 }),
   ];
 
-  // Showcase Factory intro pages (content/showcase/*.json → /showcase/[slug]).
+  // Showcase Factory intro pages (content/showcase/*.json → /{locale}/showcase/[slug]).
   for (const d of getAllShowcaseDetails()) {
-    entries.push({ url: `${origin}/showcase/${d.id}`, changeFrequency: "monthly", priority: 0.6 });
+    entries.push(
+      ...platformLocaleEntries(origin, `showcase/${d.id}`, {
+        changeFrequency: "monthly",
+        priority: 0.6,
+      })
+    );
   }
 
   const published = await db.site.findMany({
