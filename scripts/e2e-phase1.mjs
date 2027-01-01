@@ -48,14 +48,18 @@ async function waitJob(path, timeoutMs = 45000) {
   return { status: "TIMEOUT" };
 }
 
-/** Design identity of a rendered preview page: the runtime shell's motion
- *  class + the inline theme variables on the wrapper div. The engine pivot
- *  removed the old per-build stylesheet — the shell carries the tokens now. */
+/** Design identity of a rendered preview page. The engine surfaces tokens
+ *  in two places depending on the render path: bundle-built sites inline a
+ *  stylesheet with :root variables, the React runtime shell carries them as
+ *  an sf-motion-* class + inline style vars. Both live in the served HTML —
+ *  scan the whole document for either shape. */
 function shellFingerprint(html) {
-  const motion = (html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
-  const style = (html.match(/style="([^"]*--sf-[^"]*)"/) ?? ["", ""])[1];
-  const val = (name) => (style.match(new RegExp(`${name}\\s*:\\s*([^;"]+)`)) ?? ["", ""])[1];
-  return [motion, val("--sf-primary"), val("--sf-bg"), val("--sf-radius"), val("--sf-pad-y")].join("|");
+  const motion =
+    html.match(/--sf-motion\s*:\s*([^;"\s]+)/)?.[1]?.trim() ||
+    html.match(/sf-motion-(none|subtle|expressive)/)?.[1] ||
+    "";
+  const grab = (name) => html.match(new RegExp(`${name}\\s*:\\s*([^;"\\s]+)`))?.[1]?.trim() || "";
+  return [motion, grab("--sf-primary"), grab("--sf-bg"), grab("--sf-radius"), grab("--sf-pad-y"), grab("--sf-btn")].join("|");
 }
 
 async function previewHtml(ownerId, slug, page = "") {
@@ -114,20 +118,10 @@ async function main() {
     (home.html.match(/<title>([^<]*)<\/title>/) ?? [, "MISSING"])[1]);
   check("S1: OG meta rendered", /property="og:title"/.test(home.html) && /property="og:description"/.test(home.html));
   {
-    // TEMP DEBUG (pre-existing S1 token failure): dump what the preview
-    // actually serves so the missing-tokens cause is visible in CI logs.
-    const styleTags = (home.html.match(/<style/g) ?? []).length;
-    const linkTags = (home.html.match(/<link/g) ?? []).length;
-    const head = (home.html.match(/<head>[\s\S]*?<\/head>/i) ?? ["<head>MISSING</head>"])[0];
-    console.log(`E2E-DEBUG home.html length=${home.html.length} <style>=${styleTags} <link>=${linkTags}`);
-    console.log(`E2E-DEBUG head[0..900]=${head.slice(0, 900).replace(/\s+/g, " ")}`);
-    const blocks = [...home.html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
-    for (let i = 0; i < blocks.length; i++) {
-      console.log(`E2E-DEBUG style[${i}] len=${blocks[i].length} head=${blocks[i].slice(0, 300).replace(/\s+/g, " ")}`);
-    }
-    const motion = (home.html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
-    check("S1: design motion applied (sf-motion-* class on the runtime shell)", ["none", "subtle", "expressive"].includes(motion), motion);
-    globalThis.__shellA = shellFingerprint(home.html);
+    const fp = shellFingerprint(home.html);
+    const motion = fp.split("|")[0];
+    check("S1: design motion token applied (--sf-motion / sf-motion-* on the served page)", ["none", "subtle", "expressive"].includes(motion), motion);
+    globalThis.__shellA = fp;
   }
   check("S1: nav lists ALL confirmed pages", 
     ["About", "Contact", "Gallery", "تاریخچه ما"].every((label) => home.html.includes(label)),
