@@ -114,6 +114,13 @@ async function main() {
     (home.html.match(/<title>([^<]*)<\/title>/) ?? [, "MISSING"])[1]);
   check("S1: OG meta rendered", /property="og:title"/.test(home.html) && /property="og:description"/.test(home.html));
   {
+    // TEMP DEBUG (pre-existing S1 token failure): dump what the preview
+    // actually serves so the missing-tokens cause is visible in CI logs.
+    const styleTags = (home.html.match(/<style/g) ?? []).length;
+    const linkTags = (home.html.match(/<link/g) ?? []).length;
+    const head = (home.html.match(/<head>[\s\S]*?<\/head>/i) ?? ["<head>MISSING</head>"])[0];
+    console.log(`E2E-DEBUG home.html length=${home.html.length} <style>=${styleTags} <link>=${linkTags}`);
+    console.log(`E2E-DEBUG head[0..900]=${head.slice(0, 900).replace(/\s+/g, " ")}`);
     const motion = (home.html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
     check("S1: design motion applied (sf-motion-* class on the runtime shell)", ["none", "subtle", "expressive"].includes(motion), motion);
     globalThis.__shellA = shellFingerprint(home.html);
