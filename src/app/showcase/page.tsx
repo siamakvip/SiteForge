@@ -5,6 +5,7 @@ import { PubShell } from "@/components/pub-shell";
 import {
   getShowcaseCovers,
   getAllShowcaseDetails,
+  getShowcaseDetailSlugs,
   localizeShowcaseDetail,
   localizedTags,
 } from "@/lib/showcase-content";
@@ -15,8 +16,15 @@ import { ShowcaseGrid, type ShowcaseCardMeta, type ShowcaseItem } from "./showca
 export default async function ShowcasePage() {
   await requireLocalePrefix("showcase");
   const { t, locale } = await getT();
+  // 0.19.1: internal wizard industry templates (kind:"template" WITHOUT an
+  // intro JSON — tpl-*) are not public demos: no pages, no screenshots, no
+  // demo URL. They rendered as imageless "Coming soon" cards in mixed
+  // languages. The grid shows Factory demos (template + JSON) and community
+  // samples (kind:"sample") only; the wizard keeps all kind:"template" rows.
+  const detailSlugs = Array.from(getShowcaseDetailSlugs());
   const [rows, covers] = await Promise.all([
     db.showcase.findMany({
+      where: { OR: [{ kind: { not: "template" } }, { slug: { in: detailSlugs } }] },
       orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
     }),
     Promise.resolve(getShowcaseCovers()),

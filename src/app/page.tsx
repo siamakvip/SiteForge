@@ -23,7 +23,7 @@ import { SiteFooter } from "@/components/footer";
 import { HeroStage } from "@/components/landing/hero-stage";
 import { FilmPlayer } from "@/components/landing/film-player";
 import { PubPlans } from "@/components/pub-plans";
-import { getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
+import { getAllShowcaseDetails, getShowcaseDetailSlugs, localizeShowcaseDetail } from "@/lib/showcase-content";
 
 // Landing page. Under URL-based locales (0.19.0) it renders ONLY at
 // /en and /fa (middleware stamps x-sf-locale there). The bare "/" is the
@@ -42,15 +42,23 @@ export default async function LandingPage() {
   const numLocale = locale === "fa" ? "fa-IR" : "en-US";
   const platformRoot = (process.env.PLATFORM_ROOT_HOST ?? "").trim() || null;
 
-  const [showcases, plans] = await Promise.all([
-    db.showcase.findMany({ orderBy: [{ featured: "desc" }, { createdAt: "desc" }], take: 3 }),
+  // 0.19.1: same rule as /showcase — internal wizard industry templates
+  // (kind:"template" without intro JSON) never appear as public demo teasers;
+  // the landing teaser shows Factory demos + community samples only.
+  const publicDetailSlugs = Array.from(getShowcaseDetailSlugs());
+  const [showcaseRows, plans] = await Promise.all([
+    db.showcase.findMany({
+      where: { OR: [{ kind: { not: "template" } }, { slug: { in: publicDetailSlugs } }] },
+      orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
+      take: 3,
+    }),
     db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } }),
   ]);
 
   // Bilingual teaser titles: Showcase Factory rows show their localized brand
   // (intro JSON), community rows keep the DB title.
   const detailBySlug = new Map(getAllShowcaseDetails().map((d) => [d.id, d]));
-  const showcaseCards = showcases.map((s) => {
+  const showcaseCards = showcaseRows.map((s) => {
     const base = detailBySlug.get(s.slug);
     const title = base ? localizeShowcaseDetail(base, locale).brand : s.title;
     return { ...s, title };
@@ -153,7 +161,7 @@ export default async function LandingPage() {
         </section>
 
         {/* ═══ showcase — real data ═══ */}
-        {showcases.length > 0 ? (
+        {showcaseRows.length > 0 ? (
           <section className="section" id="showcase">
             <div className="container">
               <div className="sec-head">

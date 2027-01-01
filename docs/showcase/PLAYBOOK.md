@@ -49,9 +49,9 @@ python3 scripts/optimize.py public/shots/<id> --wide
 
 ## ۷. صفحهٔ معرفی در SiteForge
 
-1. `content/showcase/<id>.json` (schema در `src/lib/showcase-content.ts`). **دوزبانه الزامی:** علاوه بر فیلدهای زبانِ خودِ سایت، بلاک `translations` برای زبان دیگر (fa↔en: industry/tagline/story/designDirection/features/tags) و `brandEn` برای برندهای فارسی بنویس — تا بخش showcase در هر دو زبان SiteForge کامل باشد. اسکریپت `gen-sf-content.mjs` هنگام بازتولید، بلاک دوزبانهٔ موجود را حفظ می‌کند.
+1. `content/showcase/<id>.json` (schema در `src/lib/showcase-content.ts`). **دوزبانه بودن اجباری است — هیچ دمویی تک‌زبانه منتشر نمی‌شود:** علاوه بر فیلدهای زبانِ خودِ سایت، بلاک `translations` برای زبان دیگر (fa↔en: industry/tagline/story/designDirection/features/tags) و `brandEn` برای برندهای فارسی بنویس. قانون: **هر دمو باید در همهٔ زبان‌های فعال SiteForge کامل و کامل‌باشد** — کارت گرید، فیلترهای تگ و صفحهٔ معرفی در `/fa/showcase` باید کاملاً فارسی و در `/en/showcase` کاملاً انگلیسی باشند (نام برند لاتین مجاز است). قفلِ خودکار این قانون: تست `tests/unit/showcase-bilingual.test.ts` (باید سبز شود) و چک‌های e2e-smoke شمارش ۲۰ کارت در هر دو لوکِل. اسکریپت `gen-sf-content.mjs` هنگام بازتولید، بلاک دوزبانهٔ موجود را حفظ می‌کند.
 2. ردیف `Showcase` در `prisma/seed.ts` (kind:"template" + bizType + templatePages) — upsert موجود.
-3. `/showcase/<id>` را در مرورگر چک کن.
+3. `/fa/showcase/<id>` و `/en/showcase/<id>` را در مرورگر چک کن — هر دو باید کاملاً هم‌زبان صفحه باشند.
 
 ## ۸. ثبت و انتشار
 

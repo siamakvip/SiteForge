@@ -12,7 +12,9 @@ async function main() {
   }
   const p = await db.plan.findFirstOrThrow({ where: { slug: "free" } });
   console.log("free plan features array:", Array.isArray(p.featuresJson));
-  const sc = await db.showcase.findFirstOrThrow({ where: { slug: "nova-analytics" } });
+  // 0.19.1: pre-Factory placeholder rows are gone; check a Showcase Factory
+  // template row instead (kind:"template", real spec).
+  const sc = await db.showcase.findFirstOrThrow({ where: { slug: "noor-atelier" } });
   console.log("showcase spec object:", typeof sc.specJson === "object");
 }
 

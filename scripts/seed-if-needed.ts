@@ -56,13 +56,26 @@ async function main() {
     // Showcase Factory rows (kind:"template") are shipped with later releases;
     // an already-initialized DB must still pick them up — otherwise the public
     // /showcase grid stays stuck on the legacy community rows only.
-    const [admins, plans, factoryShowcases] = await Promise.all([
+    // 0.19.1: the six pre-Factory placeholder rows (nova-analytics …) must be
+    // removed from already-initialized databases too — seed.ts deleteMany's
+    // them, so their presence forces a seed run even when everything else is
+    // initialized.
+    const legacySlugs = [
+      "nova-analytics",
+      "ember-coffee",
+      "pulse-fitness",
+      "atlas-studio",
+      "lumen-portfolio",
+      "orbit-startup",
+    ];
+    const [admins, plans, factoryShowcases, legacyShowcases] = await Promise.all([
       db.user.count({ where: { role: "ADMIN" } }),
       db.plan.count(),
       db.showcase.count({ where: { kind: "template" } }),
+      db.showcase.count({ where: { slug: { in: legacySlugs } } }),
     ]);
 
-    if (admins > 0 && plans > 0 && factoryShowcases > 0) {
+    if (admins > 0 && plans > 0 && factoryShowcases > 0 && legacyShowcases === 0) {
       console.log(
         `seed: database already initialized (admin users: ${admins}, plans: ${plans}, showcase rows: ${factoryShowcases}) — skipped`
       );
@@ -70,7 +83,7 @@ async function main() {
     }
 
     console.log(
-      `seed: database needs initialization or showcase update (admin users: ${admins}, plans: ${plans}, showcase factory rows: ${factoryShowcases}) — running prisma/seed.ts`
+      `seed: database needs initialization or showcase update (admin users: ${admins}, plans: ${plans}, showcase factory rows: ${factoryShowcases}, legacy rows: ${legacyShowcases}) — running prisma/seed.ts`
     );
     // prisma/seed.ts executes main() at module load and disconnects its own
     // client. It is idempotent (upserts; existing users are never modified).

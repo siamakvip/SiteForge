@@ -240,6 +240,28 @@ async function main() {
   // names are case-insensitive, so both spellings are SEO-valid.
   check("/fa/showcase advertises hreflang alternates",
     /hreflang="en"/i.test(faHtml) && /hreflang="fa"/i.test(faHtml) && /hreflang="x-default"/i.test(faHtml));
+
+  // 0.19.1 showcase language completeness: all 20 Factory demos on both
+  // locales, zero pre-Factory placeholder rows ("Coming soon", imageless,
+  // single-language), brand copy resolved per locale.
+  const enShow = await fetch(`${BASE}/en/showcase`);
+  const enShowHtml = await enShow.text().catch(() => "");
+  check("prefixed /en/showcase renders → 200", enShow.status === 200, String(enShow.status));
+  const faCards = (faHtml.match(/href="\/fa\/showcase\/[a-z0-9-]+"/g) ?? []).length;
+  const enCards = (enShowHtml.match(/href="\/en\/showcase\/[a-z0-9-]+"/g) ?? []).length;
+  check("/fa/showcase links all 20 Factory demos", faCards >= 20, String(faCards));
+  check("/en/showcase links all 20 Factory demos", enCards >= 20, String(enCards));
+  check("legacy placeholder rows removed from the grid",
+    !faHtml.includes("Nova Analytics") && !faHtml.includes("Ember Coffee") &&
+    !enShowHtml.includes("Nova Analytics") && !enShowHtml.includes("Ember Coffee"));
+  check("internal wizard templates (tpl-*) hidden from the public grid",
+    !faHtml.includes("قالب رستوران") && !faHtml.includes("قالب املاک") &&
+    !enShowHtml.includes("Clinic template") && !enShowHtml.includes("Store template"));
+  check("no imageless 'Coming soon' cards remain on /fa/showcase", !faHtml.includes("به‌زودی"));
+  check("/fa/showcase shows Persian brand copy (استودیو معماری نُه)", faHtml.includes("استودیو معماری نُه"));
+  check("/en/showcase shows English brand copy (Noor Atelier)", enShowHtml.includes("Noor Atelier"));
+  check("/en/showcase card titles are latin for fa brands (Sarmaye-negar)", enShowHtml.includes("Sarmaye-negar"));
+
   const enPage = await fetch(`${BASE}/en/pricing`);
   const enHtml = await enPage.text().catch(() => "");
   check("prefixed /en/pricing renders → 200", enPage.status === 200, String(enPage.status));

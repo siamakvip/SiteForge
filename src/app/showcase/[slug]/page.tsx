@@ -34,7 +34,13 @@ export default async function ShowcaseDetailPage({ params }: Params) {
 
   const { t, locale } = await getT();
   const detail = localizeShowcaseDetail(base, locale);
-  const others = getAllShowcaseDetails().filter((d) => d.id !== detail.id).slice(0, 4);
+  // 0.19.1: the "more demos" strip is resolved per locale too — raw base
+  // details leaked Persian brand/industry copy onto the English page (and
+  // English copy onto the Persian page for the en-language demo sites).
+  const others = getAllShowcaseDetails()
+    .filter((d) => d.id !== detail.id)
+    .slice(0, 4)
+    .map((o) => localizeShowcaseDetail(o, locale));
   const buildHref = "/register";
 
   return (

@@ -221,144 +221,26 @@ async function main() {
     }
   }
 
-  // ---------- Showcase ----------
-  // Phase 1 (problem 2): every entry carries a REAL generated SiteSpec (same
-  // deterministic engine the product uses), so wizard "start from showcase"
-  // style references consume complete specs — palette, theme, layout variants
-  // and content — instead of placeholder shells.
-  const showcases = [
-    {
-      title: "Nova Analytics",
-      slug: "nova-analytics",
-      description: "Dark, data-dense SaaS landing page with live chart highlights.",
-      coverGradient: "linear-gradient(135deg,#0F172A,#6366F1)",
-      tags: "SaaS,Landing,Dark",
-      locale: "en",
-      featured: true,
-      spec: generateSiteSpec({
-        siteName: "Nova Analytics",
-        businessType: "saas",
-        description: "Metrics that matter — product analytics without the noise",
-        audience: "Product teams",
-        pages: ["home", "about", "pricing", "contact"],
-        contentLocales: ["en"],
-        domainMode: "SUBDOMAIN",
-        theme: "dark",
-      }),
-    },
-    {
-      title: "Ember Coffee",
-      slug: "ember-coffee",
-      description: "Warm, artisan cafe site with menu, story and locations sections.",
-      coverGradient: "linear-gradient(135deg,#7C2D12,#F59E0B)",
-      tags: "Cafe,Menu",
-      locale: "en",
-      featured: false,
-      spec: generateSiteSpec({
-        siteName: "Ember Coffee",
-        businessType: "cafe",
-        description: "Slow-roasted, small batch, served with a smile",
-        audience: "Neighborhood regulars",
-        pages: ["home", "about", "gallery", "contact"],
-        contentLocales: ["en"],
-        domainMode: "SUBDOMAIN",
-        theme: "dark",
-        vibe: "warm",
-      }),
-    },
-    {
-      title: "Pulse Fitness",
-      slug: "pulse-fitness",
-      description: "High-energy gym landing page with class schedules and trainers.",
-      coverGradient: "linear-gradient(135deg,#111827,#22D3EE)",
-      tags: "Fitness,Landing",
-      locale: "en",
-      featured: false,
-      spec: generateSiteSpec({
-        siteName: "Pulse Fitness",
-        businessType: "gym",
-        description: "Train louder than doubt",
-        audience: "People who take training seriously",
-        pages: ["home", "services", "pricing", "contact"],
-        contentLocales: ["en"],
-        domainMode: "SUBDOMAIN",
-        theme: "dark",
-        vibe: "vivid",
-      }),
-    },
-    {
-      title: "Atlas Studio",
-      slug: "atlas-studio",
-      description: "Minimal design agency portfolio with case studies and team grid.",
-      coverGradient: "linear-gradient(135deg,#1E1B4B,#8B5CF6)",
-      tags: "Agency,Portfolio",
-      locale: "en",
-      featured: true,
-      spec: generateSiteSpec({
-        siteName: "Atlas Studio",
-        businessType: "agency",
-        description: "Design with intention",
-        audience: "Founders and product leads",
-        pages: ["home", "about", "gallery", "contact"],
-        contentLocales: ["en"],
-        domainMode: "SUBDOMAIN",
-        theme: "light",
-        vibe: "mono",
-      }),
-    },
-    {
-      title: "Lumen Portfolio",
-      slug: "lumen-portfolio",
-      description: "Personal bilingual portfolio with project gallery and CV.",
-      coverGradient: "linear-gradient(135deg,#052E16,#34D399)",
-      tags: "Portfolio,Personal,Bilingual",
-      locale: "fa",
-      featured: false,
-      spec: generateSiteSpec({
-        siteName: "لومن",
-        businessType: "portfolio",
-        description: "نور، قاب‌بندی‌شده — نمونه‌کارهای شخصی",
-        audience: "کارفرمایان و گالری‌ها",
-        pages: ["home", "gallery", "about", "contact"],
-        contentLocales: ["fa"],
-        domainMode: "SUBDOMAIN",
-        theme: "dark",
-        vibe: "earth",
-      }),
-    },
-    {
-      title: "Orbit Startup",
-      slug: "orbit-startup",
-      description: "Bold startup launch page with waitlist CTA and changelog.",
-      coverGradient: "linear-gradient(135deg,#312E81,#EC4899)",
-      tags: "Startup,Landing",
-      locale: "en",
-      featured: true,
-      spec: generateSiteSpec({
-        siteName: "Orbit",
-        businessType: "saas",
-        description: "Ship into orbit — the launch checklist for shipping teams",
-        audience: "Early adopters",
-        pages: ["home", "blog", "contact"],
-        contentLocales: ["en"],
-        domainMode: "SUBDOMAIN",
-        theme: "dark",
-        vibe: "cool",
-      }),
-    },
+  // ---------- Showcase cleanup (0.19.1) ----------
+  // The six pre-Factory demo rows (nova-analytics … orbit-startup) were
+  // single-language placeholder cards: no pages, no screenshots, no demo URL —
+  // they rendered as disabled "Coming soon" cards in English on the Persian
+  // grid. The 20 Showcase Factory rows fully replace them, so existing
+  // databases are cleaned here (idempotent: deleteMany of slugs that must no
+  // longer exist).
+  const legacyShowcaseSlugs = [
+    "nova-analytics",
+    "ember-coffee",
+    "pulse-fitness",
+    "atlas-studio",
+    "lumen-portfolio",
+    "orbit-startup",
   ];
-  for (const s of showcases) {
-    const row = {
-      title: s.title,
-      slug: s.slug,
-      description: s.description,
-      coverGradient: s.coverGradient,
-      tags: s.tags,
-      locale: s.locale,
-      featured: s.featured,
-      specJson: asJson(s.spec),
-    };
-    await db.showcase.upsert({ where: { slug: s.slug }, update: row, create: row });
+  const removed = await db.showcase.deleteMany({
+    where: { slug: { in: legacyShowcaseSlugs } },
+  });
+  if (removed.count > 0) {
+    console.log(`seed: removed ${removed.count} legacy pre-Factory showcase row(s)`);
   }
 
   // ---------- Showcase Factory (20 full showcase sites) ----------
@@ -629,7 +511,7 @@ async function main() {
   console.log("Seed complete:");
   console.log("  admin@siteforge.dev / Admin1234!");
   console.log("  demo@siteforge.dev  / Demo1234!");
-  console.log(`  plans: ${plans.length}, showcases: ${showcases.length}, templates: ${templates.length}`);
+  console.log(`  plans: ${plans.length}, showcases: ${sfShowcases.length}, templates: ${templates.length}`);
 
   // ---------- Growth & Offers Engine (phase 1) ----------
   // System segments are seeded (create-only per key field so admin edits are
