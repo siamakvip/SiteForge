@@ -121,6 +121,10 @@ async function main() {
     const head = (home.html.match(/<head>[\s\S]*?<\/head>/i) ?? ["<head>MISSING</head>"])[0];
     console.log(`E2E-DEBUG home.html length=${home.html.length} <style>=${styleTags} <link>=${linkTags}`);
     console.log(`E2E-DEBUG head[0..900]=${head.slice(0, 900).replace(/\s+/g, " ")}`);
+    const blocks = [...home.html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
+    for (let i = 0; i < blocks.length; i++) {
+      console.log(`E2E-DEBUG style[${i}] len=${blocks[i].length} head=${blocks[i].slice(0, 300).replace(/\s+/g, " ")}`);
+    }
     const motion = (home.html.match(/sf-motion-(none|subtle|expressive)/) ?? ["", ""])[1];
     check("S1: design motion applied (sf-motion-* class on the runtime shell)", ["none", "subtle", "expressive"].includes(motion), motion);
     globalThis.__shellA = shellFingerprint(home.html);
