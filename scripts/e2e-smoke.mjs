@@ -237,7 +237,9 @@ async function main() {
   check("prefixed /fa/showcase renders → 200", faPage.status === 200, String(faPage.status));
   check("/fa/showcase html lang=fa dir=rtl", /<html[^>]+lang="fa"[^>]*dir="rtl"|<html[^>]+dir="rtl"[^>]*lang="fa"/.test(faHtml));
   check("/fa/showcase advertises hreflang alternates",
-    faHtml.includes('hreflang="en"') && faHtml.includes('hreflang="fa"') && faHtml.includes('hreflang="x-default"'));
+    faHtml.includes('hreflang="en"') && faHtml.includes('hreflang="fa"') && faHtml.includes('hreflang="x-default"'),
+    // TEMP DEBUG: dump the alternates links actually served
+    [...faHtml.matchAll(/<link[^>]+rel="alternate"[^>]*>/g)].map((m) => m[0].slice(0, 160)).join(" ¶ ") || "NONE");
   const enPage = await fetch(`${BASE}/en/pricing`);
   const enHtml = await enPage.text().catch(() => "");
   check("prefixed /en/pricing renders → 200", enPage.status === 200, String(enPage.status));
