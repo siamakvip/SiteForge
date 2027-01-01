@@ -236,10 +236,10 @@ async function main() {
   const faHtml = await faPage.text().catch(() => "");
   check("prefixed /fa/showcase renders → 200", faPage.status === 200, String(faPage.status));
   check("/fa/showcase html lang=fa dir=rtl", /<html[^>]+lang="fa"[^>]*dir="rtl"|<html[^>]+dir="rtl"[^>]*lang="fa"/.test(faHtml));
+  // React 19 renders the attribute camelCase (hrefLang=…); HTML attribute
+  // names are case-insensitive, so both spellings are SEO-valid.
   check("/fa/showcase advertises hreflang alternates",
-    faHtml.includes('hreflang="en"') && faHtml.includes('hreflang="fa"') && faHtml.includes('hreflang="x-default"'),
-    // TEMP DEBUG: dump the alternates links actually served
-    [...faHtml.matchAll(/<link[^>]+rel="alternate"[^>]*>/g)].map((m) => m[0].slice(0, 160)).join(" ¶ ") || "NONE");
+    /hreflang="en"/i.test(faHtml) && /hreflang="fa"/i.test(faHtml) && /hreflang="x-default"/i.test(faHtml));
   const enPage = await fetch(`${BASE}/en/pricing`);
   const enHtml = await enPage.text().catch(() => "");
   check("prefixed /en/pricing renders → 200", enPage.status === 200, String(enPage.status));
