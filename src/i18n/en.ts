@@ -989,7 +989,7 @@ export const en = {
   "film.p":
     "A short walkthrough of the whole flow: describe the idea, watch the agent build, edit live, then publish.",
   "film.hint": "Watch with sound",
-  "film.chip": "Product film · 1:04",
+  "film.chip": "Product film · 0:59",
   "film.play": "Play video",
   "how.kicker": "The build process",
   "how.h2": "From idea to publish, in four steps",

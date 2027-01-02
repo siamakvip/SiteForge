@@ -33,10 +33,16 @@ export function FilmPlayer({ locale }: { locale: string }) {
 
   const tt = (k: string) => t(k as TranslationKey);
 
+  // Per-locale intro film (v3): the fa film demos Cafe Oura in Persian,
+  // the en film demos Maple & Bean in English. The old bilingual v3b film
+  // is fully replaced by these two.
+  const filmSrc =
+    locale === "fa" ? "/film/siteforge-film-fa-v3.mp4" : "/film/siteforge-film-en-v3.mp4";
+
   return (
     <div className="player" id={id} ref={wrapRef}>
       <div className="player-frame">
-        <video ref={videoRef} src="/film/siteforge-film-v3b.mp4" preload="metadata" playsInline onEnded={onEnded} />
+        <video ref={videoRef} src={filmSrc} preload="metadata" playsInline onEnded={onEnded} />
         <div className="player-veil">
           <button className="play-btn" aria-label={tt("film.play")} onClick={play} type="button">
             <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true">
