@@ -32,7 +32,7 @@
     "Intl fa-IR dates",
     "localStorage Demo"
   ],
-  "demoUrl": "https://siteforge-showcase-vt9o.zai-ai.site/tandarost/",
+  "demoUrl": "/demos/tandarost/",
   "shots": {
     "home": "/showcase/tandarost/home-desktop.webp",
     "shot1": "/showcase/tandarost/shot-1-desktop.webp",

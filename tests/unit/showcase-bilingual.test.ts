@@ -62,7 +62,10 @@ test("showcase: every demo JSON is structurally complete (brand, copy, pages, sh
     assert.ok(d.designDirection, `${id}: designDirection`);
     assert.ok((d.features?.length ?? 0) >= 3, `${id}: at least 3 features`);
     assert.ok((d.pages?.length ?? 0) >= 5, `${id}: at least 5 pages`);
-    assert.ok(d.demoUrl && d.demoUrl.startsWith("https://"), `${id}: public demoUrl`);
+    // Self-hosted demos (0.19.3): the demo must live on OUR domain under
+    // /demos/<id>/ (relocated static export) — external demo hosts forbidden.
+    assert.ok(d.demoUrl && d.demoUrl.startsWith("/demos/"), `${id}: self-hosted /demos/<id>/ demoUrl`);
+    assert.ok(d.demoUrl === `/demos/${d.id}/`, `${id}: demoUrl matches /demos/<id>/`);
     assert.ok(d.shots?.home, `${id}: real screenshot cover — imageless "Coming soon" cards are forbidden`);
   }
 });

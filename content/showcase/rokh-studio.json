@@ -30,7 +30,7 @@
     "Swiss grid",
     "localStorage Demo"
   ],
-  "demoUrl": "https://siteforge-showcase-vt9o.zai-ai.site/rokh-studio/",
+  "demoUrl": "/demos/rokh-studio/",
   "shots": {
     "home": "/showcase/rokh-studio/home-desktop.webp",
     "shot1": "/showcase/rokh-studio/shot-1-desktop.webp",

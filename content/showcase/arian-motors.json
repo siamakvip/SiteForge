@@ -31,7 +31,7 @@
     "Mono numerals",
     "localStorage Demo"
   ],
-  "demoUrl": "https://siteforge-showcase-vt9o.zai-ai.site/arian-motors/",
+  "demoUrl": "/demos/arian-motors/",
   "shots": {
     "home": "/showcase/arian-motors/home-desktop.webp",
     "shot1": "/showcase/arian-motors/shot-1-desktop.webp",

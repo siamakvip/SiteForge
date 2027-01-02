@@ -34,11 +34,13 @@ export default async function ShowcaseDetailPage({ params }: Params) {
 
   const { t, locale } = await getT();
   const detail = localizeShowcaseDetail(base, locale);
-  // 0.19.1: the "more demos" strip is resolved per locale too — raw base
+  // 0.19.1: the "more demos" strip resolves per locale too — raw base
   // details leaked Persian brand/industry copy onto the English page (and
   // English copy onto the Persian page for the en-language demo sites).
+  // 0.19.3: the strip is also same-language only — every demo is BUILT in
+  // one language, so a fa demo must never be suggested next to an en one.
   const others = getAllShowcaseDetails()
-    .filter((d) => d.id !== detail.id)
+    .filter((d) => d.id !== detail.id && d.lang === detail.lang)
     .slice(0, 4)
     .map((o) => localizeShowcaseDetail(o, locale));
   const buildHref = "/register";
@@ -86,19 +88,9 @@ export default async function ShowcaseDetailPage({ params }: Params) {
         </div>
       </div>
 
-      {detail.shots ? (
-        <figure className="mt-2 overflow-hidden rounded-2xl border border-rule bg-paper">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={detail.shots.home}
-            alt={`${detail.brand} — ${t("show.detail.homeShotAlt")}`}
-            className="w-full"
-            loading="eager"
-          />
-        </figure>
-      ) : null}
-
-      <section className="mt-10 grid gap-6 lg:grid-cols-2">
+      {/* 0.19.3: the WHAT comes first — design direction and the implemented
+          features, then the screenshots that show them. */}
+      <section className="mt-2 grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-rule bg-paper p-6">
           <h2 className="text-base font-bold text-ink">{t("show.detail.design")}</h2>
           <p className="mt-3 text-sm leading-7 text-muted">{detail.designDirection}</p>
@@ -131,6 +123,15 @@ export default async function ShowcaseDetailPage({ params }: Params) {
       {detail.shots ? (
         <section className="mt-10">
           <h2 className="text-base font-bold text-ink">{t("show.detail.shots")}</h2>
+          <figure className="mt-4 overflow-hidden rounded-2xl border border-rule bg-paper">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={detail.shots.home}
+              alt={`${detail.brand} — ${t("show.detail.homeShotAlt")}`}
+              className="w-full"
+              loading="eager"
+            />
+          </figure>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {[detail.shots.shot1, detail.shots.shot2].filter(Boolean).map((src, i) => (
               <figure key={src} className="overflow-hidden rounded-2xl border border-rule bg-paper">
@@ -139,12 +140,25 @@ export default async function ShowcaseDetailPage({ params }: Params) {
               </figure>
             ))}
           </div>
+          {/* 0.19.3: the full-page mobile screenshot used to render as a very
+              long, page-breaking image. It now lives inside a phone frame the
+              size of a real phone: scroll it by hand, or hover on desktop and
+              it auto-scrolls (reduced-motion users keep manual scroll only). */}
           {detail.shots.mobile ? (
-            <figure className="mx-auto mt-4 max-w-xs overflow-hidden rounded-2xl border border-rule bg-paper">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={detail.shots.mobile} alt={`${detail.brand} — ${t("show.detail.shotsMobile")}`} className="w-full" loading="lazy" />
-              <figcaption className="border-t border-rule bg-paper px-3 py-2 text-center text-xs text-muted">
-                {t("show.detail.shotsMobile")}
+            <figure className="pub-phone mt-6">
+              <div className="phone-chassis">
+                <span className="phone-notch" aria-hidden="true"></span>
+                <div className="phone-screen" tabIndex={0} aria-label={t("show.detail.shotsMobile")}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={detail.shots.mobile}
+                    alt={`${detail.brand} — ${t("show.detail.shotsMobile")}`}
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+              <figcaption className="mt-3 text-center text-xs text-muted">
+                {t("show.detail.shotsMobile")} · {t("show.detail.mobileHint")}
               </figcaption>
             </figure>
           ) : null}

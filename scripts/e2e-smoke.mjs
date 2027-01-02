@@ -241,16 +241,40 @@ async function main() {
   check("/fa/showcase advertises hreflang alternates",
     /hreflang="en"/i.test(faHtml) && /hreflang="fa"/i.test(faHtml) && /hreflang="x-default"/i.test(faHtml));
 
-  // 0.19.1 showcase language completeness: all 20 Factory demos on both
-  // locales, zero pre-Factory placeholder rows ("Coming soon", imageless,
-  // single-language), brand copy resolved per locale.
+  // 0.19.1→0.19.3 showcase language completeness: every demo shows on the
+  // locale it was BUILT in (per-language grid), zero pre-Factory placeholder
+  // rows ("Coming soon", imageless, single-language), brand copy per locale.
+  // Expected per-locale card counts are derived from content/showcase JSONs
+  // so future Factory waves keep the smoke test truthful without edits here.
   const enShow = await fetch(`${BASE}/en/showcase`);
   const enShowHtml = await enShow.text().catch(() => "");
   check("prefixed /en/showcase renders → 200", enShow.status === 200, String(enShow.status));
+  const { existsSync, readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const contentDir = join(process.cwd(), "content", "showcase");
+  const langCount = { fa: 0, en: 0 };
+  const idsByLang = { fa: [], en: [] };
+  if (existsSync(contentDir)) {
+    for (const f of readdirSync(contentDir)) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const d = JSON.parse(readFileSync(join(contentDir, f), "utf8"));
+        const lang = d.lang === "en" ? "en" : "fa";
+        langCount[lang] += 1;
+        idsByLang[lang].push(d.id);
+      } catch { /* bad JSON — the unit tests catch it */ }
+    }
+  }
   const faCards = (faHtml.match(/href="\/fa\/showcase\/[a-z0-9-]+"/g) ?? []).length;
   const enCards = (enShowHtml.match(/href="\/en\/showcase\/[a-z0-9-]+"/g) ?? []).length;
-  check("/fa/showcase links all 20 Factory demos", faCards >= 20, String(faCards));
-  check("/en/showcase links all 20 Factory demos", enCards >= 20, String(enCards));
+  check("/fa/showcase shows exactly the fa-language demos", faCards === langCount.fa, `${faCards}/${langCount.fa}`);
+  check("/en/showcase shows exactly the en-language demos", enCards === langCount.en, `${enCards}/${langCount.en}`);
+  check("/fa/showcase hides en-language demos",
+    idsByLang.en.every((id) => !faHtml.includes(`href="/fa/showcase/${id}"`)),
+    idsByLang.en.join(","));
+  check("/en/showcase hides fa-language demos",
+    idsByLang.fa.every((id) => !enShowHtml.includes(`href="/en/showcase/${id}"`)),
+    `${idsByLang.fa.length} fa demos`);
   check("legacy placeholder rows removed from the grid",
     !faHtml.includes("Nova Analytics") && !faHtml.includes("Ember Coffee") &&
     !enShowHtml.includes("Nova Analytics") && !enShowHtml.includes("Ember Coffee"));

@@ -68,6 +68,7 @@ export const en = {
   "show.detail.pages": "Site pages",
   "show.detail.shots": "Real browser screenshots",
   "show.detail.shotsMobile": "Mobile version",
+  "show.detail.mobileHint": "scroll inside the frame, or hover to auto-scroll",
   "show.detail.homeShotAlt": "Full desktop-browser view of the home page",
   "show.detail.demo": "View live demo",
   "show.detail.preview": "Live preview",
@@ -1029,6 +1030,9 @@ export const en = {
   "show.kicker": "Showcase",
   "show.h2": "Sites built with SiteForge",
   "show.p": "A few real examples from users; all of them went from idea to publish in under an hour.",
+  // 0.19.3: the grid filters demos by the language they were BUILT in.
+  "show.langNote": "Demos are listed in the language each site was built in — the Persian-language demos live on the Persian page:",
+  "show.langNoteLink": "Browse Persian demos",
   "pr.kicker": "Pricing",
   "pr.h2": "Start free, upgrade whenever you like",
   "pr.p": "Tokens are the agent’s fuel; every build and edit uses up some of them.",

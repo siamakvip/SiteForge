@@ -226,7 +226,11 @@ for (const s of SITES) {
     pages: s.pages,
     tech: m.tech,
     ...(Object.keys(bi.translations).length ? { translations: bi.translations } : {}),
-    demoUrl: "",
+    // Self-hosted demos: showcases/out/ is relocated into the main app's
+    // public/demos/ by scripts/relocate.mjs (run it after `npm run build`),
+    // so every demo lives on OUR domain at /demos/<id>/ — never an external
+    // host. Relative URL: works for links, iframes and any deployment origin.
+    demoUrl: `/demos/${s.id}/`,
     shots: hasShots
       ? {
           home: `/showcase/${s.id}/home-desktop.webp`,

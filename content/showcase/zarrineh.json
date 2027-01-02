@@ -31,7 +31,7 @@
     "Dark theme",
     "localStorage Demo"
   ],
-  "demoUrl": "https://siteforge-showcase-vt9o.zai-ai.site/zarrineh/",
+  "demoUrl": "/demos/zarrineh/",
   "shots": {
     "home": "/showcase/zarrineh/home-desktop.webp",
     "shot1": "/showcase/zarrineh/shot-1-desktop.webp",

@@ -10,6 +10,8 @@ import {
   localizedTags,
 } from "@/lib/showcase-content";
 import { ShowcaseGrid, type ShowcaseCardMeta, type ShowcaseItem } from "./showcase-grid";
+import { localeUrl } from "@/i18n/url";
+import Link from "next/link";
 
 /** Locale-prefixed public page (0.19.0): /en/showcase, /fa/showcase. The bare
  *  /showcase is a legacy URL → permanent redirect to the default locale. */
@@ -30,20 +32,12 @@ export default async function ShowcasePage() {
     Promise.resolve(getShowcaseCovers()),
   ]);
 
-  const items: ShowcaseItem[] = rows.map((r) => ({
-    id: r.id,
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    coverGradient: r.coverGradient,
-    tags: r.tags,
-    featured: r.featured,
-  }));
-
   // Locale-resolved card copy for Showcase Factory rows (their DB row is
   // single-language; the intro JSONs are bilingual).
+  const details = getAllShowcaseDetails();
+  const detailBySlug = new Map(details.map((d) => [d.id, d]));
   const meta = new Map<string, ShowcaseCardMeta>();
-  for (const base of getAllShowcaseDetails()) {
+  for (const base of details) {
     const row = rows.find((r) => r.slug === base.id);
     const d = localizeShowcaseDetail(base, locale);
     meta.set(base.id, {
@@ -54,6 +48,30 @@ export default async function ShowcasePage() {
     });
   }
 
+  // 0.19.3: the grid is per-language. Every demo is BUILT in one language
+  // (the demo site itself, not the intro copy, which stays bilingual); a
+  // fa demo on /en/showcase would look broken to an English visitor and vice
+  // versa. A row shows on the locale it was built for: intro-JSON lang for
+  // Factory demos, DB locale for community rows, unknown → shown everywhere.
+  const langOfRow = (slug: string, rowLocale: string): "fa" | "en" | null =>
+    detailBySlug.get(slug)?.lang ?? (rowLocale === "fa" || rowLocale === "en" ? rowLocale : null);
+  const visible = rows.filter((r) => {
+    const l = langOfRow(r.slug, r.locale);
+    return l === null || l === locale;
+  });
+  const hidden = rows.length - visible.length;
+
+  const items: ShowcaseItem[] = visible.map((r) => ({
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    description: r.description,
+    coverGradient: r.coverGradient,
+    tags: r.tags,
+    featured: r.featured,
+  }));
+
+  const other = locale === "fa" ? "en" : "fa";
   return (
     <PubShell>
       <div className="page-head">
@@ -63,6 +81,14 @@ export default async function ShowcasePage() {
         </span>
         <h1>{t("show.h2")}</h1>
         <p>{t("show.sub")}</p>
+        {hidden > 0 ? (
+          <p className="mt-2 text-sm text-muted">
+            {t("show.langNote")}{" "}
+            <Link href={localeUrl(other, "showcase")} className="font-medium text-link hover:underline">
+              {t("show.langNoteLink")}
+            </Link>
+          </p>
+        ) : null}
       </div>
       <ShowcaseGrid items={items} locale={locale} covers={covers} meta={meta} />
     </PubShell>

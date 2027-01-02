@@ -1936,3 +1936,65 @@ html[lang="en"] .pub .foot h4 {
     scroll-behavior: auto;
   }
 }
+
+/* ── showcase detail: mobile screenshot inside a real-size phone frame ──
+   The full-page mobile shot is thousands of px tall; rendering it inline
+   wrecked the page. Inside the chassis it scrolls by hand (wheel/touch) and
+   auto-scrolls on desktop hover; reduced-motion users get manual scroll. */
+.pub-phone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 340px;
+  margin: 28px auto 0;
+}
+.pub-phone .phone-chassis {
+  position: relative;
+  width: 100%;
+  border-radius: 42px;
+  background: #16181d;
+  padding: 10px;
+  box-shadow:
+    0 30px 60px -30px rgba(23, 20, 16, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.pub-phone .phone-notch {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 110px;
+  height: 20px;
+  background: #16181d;
+  border-radius: 0 0 12px 12px;
+  z-index: 2;
+}
+.pub-phone .phone-screen {
+  height: 540px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 32px;
+  background: #ffffff;
+  scrollbar-width: none;
+}
+.pub-phone .phone-screen::-webkit-scrollbar {
+  display: none;
+}
+.pub-phone .phone-screen img {
+  display: block;
+  width: 100%;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pub-phone .phone-screen:hover img {
+    animation: pub-phone-scroll 22s ease-in-out forwards;
+  }
+}
+@keyframes pub-phone-scroll {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    /* -100% is the img's own height: slides exactly to the bottom edge. */
+    transform: translateY(calc(-100% + 540px));
+  }
+}

@@ -45,12 +45,13 @@ export default async function LandingPage() {
   // 0.19.1: same rule as /showcase — internal wizard industry templates
   // (kind:"template" without intro JSON) never appear as public demo teasers;
   // the landing teaser shows Factory demos + community samples only.
+  // 0.19.3: same per-language rule as the grid — a demo teaser shows on the
+  // locale the demo was BUILT in (intro-JSON lang; unknown → shown anywhere).
   const publicDetailSlugs = Array.from(getShowcaseDetailSlugs());
-  const [showcaseRows, plans] = await Promise.all([
+  const [showcaseRowsAll, plans] = await Promise.all([
     db.showcase.findMany({
       where: { OR: [{ kind: { not: "template" } }, { slug: { in: publicDetailSlugs } }] },
       orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
-      take: 3,
     }),
     db.plan.findMany({ where: { active: true }, orderBy: { priceUsd: "asc" } }),
   ]);
@@ -58,6 +59,12 @@ export default async function LandingPage() {
   // Bilingual teaser titles: Showcase Factory rows show their localized brand
   // (intro JSON), community rows keep the DB title.
   const detailBySlug = new Map(getAllShowcaseDetails().map((d) => [d.id, d]));
+  const showcaseRows = showcaseRowsAll
+    .filter((s) => {
+      const lang = detailBySlug.get(s.slug)?.lang ?? (s.locale === "fa" || s.locale === "en" ? s.locale : null);
+      return lang === null || lang === locale;
+    })
+    .slice(0, 3);
   const showcaseCards = showcaseRows.map((s) => {
     const base = detailBySlug.get(s.slug);
     const title = base ? localizeShowcaseDetail(base, locale).brand : s.title;
