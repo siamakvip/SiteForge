@@ -1,6 +1,7 @@
 {
   "id": "afaq-university",
   "brand": "دانشگاه آفاق",
+  "brandEn": "Afaq University",
   "industry": "دانشگاه / مؤسسهٔ آموزشی",
   "lang": "fa",
   "accent": "#9A7B4F",
@@ -32,14 +33,6 @@
     "Naskh display font",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/afaq-university/",
-  "shots": {
-    "home": "/showcase/afaq-university/home-desktop.webp",
-    "shot1": "/showcase/afaq-university/shot-1-desktop.webp",
-    "shot2": "/showcase/afaq-university/shot-2-desktop.webp",
-    "mobile": "/showcase/afaq-university/home-mobile.webp"
-  },
-  "brandEn": "Afaq University",
   "translations": {
     "en": {
       "industry": "University / Educational Institute",
@@ -60,5 +53,30 @@
         "Institutional"
       ]
     }
+  },
+  "demoUrl": "/demos/afaq-university/",
+  "demoUrlAlt": "/demos/en/afaq-university/",
+  "pagesAlt": [
+    "/en/afaq-university",
+    "/en/afaq-university/faculties",
+    "/en/afaq-university/faculties/mohandesih",
+    "/en/afaq-university/faculties/honar",
+    "/en/afaq-university/ghabul",
+    "/en/afaq-university/pajohesh",
+    "/en/afaq-university/akhbar",
+    "/en/afaq-university/pardis",
+    "/en/afaq-university/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/afaq-university/alt-home-desktop.webp",
+    "shot1": "/showcase/afaq-university/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/afaq-university/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/afaq-university/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/afaq-university/home-desktop.webp",
+    "shot1": "/showcase/afaq-university/shot-1-desktop.webp",
+    "shot2": "/showcase/afaq-university/shot-2-desktop.webp",
+    "mobile": "/showcase/afaq-university/home-mobile.webp"
   }
 }

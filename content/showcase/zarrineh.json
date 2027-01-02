@@ -1,6 +1,7 @@
 {
   "id": "zarrineh",
   "brand": "زرینه",
+  "brandEn": "Zarrineh",
   "industry": "جواهرات و ساعت",
   "lang": "fa",
   "accent": "#D9C08F",
@@ -31,14 +32,6 @@
     "Dark theme",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/zarrineh/",
-  "shots": {
-    "home": "/showcase/zarrineh/home-desktop.webp",
-    "shot1": "/showcase/zarrineh/shot-1-desktop.webp",
-    "shot2": "/showcase/zarrineh/shot-2-desktop.webp",
-    "mobile": "/showcase/zarrineh/home-mobile.webp"
-  },
-  "brandEn": "Zarrineh",
   "translations": {
     "en": {
       "industry": "Jewelry & Watches",
@@ -59,5 +52,29 @@
         "Luxury"
       ]
     }
+  },
+  "demoUrl": "/demos/zarrineh/",
+  "demoUrlAlt": "/demos/en/zarrineh/",
+  "pagesAlt": [
+    "/en/zarrineh",
+    "/en/zarrineh/collections",
+    "/en/zarrineh/collections/marvasi-1404",
+    "/en/zarrineh/shop/products/ring-ava",
+    "/en/zarrineh/shop/products/gholabai-shab",
+    "/en/zarrineh/atelier",
+    "/en/zarrineh/services",
+    "/en/zarrineh/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/zarrineh/alt-home-desktop.webp",
+    "shot1": "/showcase/zarrineh/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/zarrineh/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/zarrineh/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/zarrineh/home-desktop.webp",
+    "shot1": "/showcase/zarrineh/shot-1-desktop.webp",
+    "shot2": "/showcase/zarrineh/shot-2-desktop.webp",
+    "mobile": "/showcase/zarrineh/home-mobile.webp"
   }
 }

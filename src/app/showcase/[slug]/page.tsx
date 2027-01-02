@@ -6,7 +6,7 @@ import { getT } from "@/i18n";
 import { requireLocalePrefix, publicPageMetadata } from "@/i18n/public-page";
 import { localeUrl } from "@/i18n/url";
 import { PubShell } from "@/components/pub-shell";
-import { getShowcaseDetail, getAllShowcaseDetails, localizeShowcaseDetail } from "@/lib/showcase-content";
+import { getShowcaseDetail, getAllShowcaseDetails, localizeShowcaseDetail, showcaseLangs } from "@/lib/showcase-content";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -37,10 +37,10 @@ export default async function ShowcaseDetailPage({ params }: Params) {
   // 0.19.1: the "more demos" strip resolves per locale too — raw base
   // details leaked Persian brand/industry copy onto the English page (and
   // English copy onto the Persian page for the en-language demo sites).
-  // 0.19.3: the strip is also same-language only — every demo is BUILT in
-  // one language, so a fa demo must never be suggested next to an en one.
+  // 0.20.0: every Factory demo is bilingual, so the strip suggests demos
+  // that are BUILT in the current locale (bilingual → all of them).
   const others = getAllShowcaseDetails()
-    .filter((d) => d.id !== detail.id && d.lang === detail.lang)
+    .filter((d) => d.id !== detail.id && showcaseLangs(d).includes(locale as "fa" | "en"))
     .slice(0, 4)
     .map((o) => localizeShowcaseDetail(o, locale));
   const buildHref = "/register";
@@ -60,7 +60,9 @@ export default async function ShowcaseDetailPage({ params }: Params) {
             {detail.industry}
           </span>
           <span className="rounded-full border border-rule bg-soft px-3 py-1 text-xs font-medium text-muted">
-            {t(detail.lang === "en" ? "show.detail.langEn" : "show.detail.langFa")}
+            {showcaseLangs(base).length > 1
+              ? t("show.detail.langBoth")
+              : t(base.lang === "en" ? "show.detail.langEn" : "show.detail.langFa")}
           </span>
           <span className="rounded-full border border-rule bg-soft px-3 py-1 text-xs font-medium text-muted">
             {detail.pages.length} {t("show.detail.pagesUnit")}

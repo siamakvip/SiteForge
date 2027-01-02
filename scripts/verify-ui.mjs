@@ -156,6 +156,40 @@ await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/13-login-en.png` });
 await noHScroll(page, "/login desktop");
 
+// ---------- 5b) bilingual showcase (0.20.0): all 20 demos on both locales ----------
+// EN grid must list the Persian-brand demos with locale-resolved intro copy,
+// EN detail must embed the EN-built demo tree and its EN screenshots — and
+// the mirror must hold for the EN-brand demos on the FA locale.
+{
+  await page.goto(BASE + "/en/showcase", { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForTimeout(500);
+  const enGrid = await page.evaluate(() => {
+    const links = Array.from(document.querySelectorAll('a[href*="/showcase/reshteh-conf"]'));
+    const covers = Array.from(document.querySelectorAll("img[src*='alt-home-desktop']")).length;
+    return { hasReshteh: links.length > 0, altCovers: covers };
+  });
+  note("EN showcase grid lists bilingual FA demos", enGrid.hasReshteh, `reshteh-conf card links=${enGrid.altCovers} alt covers=${enGrid.altCovers}`);
+  await page.goto(BASE + "/en/showcase/reshteh-conf", { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForTimeout(500);
+  const enDetail = await page.evaluate(() => {
+    const iframe = document.querySelector("iframe");
+    const altShot = document.querySelector("img[src*='/showcase/reshteh-conf/alt-home-desktop.webp']");
+    const chip = Array.from(document.querySelectorAll("span")).some((s) => /Persian \+ English/.test(s.textContent || ""));
+    return { src: iframe?.getAttribute("src") || "", altShot: !!altShot, chip };
+  });
+  note("EN reshteh-conf detail embeds the EN demo tree", enDetail.src === "/demos/en/reshteh-conf/", `iframe=${enDetail.src}`);
+  note("EN reshteh-conf detail shows EN screenshots + bilingual chip", enDetail.altShot && enDetail.chip, `altShot=${enDetail.altShot} chip=${enDetail.chip}`);
+  await page.goto(BASE + "/fa/showcase/lissan-ai", { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForTimeout(500);
+  const faDetail = await page.evaluate(() => {
+    const iframe = document.querySelector("iframe");
+    const altShot = document.querySelector("img[src*='/showcase/lissan-ai/alt-home-desktop.webp']");
+    return { src: iframe?.getAttribute("src") || "", altShot: !!altShot };
+  });
+  note("FA lissan-ai detail embeds the FA demo tree", faDetail.src === "/demos/fa/lissan-ai/", `iframe=${faDetail.src}`);
+  note("FA lissan-ai detail shows FA screenshots", faDetail.altShot, `altShot=${faDetail.altShot}`);
+}
+
 // ---------- 6) auth: demo user → dashboard ----------
 await page.goto(BASE + "/login");
 await page.fill("#email", "demo@siteforge.dev");

@@ -518,11 +518,26 @@ export function isEmail(v: string): boolean {
 
 /* ---------------- Demo footer (honesty line) ---------------- */
 
-export function DemoFooter({ siteName }: { siteName: string }) {
+export function DemoFooter({ siteName, lang = "fa" }: { siteName: string; lang?: "fa" | "en" }) {
   return (
     <p className="u-demo-line">
-      {siteName} یک سایت نمایشی است که با <a href="https://burya.ir" target="_blank" rel="noreferrer">SiteForge</a> ساخته شده؛
-      همهٔ نام‌ها، اعداد و رویدادها فرضی‌اند.
+      {lang === "en" ? (
+        <>
+          {siteName} is a demo website built with{" "}
+          <a href="https://burya.ir" target="_blank" rel="noreferrer">
+            SiteForge
+          </a>
+          ; all names, numbers and events are fictional.
+        </>
+      ) : (
+        <>
+          {siteName} یک سایت نمایشی است که با{" "}
+          <a href="https://burya.ir" target="_blank" rel="noreferrer">
+            SiteForge
+          </a>{" "}
+          ساخته شده؛ همهٔ نام‌ها، اعداد و رویدادها فرضی‌اند.
+        </>
+      )}
       <style jsx global>{`
         .u-demo-line {
           font-size: 12.5px;

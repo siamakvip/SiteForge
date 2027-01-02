@@ -1,6 +1,7 @@
 {
   "id": "sabalan-industry",
   "brand": "صنعت‌گستر سبلان",
+  "brandEn": "Sabalan Industry",
   "industry": "شرکت صنعتی و تولیدی",
   "lang": "fa",
   "accent": "#E8A020",
@@ -31,14 +32,6 @@
     "Interactive SVG",
     "Dark industrial"
   ],
-  "demoUrl": "/demos/sabalan-industry/",
-  "shots": {
-    "home": "/showcase/sabalan-industry/home-desktop.webp",
-    "shot1": "/showcase/sabalan-industry/shot-1-desktop.webp",
-    "shot2": "/showcase/sabalan-industry/shot-2-desktop.webp",
-    "mobile": "/showcase/sabalan-industry/home-mobile.webp"
-  },
-  "brandEn": "Sabalan Industry",
   "translations": {
     "en": {
       "industry": "Industrial & Manufacturing",
@@ -59,5 +52,29 @@
         "Isometric"
       ]
     }
+  },
+  "demoUrl": "/demos/sabalan-industry/",
+  "demoUrlAlt": "/demos/en/sabalan-industry/",
+  "pagesAlt": [
+    "/en/sabalan-industry",
+    "/en/sabalan-industry/products",
+    "/en/sabalan-industry/products/mashin-bastebandi-rotary",
+    "/en/sabalan-industry/products/nam-naghaleh-modular",
+    "/en/sabalan-industry/tavanmandi",
+    "/en/sabalan-industry/projects",
+    "/en/sabalan-industry/about",
+    "/en/sabalan-industry/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/sabalan-industry/alt-home-desktop.webp",
+    "shot1": "/showcase/sabalan-industry/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/sabalan-industry/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/sabalan-industry/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/sabalan-industry/home-desktop.webp",
+    "shot1": "/showcase/sabalan-industry/shot-1-desktop.webp",
+    "shot2": "/showcase/sabalan-industry/shot-2-desktop.webp",
+    "mobile": "/showcase/sabalan-industry/home-mobile.webp"
   }
 }

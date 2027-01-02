@@ -1,0 +1,8 @@
+/* theme.alt.css — نسخهٔ فارسی (RTL) Lissan AI.
+ * فقط بازنویسی متغیرهای فونتِ theme.css، با همان سلکتور .s-lissan
+ * و پس از آن بارگذاری می‌شود تا برنده شود. --font-mono دست‌نخورده می‌ماند. */
+
+.s-lissan {
+  --font-body: "Vazirmatn", Inter, system-ui, sans-serif;
+  --font-display: "Vazirmatn", Inter, system-ui, sans-serif;
+}

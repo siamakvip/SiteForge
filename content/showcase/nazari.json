@@ -1,7 +1,8 @@
 {
   "id": "nazari",
   "brand": "Nazari",
-  "industry": "Artist / Photographer",
+  "brandEn": "Nazari",
+  "industry": "هنرمند / عکاس",
   "lang": "en",
   "accent": "#8C8578",
   "tagline": "Photographs of roads, water, and night crossings",
@@ -30,14 +31,6 @@
     "English/LTR",
     "Fraunces + Inter"
   ],
-  "demoUrl": "/demos/nazari/",
-  "shots": {
-    "home": "/showcase/nazari/home-desktop.webp",
-    "shot1": "/showcase/nazari/shot-1-desktop.webp",
-    "shot2": "/showcase/nazari/shot-2-desktop.webp",
-    "mobile": "/showcase/nazari/home-mobile.webp"
-  },
-  "brandEn": "Nazari",
   "translations": {
     "fa": {
       "industry": "هنرمند / عکاس",
@@ -58,5 +51,28 @@
         "گالری"
       ]
     }
+  },
+  "demoUrl": "/demos/nazari/",
+  "demoUrlAlt": "/demos/fa/nazari/",
+  "pagesAlt": [
+    "/fa/nazari",
+    "/fa/nazari/series",
+    "/fa/nazari/series/salt-roads",
+    "/fa/nazari/series/night-ferries",
+    "/fa/nazari/about",
+    "/fa/nazari/prints",
+    "/fa/nazari/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/nazari/alt-home-desktop.webp",
+    "shot1": "/showcase/nazari/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/nazari/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/nazari/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/nazari/home-desktop.webp",
+    "shot1": "/showcase/nazari/shot-1-desktop.webp",
+    "shot2": "/showcase/nazari/shot-2-desktop.webp",
+    "mobile": "/showcase/nazari/home-mobile.webp"
   }
 }

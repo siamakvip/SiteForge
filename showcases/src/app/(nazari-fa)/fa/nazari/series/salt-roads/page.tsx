@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SeriesDetail, SiteFooter, SiteNav } from "@/sites/nazari/components.fa";
+import { pageMetaMap, seriesDetails } from "@/sites/nazari/content.fa";
+
+export const metadata: Metadata = pageMetaMap.saltRoads;
+
+export default function SaltRoadsPage() {
+  const d = seriesDetails["salt-roads"];
+  const next = seriesDetails["night-ferries"];
+
+  return (
+    <>
+      <SiteNav />
+      <main id="main">
+        <SeriesDetail d={d} />
+        <nav className="u-container detail-nav" aria-label="سری‌های دیگر">
+          <Link href="/fa/nazari/series/night-ferries/" className="btn">
+            سری بعدی: {next.title}
+          </Link>
+          <Link href="/fa/nazari/series/" className="btn">
+            همهٔ سری‌ها
+          </Link>
+          <Link href="/fa/nazari/prints/" className="btn">
+            چاپ‌ها
+          </Link>
+        </nav>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

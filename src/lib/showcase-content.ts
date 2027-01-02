@@ -30,6 +30,19 @@ export type ShowcaseDetail = {
   translations: { fa?: ShowcaseTranslation; en?: ShowcaseTranslation };
   /** Public demo URL once the static export is deployed; empty until then. */
   demoUrl: string;
+  /** 0.20.0: the same demo BUILT in the opposite locale (self-hosted alt
+   * tree); empty when the demo is single-language. fa sites → /demos/en/<id>/,
+   * en sites → /demos/fa/<id>/. */
+  demoUrlAlt: string;
+  /** Route list of the alt tree (used for the opposite-locale pages chips). */
+  pagesAlt: string[];
+  /** Real browser screenshots of the alt tree (same filenames with alt- prefix). */
+  shotsAlt: {
+    home: string;
+    shot1: string;
+    shot2: string;
+    mobile: string;
+  } | null;
   shots: {
     home: string;
     shot1: string;
@@ -57,7 +70,10 @@ export type LocalizedShowcaseDetail = ShowcaseDetail & {
 
 /** Resolve intro copy per locale: native fields when locale === site lang,
  * otherwise the opposite-locale translation block; fall back to native copy
- * when a translation block is missing (older JSON). */
+ * when a translation block is missing (older JSON). 0.20.0: for the
+ * opposite locale the DEMO URL, screenshots and route list also switch to
+ * the bilingual alt tree, so an EN visitor sees the EN-built demo and its
+ * EN screenshots, never a Persian demo with English captions. */
 export function localizeShowcaseDetail(
   d: ShowcaseDetail,
   locale: string
@@ -66,17 +82,26 @@ export function localizeShowcaseDetail(
   const nativeIsEn = d.lang === "en";
   if (wantsEn === nativeIsEn) return { ...d, nativeCopy: true };
   const tr = wantsEn ? d.translations.en : d.translations.fa;
-  if (!tr) return { ...d, nativeCopy: true };
+  const alt = (v: string, a: string) => a || v; // alt value when present
   return {
     ...d,
     brand: wantsEn && d.brandEn ? d.brandEn : d.brand,
-    industry: tr.industry || d.industry,
-    tagline: tr.tagline || d.tagline,
-    story: tr.story || d.story,
-    designDirection: tr.designDirection || d.designDirection,
-    features: tr.features?.length ? tr.features : d.features,
+    industry: tr?.industry || d.industry,
+    tagline: tr?.tagline || d.tagline,
+    story: tr?.story || d.story,
+    designDirection: tr?.designDirection || d.designDirection,
+    features: tr?.features?.length ? tr.features : d.features,
+    demoUrl: alt(d.demoUrl, d.demoUrlAlt),
+    shots: d.shotsAlt || d.shots,
+    pages: d.pagesAlt.length ? d.pagesAlt : d.pages,
     nativeCopy: false,
   };
+}
+
+/** Languages a demo is actually BUILT in (0.20.0: bilingual demos list both,
+ * so the grid shows them on every locale; single-language demos keep one). */
+export function showcaseLangs(d: ShowcaseDetail): Array<"fa" | "en"> {
+  return d.demoUrlAlt ? ["fa", "en"] : [d.lang];
 }
 
 /** Localized tags for a detail: translation block tags when present, else native DB tags. */
@@ -138,6 +163,17 @@ function parseDetail(raw: string): ShowcaseDetail | null {
             }
           : {},
       demoUrl: typeof j.demoUrl === "string" ? j.demoUrl : "",
+      demoUrlAlt: typeof j.demoUrlAlt === "string" ? j.demoUrlAlt : "",
+      pagesAlt: Array.isArray(j.pagesAlt) ? j.pagesAlt.filter((p) => typeof p === "string") : [],
+      shotsAlt:
+        j.shotsAlt && typeof j.shotsAlt === "object" && typeof (j.shotsAlt as { home?: unknown }).home === "string"
+          ? {
+              home: j.shotsAlt.home,
+              shot1: j.shotsAlt.shot1 ?? "",
+              shot2: j.shotsAlt.shot2 ?? "",
+              mobile: j.shotsAlt.mobile ?? "",
+            }
+          : null,
       shots:
         j.shots && typeof j.shots.home === "string"
           ? { home: j.shots.home, shot1: j.shots.shot1 ?? "", shot2: j.shots.shot2 ?? "", mobile: j.shots.mobile ?? "" }
@@ -181,11 +217,15 @@ export function getShowcaseDetailSlugs(): Set<string> {
   return new Set(getAllShowcaseDetails().map((d) => d.id));
 }
 
-/** Home-cover map for grid cards: slug → cover image URL (or null). */
-export function getShowcaseCovers(): Map<string, string> {
+/** Home-cover map for grid cards: slug → cover image URL for the given
+ * locale (0.20.0: opposite-locale cards show the alt-tree cover when the
+ * demo is bilingual). Called without a locale → native covers. */
+export function getShowcaseCovers(locale?: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const d of getAllShowcaseDetails()) {
-    if (d.shots?.home) map.set(d.id, d.shots.home);
+    if (!d.shots?.home) continue;
+    const wantsAlt = !!locale && locale !== d.lang && !!d.shotsAlt?.home;
+    map.set(d.id, wantsAlt ? d.shotsAlt!.home : d.shots.home);
   }
   return map;
 }

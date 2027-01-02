@@ -24,8 +24,10 @@ export type ShowcaseCardMeta = {
   description: string;
   /** Localized tag list for the chips and the tag filter. */
   tags: string[];
-  /** Site language for the FA/EN chip. */
+  /** Native site language (kept for the chip title). */
   lang: "fa" | "en";
+  /** 0.20.0: every language the demo is BUILT in — bilingual demos list both. */
+  langs: Array<"fa" | "en">;
 };
 
 /** Light-area showcase grid (approved brand language: white cards on cream).
@@ -143,9 +145,15 @@ export function ShowcaseGrid({
                   {m ? (
                     <span
                       className="mt-0.5 shrink-0 rounded-full border border-rule bg-soft px-2 py-0.5 text-[10px] font-medium text-muted"
-                      title={m.lang === "en" ? t("show.detail.langEn") : t("show.detail.langFa")}
+                      title={
+                        m.langs.length > 1
+                          ? t("show.detail.langBoth")
+                          : m.lang === "en"
+                            ? t("show.detail.langEn")
+                            : t("show.detail.langFa")
+                      }
                     >
-                      {m.lang.toUpperCase()}
+                      {m.langs.length > 1 ? "FA + EN" : m.lang.toUpperCase()}
                     </span>
                   ) : null}
                 </div>

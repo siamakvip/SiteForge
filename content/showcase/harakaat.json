@@ -1,6 +1,7 @@
 {
   "id": "harakaat",
   "brand": "استودیو حرکت",
+  "brandEn": "Harakaat Studio",
   "industry": "سلامت و تناسب اندام",
   "lang": "fa",
   "accent": "#C6F24E",
@@ -31,14 +32,6 @@
     "Dark theme",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/harakaat/",
-  "shots": {
-    "home": "/showcase/harakaat/home-desktop.webp",
-    "shot1": "/showcase/harakaat/shot-1-desktop.webp",
-    "shot2": "/showcase/harakaat/shot-2-desktop.webp",
-    "mobile": "/showcase/harakaat/home-mobile.webp"
-  },
-  "brandEn": "Harakaat Studio",
   "translations": {
     "en": {
       "industry": "Health & Fitness",
@@ -59,5 +52,29 @@
         "Booking"
       ]
     }
+  },
+  "demoUrl": "/demos/harakaat/",
+  "demoUrlAlt": "/demos/en/harakaat/",
+  "pagesAlt": [
+    "/en/harakaat",
+    "/en/harakaat/classes",
+    "/en/harakaat/classes/strength-45",
+    "/en/harakaat/classes/mobility-flow",
+    "/en/harakaat/coaches",
+    "/en/harakaat/schedule",
+    "/en/harakaat/plans",
+    "/en/harakaat/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/harakaat/alt-home-desktop.webp",
+    "shot1": "/showcase/harakaat/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/harakaat/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/harakaat/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/harakaat/home-desktop.webp",
+    "shot1": "/showcase/harakaat/shot-1-desktop.webp",
+    "shot2": "/showcase/harakaat/shot-2-desktop.webp",
+    "mobile": "/showcase/harakaat/home-mobile.webp"
   }
 }

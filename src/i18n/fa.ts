@@ -80,6 +80,7 @@ export const fa: Record<TranslationKey, string> = {
   "show.detail.more": "نمونه‌های دیگر",
   "show.detail.langFa": "فارسی · راست‌به‌چپ",
   "show.detail.langEn": "English · چپ‌به‌راست",
+  "show.detail.langBoth": "فارسی + English · دموی دوزبانه",
 
   // ---------- Pricing ----------
   "pricing.title": "تعرفه ساده و مصرفی",

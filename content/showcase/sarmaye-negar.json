@@ -1,6 +1,7 @@
 {
   "id": "sarmaye-negar",
   "brand": "سرمایه‌نگار",
+  "brandEn": "Sarmaye-negar",
   "industry": "خدمات مالی و سرمایه‌گذاری",
   "lang": "fa",
   "accent": "#A98845",
@@ -32,14 +33,6 @@
     "Hand-drawn SVG charts",
     "Compounding engine"
   ],
-  "demoUrl": "/demos/sarmaye-negar/",
-  "shots": {
-    "home": "/showcase/sarmaye-negar/home-desktop.webp",
-    "shot1": "/showcase/sarmaye-negar/shot-1-desktop.webp",
-    "shot2": "/showcase/sarmaye-negar/shot-2-desktop.webp",
-    "mobile": "/showcase/sarmaye-negar/home-mobile.webp"
-  },
-  "brandEn": "Sarmaye-negar",
   "translations": {
     "en": {
       "industry": "Financial & Investment Advisory",
@@ -60,5 +53,30 @@
         "Calculator"
       ]
     }
+  },
+  "demoUrl": "/demos/sarmaye-negar/",
+  "demoUrlAlt": "/demos/en/sarmaye-negar/",
+  "pagesAlt": [
+    "/en/sarmaye-negar",
+    "/en/sarmaye-negar/khadamat",
+    "/en/sarmaye-negar/didgahha",
+    "/en/sarmaye-negar/didgahha/tahlil-no-14",
+    "/en/sarmaye-negar/didgahha/tahlil-no-13",
+    "/en/sarmaye-negar/mohasebe",
+    "/en/sarmaye-negar/team",
+    "/en/sarmaye-negar/about",
+    "/en/sarmaye-negar/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/sarmaye-negar/alt-home-desktop.webp",
+    "shot1": "/showcase/sarmaye-negar/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/sarmaye-negar/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/sarmaye-negar/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/sarmaye-negar/home-desktop.webp",
+    "shot1": "/showcase/sarmaye-negar/shot-1-desktop.webp",
+    "shot2": "/showcase/sarmaye-negar/shot-2-desktop.webp",
+    "mobile": "/showcase/sarmaye-negar/home-mobile.webp"
   }
 }

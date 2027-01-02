@@ -212,6 +212,14 @@ for (const s of SITES) {
       if (prev.translations && typeof prev.translations === "object") bi.translations = prev.translations;
     } catch { /* stale JSON — regenerate without it */ }
   }
+  // Bilingual alt trees (0.20.0): every demo also exists in the opposite
+  // locale under /demos/<lang>/<id>/ — parse alt-trees.ts for its routes.
+  const altSrc = readFileSync("src/lib/alt-trees.ts", "utf8");
+  const altMatch = altSrc.match(new RegExp(`altId:\\s*"${s.id}"[\\s\\S]*?lang:\\s*"([^"]+)"[\\s\\S]*?pages:\\s*\\[([^\\]]+)\\]`));
+  if (!altMatch) throw new Error("missing alt tree for " + s.id);
+  const altLang = altMatch[1];
+  const altPages = [...altMatch[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  const hasAltShots = existsSync(path.join(shotsDir, "alt-home-desktop.webp"));
   const json = {
     id: s.id,
     brand: s.brand,
@@ -231,6 +239,18 @@ for (const s of SITES) {
     // so every demo lives on OUR domain at /demos/<id>/ — never an external
     // host. Relative URL: works for links, iframes and any deployment origin.
     demoUrl: `/demos/${s.id}/`,
+    // Bilingual (0.20.0): the same demo in the opposite language, plus its
+    // per-locale route list and screenshots, resolved by the page locale.
+    demoUrlAlt: `/demos/${altLang}/${s.id}/`,
+    pagesAlt: altPages,
+    shotsAlt: hasAltShots
+      ? {
+          home: `/showcase/${s.id}/alt-home-desktop.webp`,
+          shot1: `/showcase/${s.id}/alt-shot-1-desktop.webp`,
+          shot2: `/showcase/${s.id}/alt-shot-2-desktop.webp`,
+          mobile: `/showcase/${s.id}/alt-home-mobile.webp`,
+        }
+      : null,
     shots: hasShots
       ? {
           home: `/showcase/${s.id}/home-desktop.webp`,

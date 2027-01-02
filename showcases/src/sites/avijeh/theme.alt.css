@@ -1,0 +1,13 @@
+/* theme.alt.css — LTR-only overrides for the English avijeh tree.
+ * Loaded by (avijeh-en)/layout.tsx immediately after theme.css.
+ *
+ * theme.css is otherwise direction-agnostic (it uses logical properties:
+ * inset-inline-end, border-inline-start, text-align start/end, padding-inline).
+ * The one physical exception is the cart drawer's hidden transform:
+ * translateX(-102%) slides the panel off the left edge, which is correct in
+ * RTL, but in LTR the drawer sits on the right edge and -102% would slide it
+ * back INTO the page. Mirror it so it slides off the right edge instead. */
+
+.s-avijeh .drawer:not(.open) {
+  transform: translateX(102%);
+}

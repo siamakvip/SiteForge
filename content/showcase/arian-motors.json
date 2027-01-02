@@ -1,6 +1,7 @@
 {
   "id": "arian-motors",
   "brand": "گالری خودرو آریان",
+  "brandEn": "Arian Motors",
   "industry": "خودرو و نمایشگاه",
   "lang": "fa",
   "accent": "#D22B2B",
@@ -31,14 +32,6 @@
     "Mono numerals",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/arian-motors/",
-  "shots": {
-    "home": "/showcase/arian-motors/home-desktop.webp",
-    "shot1": "/showcase/arian-motors/shot-1-desktop.webp",
-    "shot2": "/showcase/arian-motors/shot-2-desktop.webp",
-    "mobile": "/showcase/arian-motors/home-mobile.webp"
-  },
-  "brandEn": "Arian Motors",
   "translations": {
     "en": {
       "industry": "Automotive & Showroom",
@@ -59,5 +52,29 @@
         "Comparison"
       ]
     }
+  },
+  "demoUrl": "/demos/arian-motors/",
+  "demoUrlAlt": "/demos/en/arian-motors/",
+  "pagesAlt": [
+    "/en/arian-motors",
+    "/en/arian-motors/inventory",
+    "/en/arian-motors/inventory/peugeot-208-gt",
+    "/en/arian-motors/inventory/kia-sportage",
+    "/en/arian-motors/khadamat",
+    "/en/arian-motors/trade",
+    "/en/arian-motors/about",
+    "/en/arian-motors/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/arian-motors/alt-home-desktop.webp",
+    "shot1": "/showcase/arian-motors/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/arian-motors/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/arian-motors/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/arian-motors/home-desktop.webp",
+    "shot1": "/showcase/arian-motors/shot-1-desktop.webp",
+    "shot2": "/showcase/arian-motors/shot-2-desktop.webp",
+    "mobile": "/showcase/arian-motors/home-mobile.webp"
   }
 }

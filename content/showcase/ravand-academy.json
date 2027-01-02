@@ -1,6 +1,7 @@
 {
   "id": "ravand-academy",
   "brand": "آکادمی رَوَند",
+  "brandEn": "Ravand Academy",
   "industry": "آموزش و دوره‌های آنلاین",
   "lang": "fa",
   "accent": "#B98A24",
@@ -31,14 +32,6 @@
     "Accordion syllabus",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/ravand-academy/",
-  "shots": {
-    "home": "/showcase/ravand-academy/home-desktop.webp",
-    "shot1": "/showcase/ravand-academy/shot-1-desktop.webp",
-    "shot2": "/showcase/ravand-academy/shot-2-desktop.webp",
-    "mobile": "/showcase/ravand-academy/home-mobile.webp"
-  },
-  "brandEn": "Ravand Academy",
   "translations": {
     "en": {
       "industry": "Education & Online Courses",
@@ -59,5 +52,29 @@
         "Syllabus"
       ]
     }
+  },
+  "demoUrl": "/demos/ravand-academy/",
+  "demoUrlAlt": "/demos/en/ravand-academy/",
+  "pagesAlt": [
+    "/en/ravand-academy",
+    "/en/ravand-academy/courses",
+    "/en/ravand-academy/courses/dade-bazargani",
+    "/en/ravand-academy/courses/mahsul-metrik",
+    "/en/ravand-academy/ostadanha",
+    "/en/ravand-academy/ravesh",
+    "/en/ravand-academy/faq",
+    "/en/ravand-academy/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/ravand-academy/alt-home-desktop.webp",
+    "shot1": "/showcase/ravand-academy/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/ravand-academy/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/ravand-academy/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/ravand-academy/home-desktop.webp",
+    "shot1": "/showcase/ravand-academy/shot-1-desktop.webp",
+    "shot2": "/showcase/ravand-academy/shot-2-desktop.webp",
+    "mobile": "/showcase/ravand-academy/home-mobile.webp"
   }
 }

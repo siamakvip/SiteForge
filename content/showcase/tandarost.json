@@ -1,6 +1,7 @@
 {
   "id": "tandarost",
   "brand": "کلینیک تندرست",
+  "brandEn": "Tandarost Clinic",
   "industry": "خدمات پزشکی و کلینیک",
   "lang": "fa",
   "accent": "#D96C4F",
@@ -32,14 +33,6 @@
     "Intl fa-IR dates",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/tandarost/",
-  "shots": {
-    "home": "/showcase/tandarost/home-desktop.webp",
-    "shot1": "/showcase/tandarost/shot-1-desktop.webp",
-    "shot2": "/showcase/tandarost/shot-2-desktop.webp",
-    "mobile": "/showcase/tandarost/home-mobile.webp"
-  },
-  "brandEn": "Tandarost Clinic",
   "translations": {
     "en": {
       "industry": "Medical Services & Clinic",
@@ -60,5 +53,30 @@
         "Health"
       ]
     }
+  },
+  "demoUrl": "/demos/tandarost/",
+  "demoUrlAlt": "/demos/en/tandarost/",
+  "pagesAlt": [
+    "/en/tandarost",
+    "/en/tandarost/services",
+    "/en/tandarost/services/checkup-salaneh",
+    "/en/tandarost/services/post-daramad",
+    "/en/tandarost/doctors",
+    "/en/tandarost/nobat",
+    "/en/tandarost/faq-tarife",
+    "/en/tandarost/about",
+    "/en/tandarost/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/tandarost/alt-home-desktop.webp",
+    "shot1": "/showcase/tandarost/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/tandarost/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/tandarost/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/tandarost/home-desktop.webp",
+    "shot1": "/showcase/tandarost/shot-1-desktop.webp",
+    "shot2": "/showcase/tandarost/shot-2-desktop.webp",
+    "mobile": "/showcase/tandarost/home-mobile.webp"
   }
 }

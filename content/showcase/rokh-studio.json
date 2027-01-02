@@ -1,6 +1,7 @@
 {
   "id": "rokh-studio",
   "brand": "استودیو رُخ",
+  "brandEn": "Rokh Studio",
   "industry": "استودیو طراحی و برندینگ",
   "lang": "fa",
   "accent": "#2F5233",
@@ -30,14 +31,6 @@
     "Swiss grid",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/rokh-studio/",
-  "shots": {
-    "home": "/showcase/rokh-studio/home-desktop.webp",
-    "shot1": "/showcase/rokh-studio/shot-1-desktop.webp",
-    "shot2": "/showcase/rokh-studio/shot-2-desktop.webp",
-    "mobile": "/showcase/rokh-studio/home-mobile.webp"
-  },
-  "brandEn": "Rokh Studio",
   "translations": {
     "en": {
       "industry": "Design & Branding Studio",
@@ -58,5 +51,28 @@
         "Index"
       ]
     }
+  },
+  "demoUrl": "/demos/rokh-studio/",
+  "demoUrlAlt": "/demos/en/rokh-studio/",
+  "pagesAlt": [
+    "/en/rokh-studio",
+    "/en/rokh-studio/work",
+    "/en/rokh-studio/studio",
+    "/en/rokh-studio/services",
+    "/en/rokh-studio/journal",
+    "/en/rokh-studio/journal/yaddasht-07",
+    "/en/rokh-studio/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/rokh-studio/alt-home-desktop.webp",
+    "shot1": "/showcase/rokh-studio/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/rokh-studio/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/rokh-studio/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/rokh-studio/home-desktop.webp",
+    "shot1": "/showcase/rokh-studio/shot-1-desktop.webp",
+    "shot2": "/showcase/rokh-studio/shot-2-desktop.webp",
+    "mobile": "/showcase/rokh-studio/home-mobile.webp"
   }
 }

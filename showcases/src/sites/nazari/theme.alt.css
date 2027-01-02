@@ -1,0 +1,13 @@
+/* theme.alt.css — overrides for the Persian (RTL) nazari tree.
+ * Loaded by (nazari-fa)/layout.tsx immediately after theme.css.
+ *
+ * theme.css is otherwise direction-agnostic (logical properties throughout),
+ * so the only thing the fa tree must change is typography: the Latin display
+ * (Fraunces) and body (Inter) fonts swap to the Persian fonts loaded by
+ * styles/fonts.css. Same selector (.s-naz) and specificity as the vars in
+ * theme.css, so these win purely by source order. */
+
+.s-naz {
+  --font-body: "Vazirmatn", Inter, system-ui, sans-serif;
+  --font-display: "Estedad", "Vazirmatn", system-ui, sans-serif;
+}

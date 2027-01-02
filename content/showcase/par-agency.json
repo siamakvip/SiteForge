@@ -1,6 +1,7 @@
 {
   "id": "par-agency",
   "brand": "آژانس خلاقیت پَر",
+  "brandEn": "Par Creative Agency",
   "industry": "آژانس تبلیغاتی و خلاقیت",
   "lang": "fa",
   "accent": "#E03616",
@@ -31,14 +32,6 @@
     "Pointer-follow preview",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/par-agency/",
-  "shots": {
-    "home": "/showcase/par-agency/home-desktop.webp",
-    "shot1": "/showcase/par-agency/shot-1-desktop.webp",
-    "shot2": "/showcase/par-agency/shot-2-desktop.webp",
-    "mobile": "/showcase/par-agency/home-mobile.webp"
-  },
-  "brandEn": "Par Creative Agency",
   "translations": {
     "en": {
       "industry": "Advertising & Creative Agency",
@@ -59,5 +52,29 @@
         "Campaign"
       ]
     }
+  },
+  "demoUrl": "/demos/par-agency/",
+  "demoUrlAlt": "/demos/en/par-agency/",
+  "pagesAlt": [
+    "/en/par-agency",
+    "/en/par-agency/services",
+    "/en/par-agency/work",
+    "/en/par-agency/work/camp-narenj",
+    "/en/par-agency/work/camp-ketab",
+    "/en/par-agency/studio",
+    "/en/par-agency/brief",
+    "/en/par-agency/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/par-agency/alt-home-desktop.webp",
+    "shot1": "/showcase/par-agency/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/par-agency/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/par-agency/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/par-agency/home-desktop.webp",
+    "shot1": "/showcase/par-agency/shot-1-desktop.webp",
+    "shot2": "/showcase/par-agency/shot-2-desktop.webp",
+    "mobile": "/showcase/par-agency/home-mobile.webp"
   }
 }

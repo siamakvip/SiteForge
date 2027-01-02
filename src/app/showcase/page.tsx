@@ -8,6 +8,7 @@ import {
   getShowcaseDetailSlugs,
   localizeShowcaseDetail,
   localizedTags,
+  showcaseLangs,
 } from "@/lib/showcase-content";
 import { ShowcaseGrid, type ShowcaseCardMeta, type ShowcaseItem } from "./showcase-grid";
 import { localeUrl } from "@/i18n/url";
@@ -29,13 +30,12 @@ export default async function ShowcasePage() {
       where: { OR: [{ kind: { not: "template" } }, { slug: { in: detailSlugs } }] },
       orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
     }),
-    Promise.resolve(getShowcaseCovers()),
+    Promise.resolve(getShowcaseCovers(locale)),
   ]);
 
   // Locale-resolved card copy for Showcase Factory rows (their DB row is
   // single-language; the intro JSONs are bilingual).
   const details = getAllShowcaseDetails();
-  const detailBySlug = new Map(details.map((d) => [d.id, d]));
   const meta = new Map<string, ShowcaseCardMeta>();
   for (const base of details) {
     const row = rows.find((r) => r.slug === base.id);
@@ -45,19 +45,22 @@ export default async function ShowcasePage() {
       description: d.story,
       tags: localizedTags(base, locale, row?.tags ?? ""),
       lang: base.lang,
+      langs: showcaseLangs(base),
     });
   }
 
-  // 0.19.3: the grid is per-language. Every demo is BUILT in one language
-  // (the demo site itself, not the intro copy, which stays bilingual); a
-  // fa demo on /en/showcase would look broken to an English visitor and vice
-  // versa. A row shows on the locale it was built for: intro-JSON lang for
-  // Factory demos, DB locale for community rows, unknown → shown everywhere.
-  const langOfRow = (slug: string, rowLocale: string): "fa" | "en" | null =>
-    detailBySlug.get(slug)?.lang ?? (rowLocale === "fa" || rowLocale === "en" ? rowLocale : null);
+  // 0.19.3: the grid is per-language. 0.20.0: every Factory demo is BUILT in
+  // BOTH languages (native tree + alt tree under /demos/<lang>/<id>/), so a
+  // bilingual demo shows on both locales with the locale-resolved intro copy,
+  // cover and demo. Community rows keep their DB locale; unknown → both.
+  const langsOfRow = (slug: string, rowLocale: string): Array<"fa" | "en"> | null => {
+    const base = details.find((x) => x.id === slug);
+    if (base) return showcaseLangs(base);
+    return rowLocale === "fa" || rowLocale === "en" ? [rowLocale] : null;
+  };
   const visible = rows.filter((r) => {
-    const l = langOfRow(r.slug, r.locale);
-    return l === null || l === locale;
+    const l = langsOfRow(r.slug, r.locale);
+    return l === null || l.includes(locale as "fa" | "en");
   });
   const hidden = rows.length - visible.length;
 

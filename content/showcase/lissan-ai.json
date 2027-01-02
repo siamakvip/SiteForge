@@ -1,7 +1,8 @@
 {
   "id": "lissan-ai",
   "brand": "Lissan AI",
-  "industry": "AI Product",
+  "brandEn": "Lissan AI",
+  "industry": "محصول هوش مصنوعی",
   "lang": "en",
   "accent": "#8FAE5B",
   "tagline": "Grounded answers over your own documents",
@@ -30,14 +31,6 @@
     "English/LTR",
     "Zero deps"
   ],
-  "demoUrl": "/demos/lissan-ai/",
-  "shots": {
-    "home": "/showcase/lissan-ai/home-desktop.webp",
-    "shot1": "/showcase/lissan-ai/shot-1-desktop.webp",
-    "shot2": "/showcase/lissan-ai/shot-2-desktop.webp",
-    "mobile": "/showcase/lissan-ai/home-mobile.webp"
-  },
-  "brandEn": "Lissan AI",
   "translations": {
     "fa": {
       "industry": "محصول هوش مصنوعی",
@@ -58,5 +51,28 @@
         "ترمینال"
       ]
     }
+  },
+  "demoUrl": "/demos/lissan-ai/",
+  "demoUrlAlt": "/demos/fa/lissan-ai/",
+  "pagesAlt": [
+    "/fa/lissan-ai",
+    "/fa/lissan-ai/product",
+    "/fa/lissan-ai/docs",
+    "/fa/lissan-ai/pricing",
+    "/fa/lissan-ai/playground",
+    "/fa/lissan-ai/about",
+    "/fa/lissan-ai/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/lissan-ai/alt-home-desktop.webp",
+    "shot1": "/showcase/lissan-ai/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/lissan-ai/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/lissan-ai/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/lissan-ai/home-desktop.webp",
+    "shot1": "/showcase/lissan-ai/shot-1-desktop.webp",
+    "shot2": "/showcase/lissan-ai/shot-2-desktop.webp",
+    "mobile": "/showcase/lissan-ai/home-mobile.webp"
   }
 }

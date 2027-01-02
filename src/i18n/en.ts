@@ -79,6 +79,7 @@ export const en = {
   "show.detail.more": "More showcases",
   "show.detail.langFa": "Persian · RTL",
   "show.detail.langEn": "English · LTR",
+  "show.detail.langBoth": "Persian + English · bilingual demo",
 
   // ---------- Pricing ----------
   "pricing.title": "Simple, usage-based pricing",

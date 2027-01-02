@@ -1,6 +1,7 @@
 {
   "id": "noor-atelier",
   "brand": "استودیو معماری نُه",
+  "brandEn": "Noor Atelier",
   "industry": "معماری و طراحی داخلی",
   "lang": "fa",
   "accent": "#8C4A2F",
@@ -30,14 +31,6 @@
     "RTL",
     "Zero runtime deps"
   ],
-  "demoUrl": "/demos/noor-atelier/",
-  "shots": {
-    "home": "/showcase/noor-atelier/home-desktop.webp",
-    "shot1": "/showcase/noor-atelier/shot-1-desktop.webp",
-    "shot2": "/showcase/noor-atelier/shot-2-desktop.webp",
-    "mobile": "/showcase/noor-atelier/home-mobile.webp"
-  },
-  "brandEn": "Noor Atelier",
   "translations": {
     "en": {
       "industry": "Architecture & Interior Design",
@@ -58,5 +51,28 @@
         "RTL"
       ]
     }
+  },
+  "demoUrl": "/demos/noor-atelier/",
+  "demoUrlAlt": "/demos/en/noor-atelier/",
+  "pagesAlt": [
+    "/en/noor-atelier",
+    "/en/noor-atelier/projects",
+    "/en/noor-atelier/projects/khaneh-darvazeh",
+    "/en/noor-atelier/projects/cafeye-dahan",
+    "/en/noor-atelier/process",
+    "/en/noor-atelier/studio",
+    "/en/noor-atelier/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/noor-atelier/alt-home-desktop.webp",
+    "shot1": "/showcase/noor-atelier/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/noor-atelier/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/noor-atelier/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/noor-atelier/home-desktop.webp",
+    "shot1": "/showcase/noor-atelier/shot-1-desktop.webp",
+    "shot2": "/showcase/noor-atelier/shot-2-desktop.webp",
+    "mobile": "/showcase/noor-atelier/home-mobile.webp"
   }
 }

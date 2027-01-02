@@ -20,10 +20,19 @@ const SITES = [...regSrc.matchAll(/\{\s*id:\s*"([^"]+)"[\s\S]*?pages:\s*\[([^\]]
   pages: [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]),
 }));
 
+// Bilingual alt trees (0.20.0): crawl the translated trees too — every alt
+// page must load cleanly (no 404 hrefs, no overflow, no broken assets).
+const altSrc = readFileSync(path.resolve("src/lib/alt-trees.ts"), "utf8");
+const ALT_SITES = [...altSrc.matchAll(/altId:\s*"([^"]+)"[\s\S]*?pages:\s*\[([^\]]+)\]/g)].map((m) => ({
+  id: m[1],
+  pages: [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]),
+  alt: true,
+}));
+
 const report = { base, widths, sites: {}, totals: { pages: 0, errors: 0, overflows: 0, brokenAssets: 0 } };
 const browser = await chromium.launch();
 
-for (const site of SITES) {
+for (const site of [...SITES, ...ALT_SITES]) {
   if (onlySite && site.id !== onlySite) continue;
   const siteRep = {};
   for (const pagePath of site.pages) {
@@ -70,7 +79,7 @@ for (const site of SITES) {
       }
     }
   }
-  report.sites[site.id] = siteRep;
+  report.sites[site.alt ? `${site.id}·alt` : site.id] = siteRep;
   const bad = Object.entries(siteRep).filter(([, rows]) => rows.some((r) => r.issues.length));
   console.log(`${site.id}: ${site.pages.length} pages, ${bad.length} with issues`);
 }

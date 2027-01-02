@@ -1,6 +1,7 @@
 {
   "id": "mehr-namak",
   "brand": "رستوران مِهر و نمک",
+  "brandEn": "Mehr o Namak",
   "industry": "رستوران و کافه",
   "lang": "fa",
   "accent": "#C4452C",
@@ -31,14 +32,6 @@
     "Dotted-leader menu",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/mehr-namak/",
-  "shots": {
-    "home": "/showcase/mehr-namak/home-desktop.webp",
-    "shot1": "/showcase/mehr-namak/shot-1-desktop.webp",
-    "shot2": "/showcase/mehr-namak/shot-2-desktop.webp",
-    "mobile": "/showcase/mehr-namak/home-mobile.webp"
-  },
-  "brandEn": "Mehr o Namak",
   "translations": {
     "en": {
       "industry": "Restaurant & Cafe",
@@ -59,5 +52,29 @@
         "Booking"
       ]
     }
+  },
+  "demoUrl": "/demos/mehr-namak/",
+  "demoUrlAlt": "/demos/en/mehr-namak/",
+  "pagesAlt": [
+    "/en/mehr-namak",
+    "/en/mehr-namak/menu",
+    "/en/mehr-namak/menu/kabab-torsh",
+    "/en/mehr-namak/menu/desser-zafarani",
+    "/en/mehr-namak/reserve",
+    "/en/mehr-namak/branches",
+    "/en/mehr-namak/story",
+    "/en/mehr-namak/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/mehr-namak/alt-home-desktop.webp",
+    "shot1": "/showcase/mehr-namak/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/mehr-namak/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/mehr-namak/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/mehr-namak/home-desktop.webp",
+    "shot1": "/showcase/mehr-namak/shot-1-desktop.webp",
+    "shot2": "/showcase/mehr-namak/shot-2-desktop.webp",
+    "mobile": "/showcase/mehr-namak/home-mobile.webp"
   }
 }

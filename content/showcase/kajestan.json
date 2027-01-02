@@ -1,6 +1,7 @@
 {
   "id": "kajestan",
   "brand": "اقامتگاه بوتیک کاج‌ستان",
+  "brandEn": "Kajestan Boutique Lodge",
   "industry": "هتل و گردشگری لوکس",
   "lang": "fa",
   "accent": "#B4633A",
@@ -31,14 +32,6 @@
     "Intl fa-IR calendar",
     "localStorage Demo"
   ],
-  "demoUrl": "/demos/kajestan/",
-  "shots": {
-    "home": "/showcase/kajestan/home-desktop.webp",
-    "shot1": "/showcase/kajestan/shot-1-desktop.webp",
-    "shot2": "/showcase/kajestan/shot-2-desktop.webp",
-    "mobile": "/showcase/kajestan/home-mobile.webp"
-  },
-  "brandEn": "Kajestan Boutique Lodge",
   "translations": {
     "en": {
       "industry": "Boutique Hotel & Tourism",
@@ -59,5 +52,29 @@
         "Tourism"
       ]
     }
+  },
+  "demoUrl": "/demos/kajestan/",
+  "demoUrlAlt": "/demos/en/kajestan/",
+  "pagesAlt": [
+    "/en/kajestan",
+    "/en/kajestan/rooms",
+    "/en/kajestan/rooms/otagh-atr",
+    "/en/kajestan/rooms/otagh-dorrahe-baran",
+    "/en/kajestan/amenities",
+    "/en/kajestan/gallery",
+    "/en/kajestan/reserve",
+    "/en/kajestan/contact"
+  ],
+  "shotsAlt": {
+    "home": "/showcase/kajestan/alt-home-desktop.webp",
+    "shot1": "/showcase/kajestan/alt-shot-1-desktop.webp",
+    "shot2": "/showcase/kajestan/alt-shot-2-desktop.webp",
+    "mobile": "/showcase/kajestan/alt-home-mobile.webp"
+  },
+  "shots": {
+    "home": "/showcase/kajestan/home-desktop.webp",
+    "shot1": "/showcase/kajestan/shot-1-desktop.webp",
+    "shot2": "/showcase/kajestan/shot-2-desktop.webp",
+    "mobile": "/showcase/kajestan/home-mobile.webp"
   }
 }

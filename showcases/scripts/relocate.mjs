@@ -24,6 +24,16 @@ const regSrc = readFileSync(path.join(HERE, "src", "lib", "registry.ts"), "utf8"
 const SITE_IDS = [...regSrc.matchAll(/id:\s*"([^"]+)"/g)].map((m) => m[1]);
 if (SITE_IDS.length === 0) throw new Error("registry.ts yielded no site ids");
 
+// Bilingual alt trees (0.20.0): "src/lib/alt-trees.ts" lists every translated
+// tree — fa sites live under "/en/<id>/…", en sites under "/fa/<id>/…". Their
+// route strings get the same /demos relocation as the native ones.
+const altSrc = readFileSync(path.join(HERE, "src", "lib", "alt-trees.ts"), "utf8");
+const ALT_TREES = [...altSrc.matchAll(/altId:\s*"([^"]+)"[\s\S]*?lang:\s*"([^"]+)"/g)].map((m) => ({ id: m[1], lang: m[2] }));
+if (ALT_TREES.length === 0) throw new Error("alt-trees.ts yielded no alt trees");
+for (const t of ALT_TREES) {
+  if (!SITE_IDS.includes(t.id)) throw new Error(`alt tree ${t.id} has no native site in registry.ts`);
+}
+
 if (!existsSync(OUT)) throw new Error("showcases/out/ missing — run `npm run build` first");
 
 // ── 1. fresh copy out/ → public/demos/ ─────────────────────────────────────
@@ -42,11 +52,17 @@ const TEXT_EXT = new Set([".html", ".css", ".js", ".txt", ".json", ".map"]);
 
 // Static asset dirs of the export (shared at the export root, one copy).
 const ASSET_DIRS = ["/_next/", "/img/", "/shots/", "/fonts/"];
-// Quoted site-route strings: "/<id>/…" (subpages) and "/<id>" (home).
+// Quoted site-route strings: "/<id>/…" (subpages) and "/<id>" (home), for
+// native trees and for the bilingual alt trees ("/en/<id>/…", "/fa/<id>/…").
 const ROUTE_PATTERNS = SITE_IDS.flatMap((id) => [
   [`"/${id}/`, `"/demos/${id}/`],
   [`"/${id}"`, `"/demos/${id}"`],
-]);
+]).concat(
+  ALT_TREES.flatMap(({ id, lang }) => [
+    [`"/${lang}/${id}/`, `"/demos/${lang}/${id}/`],
+    [`"/${lang}/${id}"`, `"/demos/${lang}/${id}"`],
+  ]),
+);
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -83,8 +99,11 @@ for (const file of walk(DEST)) {
 
 // ── 3. verify: no un-prefixed root-absolute references may remain ──────────
 const ID_OR_ALT = SITE_IDS.join("|");
+const ALT_PREFIX = ALT_TREES.map((t) => `${t.lang}/${t.id}`).join("|");
 const leftovers = [];
-const rx = new RegExp(`"(?:/(_next|img|shots|fonts)|/(${ID_OR_ALT}))[/"]`, "");
+// Native roots (/_next, /img, /<id>), alt roots (/en/<id>, /fa/<id>) — all
+// must have been prefixed with /demos in every text artifact.
+const rx = new RegExp(`"(?:/(_next|img|shots|fonts)|/(${ID_OR_ALT})|/(${ALT_PREFIX}))[/"]`, "");
 for (const file of walk(DEST)) {
   if (!TEXT_EXT.has(path.extname(file))) continue;
   const raw = readFileSync(file, "utf8");
