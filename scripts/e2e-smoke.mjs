@@ -241,11 +241,14 @@ async function main() {
   check("/fa/showcase advertises hreflang alternates",
     /hreflang="en"/i.test(faHtml) && /hreflang="fa"/i.test(faHtml) && /hreflang="x-default"/i.test(faHtml));
 
-  // 0.19.1→0.19.3 showcase language completeness: every demo shows on the
-  // locale it was BUILT in (per-language grid), zero pre-Factory placeholder
-  // rows ("Coming soon", imageless, single-language), brand copy per locale.
-  // Expected per-locale card counts are derived from content/showcase JSONs
-  // so future Factory waves keep the smoke test truthful without edits here.
+  // 0.19.1→0.20.0 showcase bilingual completeness: every Factory demo is
+  // BUILT in BOTH languages (native tree + alt tree under /demos/<lang>/),
+  // so the grid shows ALL of them on BOTH locales — with locale-resolved
+  // intro copy, locale-resolved screenshot covers (alt-* webp on the
+  // opposite locale) and the bilingual chip. Zero pre-Factory placeholder
+  // rows ("Coming soon", imageless, single-language). Card-count
+  // expectations derive from content/showcase JSONs so future Factory waves
+  // keep the smoke test truthful without edits here.
   const enShow = await fetch(`${BASE}/en/showcase`);
   const enShowHtml = await enShow.text().catch(() => "");
   check("prefixed /en/showcase renders → 200", enShow.status === 200, String(enShow.status));
@@ -265,16 +268,26 @@ async function main() {
       } catch { /* bad JSON — the unit tests catch it */ }
     }
   }
+  const factoryCount = langCount.fa + langCount.en;
   const faCards = (faHtml.match(/href="\/fa\/showcase\/[a-z0-9-]+"/g) ?? []).length;
   const enCards = (enShowHtml.match(/href="\/en\/showcase\/[a-z0-9-]+"/g) ?? []).length;
-  check("/fa/showcase shows exactly the fa-language demos", faCards === langCount.fa, `${faCards}/${langCount.fa}`);
-  check("/en/showcase shows exactly the en-language demos", enCards === langCount.en, `${enCards}/${langCount.en}`);
-  check("/fa/showcase hides en-language demos",
-    idsByLang.en.every((id) => !faHtml.includes(`href="/fa/showcase/${id}"`)),
+  check("/fa/showcase shows ALL bilingual demos", faCards === factoryCount, `${faCards}/${factoryCount}`);
+  check("/en/showcase shows ALL bilingual demos", enCards === factoryCount, `${enCards}/${factoryCount}`);
+  check("/fa/showcase lists the former en-only demos too (bilingual 0.20.0)",
+    idsByLang.en.every((id) => faHtml.includes(`href="/fa/showcase/${id}"`)),
     idsByLang.en.join(","));
-  check("/en/showcase hides fa-language demos",
-    idsByLang.fa.every((id) => !enShowHtml.includes(`href="/en/showcase/${id}"`)),
+  check("/en/showcase lists the former fa-only demos too (bilingual 0.20.0)",
+    idsByLang.fa.every((id) => enShowHtml.includes(`href="/en/showcase/${id}"`)),
     `${idsByLang.fa.length} fa demos`);
+  // Opposite-locale cards resolve to the alt-tree screenshot covers and the
+  // bilingual chip — a fa demo on /en/showcase must never show its Persian
+  // cover or a single-language badge.
+  check("/en/showcase uses alt-tree covers for fa demos",
+    enShowHtml.includes("/showcase/reshteh-conf/alt-home-desktop.webp"), "alt-home-desktop cover");
+  check("/fa/showcase uses alt-tree covers for en demos",
+    faHtml.includes("/showcase/lissan-ai/alt-home-desktop.webp"), "alt-home-desktop cover");
+  check("/en/showcase advertises the bilingual chip", enShowHtml.includes("FA + EN") && enShowHtml.includes("bilingual demo"));
+  check("/fa/showcase advertises the bilingual chip", faHtml.includes("FA + EN") && faHtml.includes("دموی دوزبانه"));
   check("legacy placeholder rows removed from the grid",
     !faHtml.includes("Nova Analytics") && !faHtml.includes("Ember Coffee") &&
     !enShowHtml.includes("Nova Analytics") && !enShowHtml.includes("Ember Coffee"));
